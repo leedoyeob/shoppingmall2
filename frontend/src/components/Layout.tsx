@@ -3,6 +3,7 @@ import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/useAuth'
 import { useSite } from '../site/useSite'
 import { useCartCount } from '../cart/useCartCount'
+import DemoBar from './DemoBar'
 
 /** 고객센터 운영 시간: DB에 칸이 없어 여기 둠 (정해지면 DB·설정으로 옮김) */
 const CS_HOURS = '평일 10:00 – 17:00 (점심 12:00 – 13:00) · 주말·공휴일 휴무'
@@ -18,6 +19,7 @@ export default function Layout({ children }: { children: ReactNode }) {
 
   return (
     <>
+      <DemoBar />
       <TopBanner />
       <Header onMenu={() => setMenuAt(location.key)} onSearch={() => setSearchAt(location.key)} />
       <CategoryBar />

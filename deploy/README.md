@@ -1,22 +1,23 @@
 # 서버에 올리기 (포트폴리오 공개 데모)
 
-리눅스 서버 1대에 Docker로 DB·쇼핑몰·HTTPS를 한 번에 올립니다. 도메인을 사지 않아도 됩니다.
+리눅스 서버 1대에 Docker로 DB·백엔드·화면·HTTPS를 한 번에 올립니다. 도메인을 사지 않아도 됩니다.
+고객 화면은 `https://<DOMAIN>/`, 관리자 화면은 `https://<DOMAIN>/admin` (둘 다 React, 서버는 Spring 하나).
 
 | 파일 | 하는 일 |
 |---|---|
-| `docker-compose.yml` | MySQL 8.4 + 쇼핑몰(`web/Dockerfile`로 빌드) + Caddy(HTTPS 자동) |
-| `initdb/shopweb.sql.gz` | 처음 켤 때 넣는 DB (스키마·트리거 252개·프로시저·이벤트·샘플 데이터·데모 비밀번호) |
-| `Caddyfile` | `DOMAIN`으로 들어온 요청을 쇼핑몰로, 인증서는 Let's Encrypt에서 자동 발급·갱신 |
+| `docker-compose.yml` | `db` MySQL 8.4 · `app` 백엔드(`backend/Dockerfile`, demo 프로필) · `web` 화면(`frontend/Dockerfile`: React 빌드 + Caddy, HTTPS 자동) |
+| `initdb/shop.sql.gz` | 처음 켤 때 넣는 DB (스키마·트리거 258개·프로시저·이벤트·샘플 주문·상품 250개) |
+| `Caddyfile` | 화면 파일은 바로 보여 주고 `/api`는 백엔드로. 인증서는 Let's Encrypt에서 자동 발급·갱신 |
 | `reset.sh` | 데모 데이터를 처음 상태로 (cron으로 매일) |
-| `make_dump.sh` | (내 PC) DB를 바꿨을 때 `initdb/shopweb.sql.gz` 다시 만들기 |
-| `.env.example` | 서버마다 다른 값 (도메인·DB 비밀번호) |
+| `make_dump.sh` | (내 PC) DB 설계·샘플을 바꿨을 때 `initdb/shop.sql.gz` 다시 만들기 (시험용 DB `shop`은 안 건드림) |
+| `.env.example` | 서버마다 다른 값 (도메인·DB 비밀번호·암호화 키) |
 
 ## 1. 서버 준비
 
-메모리 1GB 이상, Ubuntu 22.04/24.04 권장 (CPU는 x86·ARM 둘 다 됨).
+메모리 **2GB 이상** 권장 (MySQL + Java 백엔드 + 처음 빌드). 1GB면 아래 스왑이 꼭 필요합니다. Ubuntu 22.04/24.04 권장 (CPU는 x86·ARM 둘 다 됨).
 
 - **무료**: Oracle Cloud Always Free (ARM 서버, 카드 등록 필요·과금 없음)
-- **유료**: AWS Lightsail · 네이버 클라우드 · Vultr 등 월 5~7달러 (1~2GB)
+- **유료**: AWS Lightsail · 네이버 클라우드 · Vultr 등 월 10달러 안팎 (2GB)
 
 방화벽(클라우드 보안 그룹)에서 **80, 443 포트**를 열어 주세요. 22(SSH)는 내 IP만 허용 권장.
 
@@ -30,7 +31,7 @@ sudo chown -R $USER /opt/shoppingmall2
 cd /opt/shoppingmall2/deploy
 ```
 
-메모리 1GB 서버면 스왑을 잡아 두면 빌드가 안전합니다:
+스왑 (1~2GB 서버면 잡아 두면 빌드가 안전):
 `sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile`
 
 ## 3. 설정 (.env)
@@ -44,18 +45,20 @@ nano .env
   - 도메인이 없으면: 서버 공인 IP가 `3.35.10.20`이면 `3-35-10-20.sslip.io` (가입 없이 IP로 연결되는 무료 이름, HTTPS 인증서도 받힘)
   - 도메인이 있으면: DNS에 A 레코드(서버 IP)를 만든 뒤 `shop.example.com`
 - `MYSQL_ROOT_PASSWORD`, `MYSQL_PASSWORD`: 긴 무작위 문자열 (`openssl rand -base64 24`)
+- `SHOP_CRYPTO_KEY`: 주문자 연락처 암호화 키 `openssl rand -base64 32` (한 번 정하면 바꾸지 않기)
+- `PG_WEBHOOK_SECRET`: `openssl rand -hex 24`
 
 ## 4. 켜기
 
 ```bash
-docker compose up -d --build     # 처음엔 빌드·DB 넣기로 3~5분
-docker compose ps                # db healthy, app·caddy Up
-docker compose logs -f app       # 'Started ShopApplication' 이 보이면 끝
+docker compose up -d --build     # 처음엔 빌드·DB 넣기로 5~10분
+docker compose ps                # db healthy, app·web Up
+docker compose logs -f app       # 'Started BackendApplication' 이 보이면 끝
 ```
 
-→ `https://<DOMAIN>` (쇼핑몰). 로그인 화면의 데모 계정 버튼으로 바로 들어갈 수 있습니다.
+→ `https://<DOMAIN>` 고객 화면, `https://<DOMAIN>/admin` 관리자 화면. 로그인 화면의 데모 계정 버튼으로 바로 들어갈 수 있습니다.
 
-> **2026-12-17: 지금은 쓸 수 없음.** 고객·관리자 모두 React(`frontend/`) + Spring(`backend/`)으로 정하고 web/을 지웠는데, 이 배포 묶음은 아직 `../web`을 빌드함. React 화면 + backend 배포로 바꿔야 함 (할 일).
+점검 (내 PC에서, 주문 1건이 생김): `bash tests/api/deploy_smoke.sh https://<DOMAIN>` → `통과 18 / 실패 0`
 
 ## 5. 매일 초기화 (권장)
 
@@ -66,26 +69,31 @@ chmod +x reset.sh
 (crontab -l 2>/dev/null; echo "0 4 * * * /opt/shoppingmall2/deploy/reset.sh >> /opt/shoppingmall2/deploy/reset.log 2>&1") | crontab -
 ```
 
-`.env`의 `DEMO_RESET`(예: `매일 새벽 4시에`)이 맨 위 안내 띠에 보입니다. 초기화는 30초~1분, 그동안 사이트가 잠깐 멈춥니다.
+`.env`의 `DEMO_RESET` 문구가 맨 위 안내 띠에 보입니다. 초기화는 30초~1분, 그동안 사이트가 잠깐 멈춥니다.
 
 ## 6. 고친 코드 반영
 
 ```bash
 cd /opt/shoppingmall2 && git pull
-cd deploy && docker compose up -d --build app      # 프로그램만
-./reset.sh                                         # DB 파일(initdb)이 바뀌었으면 DB도 다시
+cd deploy && docker compose up -d --build app web   # 프로그램만
+./reset.sh                                          # DB 파일(initdb)이 바뀌었으면 DB도 다시
 ```
 
-## 데모 모드에서 다른 점 (`SHOP_DEMO=true`)
+## 데모 모드에서 다른 점 (백엔드 `demo` 프로필, `backend/src/main/resources/application-demo.yml`)
 
-- 맨 위 파란 안내 띠: 포트폴리오 데모 · 실제 결제·배송 없음 · 초기화 시각 · 소스 링크
-- 로그인 화면에 데모 계정 버튼 (회원 user1·2·6)
-- 함께 쓰는 샘플 계정(user1~)은 비밀번호 변경·탈퇴를 막음 (직접 가입한 계정은 됨)
-- 결제는 데모 결제창 (실제 PG 연동 없음)
+- 맨 위 남색 안내 띠: 포트폴리오 데모 · 실제 결제·배송 없음 · 초기화 시각 · 관리자 화면 링크
+- 로그인 화면에 데모 계정 버튼: 고객 `user1` / `user1234`, 관리자 `admin02`(모든 메뉴)·`admin01`(주문·배송·통계) / `admin1234!`
+- 휴대폰 인증번호·관리자 2차 인증 번호를 화면에 보여 줌 (문자 업체·인증 앱 없이 해 볼 수 있게)
+- 결제는 가짜 PG (실제 결제 없음), 소셜 로그인은 가짜 업체 (`SOCIAL_FAKE=false` + 업체 키를 넣으면 진짜)
+- 같이 쓰는 데모 계정은 지킴 (`com.shop.demo`)
+  - 막음: 데모 고객의 비밀번호·휴대폰 바꾸기·탈퇴, 데모 관리자 계정 고치기(비밀번호·인증 앱 초기화·상태·권한)·데모 고객 정지 → `403 DEMO_ACCOUNT`
+  - 5분마다 되돌림: 비밀번호 찾기로 바뀐 비밀번호, 일부러 틀려서 잠긴 계정
+  - 직접 가입한 계정·새로 만든 관리자는 다 됨
 
 ## 보안 메모
 
-- DB 포트(3306)는 밖으로 열지 않음. 쇼핑몰도 Caddy를 통해서만 (`expose`만)
-- 쇼핑몰은 DB 전용 계정 `shop`(shopweb DB만)으로 접속, root 비밀번호는 `.env`에만
-- 프록시 뒤라 `SERVER_FORWARD_HEADERS_STRATEGY=native`: 로그인 잠금이 손님 실제 IP 기준으로 동작, HTTPS면 HSTS
+- DB 포트(3306)·백엔드(8080)는 밖으로 열지 않음. 들어오는 길은 `web`(Caddy) 80·443뿐
+- 백엔드는 DB 전용 계정 `shop`(shop DB만)으로 접속, root 비밀번호는 `.env`에만
+- 프록시 뒤라 `forward-headers-strategy: native`: 로그인 잠금·작업기록이 손님 실제 IP 기준, 세션 쿠키는 Secure
+- 데모 계정 비밀번호는 일부러 공개한 값. 진짜 손님 정보를 받는 운영이라면 demo 프로필을 쓰지 않음
 - `.env`는 `.gitignore`에 있음 (저장소에 올리지 않음)

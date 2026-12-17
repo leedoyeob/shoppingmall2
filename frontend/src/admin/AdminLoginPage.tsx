@@ -4,6 +4,7 @@ import QRCode from 'qrcode'
 import { adminLogin, adminOtp, adminTempPassword, type LoginStep } from '../api/admin'
 import { ApiFailure } from '../api/client'
 import { useAdmin } from './useAdmin'
+import { useDemo } from '../api/demo'
 
 type Pending = Exclude<LoginStep, { step: 'DONE' }>
 
@@ -63,6 +64,7 @@ export default function AdminLoginPage() {
 function PasswordStep({ busy, onSubmit }: { busy: boolean; onSubmit: (id: string, pw: string) => void }) {
   const [id, setId] = useState('')
   const [pw, setPw] = useState('')
+  const demo = useDemo()
   return (
     <form
       onSubmit={(e: FormEvent) => {
@@ -81,7 +83,19 @@ function PasswordStep({ busy, onSubmit }: { busy: boolean; onSubmit: (id: string
       <button type="submit" className="btn-block" disabled={busy || !id || !pw}>
         {busy ? '확인하는 중…' : '다음'}
       </button>
-      {import.meta.env.DEV && (
+      {demo?.enabled && (
+        <div className="demo-box">
+          <span>데모 관리자 계정 (비밀번호 <b>{demo.adminPassword}</b>). 다음 단계의 인증 앱 번호는 화면에 보여 드립니다.</span>
+          <div className="demo-buttons">
+            {demo.admins.map((a) => (
+              <button key={a.adminId} type="button" disabled={busy} onClick={() => onSubmit(a.adminId, demo.adminPassword)}>
+                {a.adminId} ({a.role})
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {import.meta.env.DEV && !demo?.enabled && (
         <p className="dev small">개발용: admin01 (주문 조회·배송 처리·통계 조회) / admin02 (전부) / admin03 (주문 조회만), 비밀번호 admin1234!</p>
       )}
     </form>

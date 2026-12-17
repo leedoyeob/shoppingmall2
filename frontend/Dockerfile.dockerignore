@@ -1,0 +1,6 @@
+*
+!frontend
+!tools/catalog
+frontend/node_modules
+frontend/dist
+frontend/public/img/catalog

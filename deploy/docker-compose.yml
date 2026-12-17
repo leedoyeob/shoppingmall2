@@ -1,8 +1,7 @@
 # PORTFOLIO 쇼핑몰 서버 배포 (리눅스 서버 1대, Docker만 있으면 됨)
-# !! 2026-12-17 web/을 지워서 지금은 빌드 안 됨. React(frontend/) + backend/ 배포로 바꿔야 함 (deploy/README.md)
-#   db    : MySQL 8.4. 처음 켤 때 initdb/shopweb.sql.gz(스키마·트리거·샘플 데이터·데모 비밀번호)를 넣음
-#   app   : 쇼핑몰 (web/Dockerfile로 빌드)
-#   caddy : 80·443 → app. 도메인이면 HTTPS 인증서를 자동으로 받음 (Let's Encrypt)
+#   db  : MySQL 8.4. 처음 켤 때 initdb/shop.sql.gz(스키마·트리거·샘플 데이터·상품 250개)를 넣음
+#   app : 백엔드 (backend/Dockerfile, Spring Boot, demo 프로필)
+#   web : 화면 (frontend/Dockerfile: React 빌드 + Caddy). 80·443, /api → app. 도메인이면 HTTPS 인증서 자동 (Let's Encrypt)
 # 사용법: deploy/README.md
 services:
   db:
@@ -20,7 +19,7 @@ services:
       - --max-connections=60
     environment:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?.env에 MYSQL_ROOT_PASSWORD를 적어 주세요}
-      MYSQL_DATABASE: shopweb
+      MYSQL_DATABASE: shop
       MYSQL_USER: shop
       MYSQL_PASSWORD: ${MYSQL_PASSWORD:?.env에 MYSQL_PASSWORD를 적어 주세요}
       TZ: Asia/Seoul
@@ -28,45 +27,44 @@ services:
       - dbdata:/var/lib/mysql
       - ./initdb:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD-SHELL", "mysql -h127.0.0.1 --protocol=tcp -ushop -p$$MYSQL_PASSWORD -N -e 'SELECT COUNT(*) FROM shopweb.PRODUCT' shopweb >/dev/null 2>&1"]
+      test: ["CMD-SHELL", "mysql -h127.0.0.1 --protocol=tcp -ushop -p$$MYSQL_PASSWORD -N -e 'SELECT COUNT(*) FROM shop.PRODUCT' shop >/dev/null 2>&1"]
       interval: 5s
       timeout: 5s
       retries: 60
       start_period: 30s
 
   app:
-    build: ../web
+    build: ../backend
     restart: unless-stopped
     depends_on:
       db:
         condition: service_healthy
     environment:
-      DB_HOST: db
+      SPRING_PROFILES_ACTIVE: demo
+      DB_URL: jdbc:mysql://db:3306/shop?serverTimezone=Asia/Seoul&characterEncoding=UTF-8&connectionCollation=utf8mb4_0900_as_cs
       DB_USER: shop
       DB_PASSWORD: ${MYSQL_PASSWORD}
-      THYMELEAF_CACHE: "true"
       COOKIE_SECURE: ${COOKIE_SECURE:-true}
-      # 프록시(caddy) 뒤: 실제 손님 IP·https 여부를 X-Forwarded-* 머리글로 (로그인 잠금·HSTS에 필요)
-      SERVER_FORWARD_HEADERS_STRATEGY: native
-      SHOP_DEMO: "true"
-      DEMO_SEED: "true"
       DEMO_RESET: ${DEMO_RESET:-}
-      # 문자 업체가 없는 데모: 휴대폰 인증번호를 화면에 보여 줌 · 소셜 로그인은 업체에 가지 않는 가짜 (진짜로 쓰려면 SOCIAL_FAKE=false + SOCIAL_KAKAO_ID 등)
-      PHONE_EXPOSE_CODE: "true"
+      # 주문자 연락처 암호화 키·PG 알림 서명 비밀값: 비어 있으면 서버가 시작하지 않음 (.env.example 참고)
+      SHOP_CRYPTO_KEY: ${SHOP_CRYPTO_KEY:?.env에 SHOP_CRYPTO_KEY를 적어 주세요 (openssl rand -base64 32)}
+      PG_WEBHOOK_SECRET: ${PG_WEBHOOK_SECRET:?.env에 PG_WEBHOOK_SECRET을 적어 주세요 (openssl rand -hex 24)}
       SOCIAL_FAKE: ${SOCIAL_FAKE:-true}
-      SOCIAL_REDIRECT_BASE: ${SOCIAL_REDIRECT_BASE:-}
-      # 주문자 연락처 암호화 키 (관리자 백엔드와 같은 값). .env에 SHOP_CRYPTO_KEY=$(openssl rand -base64 32) 넣기, 비우면 개발용 키
-      SHOP_CRYPTO_KEY: ${SHOP_CRYPTO_KEY:-bG9jYWwtZGV2LW9ubHkta2V5LW5vdC1mb3ItcHJvZCE=}
+      SHOP_SOCIAL_REDIRECT_BASE: ${SOCIAL_REDIRECT_BASE:-}
+    volumes:
+      - uploads:/data/uploads
     expose:
       - "8080"
 
-  caddy:
-    image: caddy:2-alpine
+  web:
+    build:
+      context: ..
+      dockerfile: frontend/Dockerfile
     restart: unless-stopped
     depends_on: [app]
     ports:
-      - "80:80"
-      - "443:443"
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
     environment:
       DOMAIN: ${DOMAIN:?.env에 DOMAIN을 적어 주세요 (도메인 또는 서버IP.sslip.io)}
     volumes:
@@ -76,5 +74,7 @@ services:
 volumes:
   dbdata:
     name: shop_dbdata
+  uploads:
+    name: shop_uploads
   caddydata:
     name: shop_caddydata

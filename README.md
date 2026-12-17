@@ -29,7 +29,7 @@ cd frontend && npm install && npm run dev
 - 관리자: http://localhost:5173/admin — 샘플 관리자 `admin02` / `admin1234!` (local 프로필이 시작할 때 이 비밀번호로 맞춤. DB를 다시 만들면 백엔드도 다시 시작). 관리자는 2차 인증(인증 앱 6자리)도 넣음: 처음 로그인하면 QR로 인증 앱을 등록, local 프로필은 지금 번호를 화면에 보여 줌
 - 고객: 화면에서 가입 (local 프로필은 인증번호를 화면에 보여 줌)
 
-- 운영 실행에 꼭 필요한 환경 변수: `SHOP_CRYPTO_KEY`(연락처 암호화 키), `PG_WEBHOOK_SECRET`(PG 알림 서명), DB는 `DB_URL`·`DB_USER`·`DB_PASSWORD`, 포트 `PORT`. 배포 묶음은 `deploy/`
+- 운영 실행에 꼭 필요한 환경 변수: `SHOP_CRYPTO_KEY`(연락처 암호화 키), `PG_WEBHOOK_SECRET`(PG 알림 서명), DB는 `DB_URL`·`DB_USER`·`DB_PASSWORD`, 포트 `PORT`. 공개 데모 배포 묶음은 `deploy/` (Docker: MySQL + 백엔드 demo 프로필 + React 화면·Caddy HTTPS, `deploy/README.md`)
 
 ### 주요 기능
 | 고객 | 관리자 |

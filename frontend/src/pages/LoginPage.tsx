@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/useAuth'
 import { ApiFailure } from '../api/client'
+import { useDemo } from '../api/demo'
 import { fetchSocialProviders, SOCIAL_ERROR, socialStartUrl, type SocialProviders } from '../api/social'
 
 export default function LoginPage() {
@@ -20,17 +21,22 @@ export default function LoginPage() {
   const socialError = new URLSearchParams(location.search).get('socialError')
   const [social, setSocial] = useState<SocialProviders | null>(null)
   const [fakeId, setFakeId] = useState('')
+  const demo = useDemo()
   useEffect(() => {
     fetchSocialProviders().then(setSocial).catch(() => setSocial(null))
   }, [])
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault()
+    await signIn(loginId.trim(), password)
+  }
+
+  async function signIn(id: string, pw: string) {
     setBusy(true)
     setError(null)
     setLocked(false)
     try {
-      await login(loginId.trim(), password)
+      await login(id, pw)
       navigate(from, { replace: true })
     } catch (err) {
       setError(err instanceof ApiFailure ? err.message : '서버에 연결하지 못했습니다.')
@@ -46,6 +52,14 @@ export default function LoginPage() {
       <h1>로그인</h1>
       {joined && <p className="notice">가입이 끝났습니다. 로그인해 주세요.</p>}
       {socialError && <p className="error">{SOCIAL_ERROR[socialError] ?? '소셜 로그인에 실패했습니다.'}</p>}
+      {demo?.enabled && (
+        <div className="demo-box">
+          <span>데모 고객 계정: <b>{demo.member.loginId}</b> / <b>{demo.member.password}</b> (주문·리뷰·쿠폰이 들어 있음)</span>
+          <button type="button" disabled={busy} onClick={() => signIn(demo.member.loginId, demo.member.password)}>
+            데모 고객으로 로그인
+          </button>
+        </div>
+      )}
       <label>
         아이디
         <input value={loginId} onChange={(e) => setLoginId(e.target.value)} autoComplete="username" required />

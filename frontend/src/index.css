@@ -960,3 +960,10 @@ a.line-btn { display: inline-block; text-decoration: none; padding: 6px 10px; fo
 .guide-tabs a { color: var(--muted); }
 .guide-tabs a.on { color: var(--ink); font-weight: 700; }
 .terms-body { font: inherit; font-size: 13px; line-height: 1.8; border: 1px solid var(--line); padding: 16px; margin: 0; max-height: 70vh; overflow: auto; }
+
+/* 공개 데모 안내 (api/demo.ts) */
+.demo-bar { background: #1f2a44; color: #fff; font-size: 12px; text-align: center; padding: 6px 12px; line-height: 1.5; }
+.demo-bar a { color: #fff; text-decoration: underline; }
+.demo-box { border: 1px dashed #b8a46a; background: #fffbea; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+.demo-box .demo-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+.demo-box button { flex: 1 1 auto; }

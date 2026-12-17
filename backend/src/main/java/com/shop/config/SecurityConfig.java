@@ -37,7 +37,7 @@ public class SecurityConfig {
             .csrf(c -> c.spa().ignoringRequestMatchers("/api/pg/webhook"))   // PG 알림: 서명으로 확인
             .securityContext(s -> s.securityContextRepository(contextRepository))
             .authorizeHttpRequests(a -> a
-                .requestMatchers(HttpMethod.GET, "/api/health", "/api/home", "/api/categories", "/api/shipping-policy", "/api/shipping-policy/**", "/api/grades", "/api/products", "/api/products/**", "/api/terms/**",
+                .requestMatchers(HttpMethod.GET, "/api/health", "/api/demo", "/api/home", "/api/categories", "/api/shipping-policy", "/api/shipping-policy/**", "/api/grades", "/api/products", "/api/products/**", "/api/terms/**",
                                  "/api/members/login-id-available", "/api/auth/csrf", "/api/auth/dormant", "/api/auth/social/**", "/api/orders/card-companies", "/api/orders/banks", "/api/files/**").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/members", "/api/auth/login", "/api/auth/logout",
                                  "/api/auth/phone/send", "/api/auth/phone/verify", "/api/auth/dormant/**", "/api/auth/social/signup", "/api/account/**").permitAll()

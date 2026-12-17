@@ -1,0 +1,32 @@
+# 공개 포트폴리오 데모: SPRING_PROFILES_ACTIVE=demo (deploy/docker-compose.yml)
+# 문자·소셜 업체가 없어서 인증번호를 화면에 보여 주고, 소셜 로그인은 가짜 업체. 데이터는 매일 초기화(deploy/reset.sh)
+# 비밀 값(SHOP_CRYPTO_KEY·PG_WEBHOOK_SECRET·DB 비밀번호)은 환경 변수로만 받음
+server:
+  port: ${PORT:8080}
+  forward-headers-strategy: native     # Caddy 뒤: 실제 손님 IP·https 여부 (로그인 잠금·작업기록)
+  servlet:
+    session:
+      cookie:
+        secure: ${COOKIE_SECURE:true}
+        same-site: lax
+
+logging:
+  level:
+    com.shop: INFO
+
+shop:
+  demo:
+    enabled: true
+    reset-note: ${DEMO_RESET:}
+    member-login-id: user1
+    member-password: user1234
+  phone:
+    expose-code: true
+  upload:
+    dir: ${SHOP_UPLOAD_DIR:/data/uploads}
+  admin:
+    dev-password: admin1234!   # 샘플 관리자 비밀번호 (DevAdminPasswords, 화면에 공개하는 데모 값)
+    otp:
+      expose-code: true        # 인증 앱 대신 지금 6자리를 화면에 보여 줌
+  social:
+    fake: ${SOCIAL_FAKE:true}
