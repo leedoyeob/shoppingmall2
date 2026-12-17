@@ -14,6 +14,14 @@
                 <label class="f"><span>비밀번호</span><input type="password" name="password" required></label>
                 <button class="btn big">로그인</button>
             </form>
+            <div class="social-btns" th:if="${!#lists.isEmpty(socials)}">
+                <form th:each="sp : ${socials}" method="get" th:action="@{/social/{p}/start(p=${sp.path()})}">
+                    <input type="hidden" name="next" th:value="${next}">
+                    <input th:if="${socialFake}" name="fakeId" placeholder="데모 사용자 번호 (예: kim)" class="bq" maxlength="30">
+                    <button class="btn line" th:classappend="${sp.path()}" th:text="${sp.label} + '로 로그인'"></button>
+                </form>
+                <p class="muted" th:if="${socialFake}" style="font-size:12px">데모: 업체에 가지 않고 바로 돌아와요. 같은 번호를 넣으면 같은 소셜 계정이에요.</p>
+            </div>
             <a class="btn big line" th:if="${next != null and #strings.startsWith(next, '/order/form')}" th:href="${'/guest/order' + #strings.substringAfter(next, '/order/form')}" style="margin-top:10px;width:100%">비회원으로 주문하기</a>
             <div class="login-links"><a href="/find-account?tab=id">아이디 찾기</a><a href="/find-account?tab=pw">비밀번호 찾기</a><a href="/join">회원가입</a><a href="/guest/orders">비회원 주문조회</a></div>
         </div>

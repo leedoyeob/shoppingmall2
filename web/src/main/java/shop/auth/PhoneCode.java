@@ -21,7 +21,7 @@ import shop.ShopException;
 @Component
 public class PhoneCode {
     public static final String FIND_ID = "findId", RESET_PASSWORD = "resetPassword", GUEST_ORDER = "guestOrder", GUEST_LOOKUP = "guestLookup",
-            DORMANT = "dormantRelease";
+            DORMANT = "dormantRelease", SOCIAL_SIGNUP = "socialSignup";
     static final int CODE_MINUTES = 3, MAX_TRIES = 5, VERIFIED_MINUTES = 30;
     private static final Logger log = LoggerFactory.getLogger(PhoneCode.class);
     private static final SecureRandom RANDOM = new SecureRandom();

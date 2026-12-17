@@ -460,3 +460,10 @@ ul.found { list-style:none; padding:0; margin:14px 0 18px; } ul.found li { paddi
 .noti .st { display:inline-block; font-size:11px; padding:1px 6px; border:1px solid #ccc; margin-left:6px; }
 .noti .st.fail { color:#c62828; border-color:#c62828; }
 .sizes .rs { font-size:11px; margin-left:4px; text-decoration:underline; cursor:pointer; background:none; border:0; color:var(--sub, #888); padding:0; }
+.social-btns { margin-top:14px; border-top:1px solid var(--line, #e5e5e5); padding-top:14px; display:grid; gap:8px; }
+.social-btns form { display:flex; gap:6px; }
+.social-btns form input { flex:1; min-width:0; }
+.social-btns .btn { flex:1; }
+.social-btns .btn.kakao { background:#fee500; border-color:#fee500; color:#191919; }
+.social-btns .btn.naver { background:#03c75a; border-color:#03c75a; color:#fff; }
+.social-links li { list-style:none; display:flex; justify-content:space-between; align-items:center; padding:14px 2px; border-bottom:1px solid var(--line, #e5e5e5); }

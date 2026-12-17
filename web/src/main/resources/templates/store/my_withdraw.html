@@ -19,7 +19,8 @@
             <label class="f"><span>탈퇴 사유 (선택)</span>
                 <select name="reason"><option value="">선택 안 함</option><option>원하는 상품이 없어요</option><option>배송이 느려요</option>
                     <option>가격이 비싸요</option><option>다른 쇼핑몰을 써요</option><option>개인정보가 걱정돼요</option></select></label>
-            <label class="f"><span>비밀번호 확인 *</span><input type="password" name="password" required autocomplete="current-password"></label>
+            <label class="f" th:if="${p.LOGIN_ID != null}"><span>비밀번호 확인 *</span><input type="password" name="password" required autocomplete="current-password"></label>
+            <p class="muted" th:if="${p.LOGIN_ID == null}">소셜 로그인으로 가입한 계정이에요. 본인 확인을 위해 <a href="/my/social" style="text-decoration:underline">소셜 로그인을 다시 한 뒤</a> 10분 안에 탈퇴해 주세요.</p>
             <label class="chk"><input type="checkbox" name="confirm" value="true" required> 안내를 모두 읽었고 탈퇴에 동의해요</label>
             <button class="btn warn">탈퇴하기</button>
         </form>

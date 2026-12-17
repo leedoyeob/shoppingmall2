@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="ko">
+<head th:replace="~{fragments :: head('휴면 해제')}"></head>
+<body>
+<header th:replace="~{fragments :: store}"></header>
+<main class="wrap">
+    <div class="login">
+        <th:block th:replace="~{fragments :: flash}"></th:block>
+        <div class="box">
+            <h1>휴면 해제</h1>
+            <p class="muted" th:text="${loginId} + ' 계정은 오래 로그인하지 않아 휴면 상태예요. 가입할 때 등록한 휴대폰으로 본인 확인을 하면 바로 다시 쓸 수 있어요.'"></p>
+            <form method="post" th:action="@{/dormant/send}" th:if="${sent == null}">
+                <label class="f"><span>가입한 휴대폰 번호</span><input name="phone" required inputmode="tel" placeholder="010-1234-5678" autofocus></label>
+                <button class="btn big">인증번호 받기</button>
+            </form>
+            <th:block th:if="${sent != null}">
+                <p class="muted" th:text="${sent.phone} + ' 로 보낸 인증번호를 넣어 주세요'"></p>
+                <form method="post" th:action="@{/dormant/release}">
+                    <label class="f"><span>인증번호 6자리</span><input name="code" required inputmode="numeric" maxlength="6" autofocus autocomplete="one-time-code"></label>
+                    <button class="btn big">휴면 풀고 로그인</button>
+                </form>
+                <form method="post" th:action="@{/dormant/restart}" style="margin-top:10px"><button class="linkbtn muted">다른 번호로 · 인증번호 다시 받기</button></form>
+            </th:block>
+            <p class="muted" style="margin-top:14px">휴대폰 번호를 바꾸셨다면 고객센터(1588-0000)로 문의해 주세요. 10분 안에 마치지 않으면 다시 로그인해야 해요.</p>
+        </div>
+    </div>
+</main>
+<footer th:replace="~{fragments :: footer}"></footer>
+</body>
+</html>

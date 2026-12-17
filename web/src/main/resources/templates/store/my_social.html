@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="ko">
+<head th:replace="~{fragments :: head('소셜 로그인 연결')}"></head>
+<body>
+<header th:replace="~{fragments :: store}"></header>
+<main class="wrap mypage">
+    <aside th:replace="~{fragments :: mynav(${tab})}"></aside>
+    <section class="mycontent">
+        <th:block th:replace="~{fragments :: flash}"></th:block>
+        <h1 class="my-title">소셜 로그인 연결</h1>
+        <p class="muted">연결해 두면 아이디·비밀번호 없이 그 계정으로 로그인할 수 있어요. 업체마다 계정 하나씩 연결돼요.</p>
+        <ul class="social-links">
+            <li th:each="pv : ${providers}" th:with="l=${linked.get(pv.name())}">
+                <div>
+                    <b th:text="${pv.label}"></b>
+                    <span class="muted" th:if="${l != null}" th:text="${' · ' + (l.SOCIAL_EMAIL ?: (l.SOCIAL_NICKNAME ?: '')) + ' · ' + l.LINKED + ' 연결' + (l.LAST_LOGIN != null ? ' · 최근 로그인 ' + l.LAST_LOGIN : '')}"></span>
+                    <span class="muted" th:if="${l == null}"> · 연결 안 됨</span>
+                </div>
+                <form th:if="${l != null}" method="post" th:action="@{/my/social/{p}/unlink(p=${pv.path()})}" onsubmit="return confirm('연결을 해제할까요?')"><button class="linkbtn muted">해제</button></form>
+                <form th:if="${l == null}" method="get" th:action="@{/social/{p}/start(p=${pv.path()})}" class="row" style="gap:6px">
+                    <input type="hidden" name="link" value="1">
+                    <input th:if="${fake}" name="fakeId" placeholder="데모 사용자 번호" class="bq" maxlength="30" style="width:140px">
+                    <button class="btn small line">연결하기</button>
+                </form>
+            </li>
+        </ul>
+        <p class="muted" th:if="${#lists.isEmpty(providers)}">지금은 쓸 수 있는 소셜 로그인이 없어요.</p>
+        <p class="muted" th:if="${!hasPassword}">아이디·비밀번호 없이 소셜로 가입한 계정이라, 마지막 남은 연결은 해제할 수 없어요.</p>
+    </section>
+</main>
+<footer th:replace="~{fragments :: footer}"></footer>
+</body>
+</html>

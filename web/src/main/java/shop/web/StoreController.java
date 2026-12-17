@@ -27,11 +27,13 @@ public class StoreController {
     private final Db db;
     private final Auth auth;
     private final CommunityService community;
+    private final shop.auth.Social social;
 
-    public StoreController(Db db, Auth auth, CommunityService community) {
+    public StoreController(Db db, Auth auth, CommunityService community, shop.auth.Social social) {
         this.db = db;
         this.auth = auth;
         this.community = community;
+        this.social = social;
     }
 
     /** 찜 목록 (찜한 순서, 판매중지·비매품은 빠짐) */
@@ -240,6 +242,8 @@ public class StoreController {
     @GetMapping("/login")
     public String loginForm(@RequestParam(defaultValue = "/") String next, Model m) {
         m.addAttribute("next", Security.safeNext(next));
+        m.addAttribute("socials", social.enabled());
+        m.addAttribute("socialFake", social.fake());
         return "store/login";
     }
 
@@ -247,6 +251,11 @@ public class StoreController {
     public String login(@RequestParam String loginId, @RequestParam String password, @RequestParam(defaultValue = "/") String next,
                         HttpServletRequest req, RedirectAttributes ra) {
         Auth.Login r = auth.loginMember(loginId.trim(), password, req.getRemoteAddr(), req.getHeader("User-Agent"));
+        if (r.dormantId() != null) {                       // 비밀번호까지 맞은 휴면: 이 세션에서만 휴대폰 본인 확인으로 풀 수 있게
+            DormantController.markPending(req.getSession(), r.dormantId(), loginId.trim(), Security.safeNext(next));
+            ra.addFlashAttribute("msg", r.error());
+            return "redirect:/dormant";
+        }
         if (r.member() == null) {
             ra.addFlashAttribute("err", r.error());
             ra.addAttribute("next", Security.safeNext(next));

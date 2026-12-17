@@ -182,7 +182,7 @@ public class MemberController {
                            @RequestParam(defaultValue = "false") boolean confirm, HttpSession s, HttpServletRequest req, RedirectAttributes ra) {
         try {
             if (!confirm) throw new shop.ShopException("안내를 읽고 확인에 체크해 주세요");
-            members.withdraw(Auth.member(s).id(), password, reason, req.getRemoteAddr());
+            members.withdraw(Auth.member(s).id(), password, reason, req.getRemoteAddr(), SocialController.recentlyAuthenticated(s));
         } catch (RuntimeException e) {
             ra.addFlashAttribute("err", Db.friendly(e));
             return "redirect:/my/withdraw";

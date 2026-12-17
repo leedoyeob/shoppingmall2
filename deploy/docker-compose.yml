@@ -50,6 +50,12 @@ services:
       SHOP_DEMO: "true"
       DEMO_SEED: "true"
       DEMO_RESET: ${DEMO_RESET:-}
+      # 문자 업체가 없는 데모: 휴대폰 인증번호를 화면에 보여 줌 · 소셜 로그인은 업체에 가지 않는 가짜 (진짜로 쓰려면 SOCIAL_FAKE=false + SOCIAL_KAKAO_ID 등)
+      PHONE_EXPOSE_CODE: "true"
+      SOCIAL_FAKE: ${SOCIAL_FAKE:-true}
+      SOCIAL_REDIRECT_BASE: ${SOCIAL_REDIRECT_BASE:-}
+      # 주문자 연락처 암호화 키 (관리자 백엔드와 같은 값). .env에 SHOP_CRYPTO_KEY=$(openssl rand -base64 32) 넣기, 비우면 개발용 키
+      SHOP_CRYPTO_KEY: ${SHOP_CRYPTO_KEY:-bG9jYWwtZGV2LW9ubHkta2V5LW5vdC1mb3ItcHJvZCE=}
     expose:
       - "8080"
 

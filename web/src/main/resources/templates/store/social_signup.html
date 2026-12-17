@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="ko">
+<head th:replace="~{fragments :: head('소셜 가입')}"></head>
+<body>
+<header th:replace="~{fragments :: store}"></header>
+<main class="wrap">
+    <div class="login" style="max-width:520px">
+        <th:block th:replace="~{fragments :: flash}"></th:block>
+        <div class="box">
+            <h1 th:text="${pv.label} + '로 가입하기'">소셜 가입</h1>
+            <p class="muted" th:text="${pv.label} + ' 계정' + (${u.email} != null ? ' (' + ${u.email} + ')' : '') + '은 아직 가입하지 않았어요. 휴대폰 인증과 약관 동의만 하면 바로 가입돼요.'"></p>
+            <p class="muted" style="font-size:12px">이미 아이디로 가입했다면, 그 아이디로 로그인한 뒤 마이페이지 → 소셜 로그인 연결에서 붙여 주세요.</p>
+
+            <h2 class="my-h">1. 휴대폰 인증</h2>
+            <form method="post" th:action="@{/social/signup/phone/send}" th:if="${verified == null and sent == null}">
+                <label class="f"><span>휴대폰 번호</span><input name="phone" required inputmode="tel" placeholder="010-1234-5678"></label>
+                <button class="btn line">인증번호 받기</button>
+            </form>
+            <th:block th:if="${verified == null and sent != null}">
+                <p class="muted" th:text="${sent.phone} + ' 로 보낸 인증번호를 넣어 주세요'"></p>
+                <form method="post" th:action="@{/social/signup/phone/verify}" class="row" style="gap:8px">
+                    <input name="code" required inputmode="numeric" maxlength="6" placeholder="인증번호 6자리" autocomplete="one-time-code" class="bq">
+                    <button class="btn small">확인</button>
+                </form>
+            </th:block>
+            <p th:if="${verified != null}"><b th:text="${verified.phone}"></b> 인증 완료</p>
+            <form method="post" th:action="@{/social/signup/phone/reset}" th:if="${verified != null or sent != null}"><button class="linkbtn muted">다른 번호로 다시 인증</button></form>
+
+            <th:block th:if="${verified != null}">
+                <h2 class="my-h">2. 회원 정보 · 약관</h2>
+                <form method="post" th:action="@{/social/signup}">
+                    <label class="f"><span>이름 *</span><input name="name" th:value="${u.nickname}" required maxlength="50"></label>
+                    <label class="f"><span>이메일 (선택)</span><input type="email" name="email" th:value="${u.email}" maxlength="100"></label>
+                    <label class="f"><span>생년월일 (선택)</span><input name="birth" placeholder="2000-01-31"></label>
+                    <label class="f"><span>성별 (선택)</span><select name="gender"><option value="">선택 안 함</option><option>남</option><option>여</option></select></label>
+                    <details th:each="t : ${terms}" style="margin:8px 0"><summary th:text="${t.TERMS_TYPE} + ' 전문 (v' + ${t.TERMS_VERSION} + ')'"></summary><pre class="terms-body" th:text="${t.TERMS_CONTENT}"></pre></details>
+                    <label class="chk"><input type="checkbox" name="over14" value="true" required> [필수] 만 14세 이상이에요</label>
+                    <label class="chk"><input type="checkbox" name="agreeTerms" value="true" required> [필수] 이용약관에 동의해요</label>
+                    <label class="chk"><input type="checkbox" name="agreePrivacy" value="true" required> [필수] 개인정보 수집·이용에 동의해요</label>
+                    <label class="chk"><input type="checkbox" name="agreeMarketing" value="true"> [선택] 쇼핑정보(할인·이벤트) 문자를 받을게요</label>
+                    <button class="btn big">가입하고 로그인</button>
+                </form>
+            </th:block>
+            <p class="muted" style="margin-top:14px">10분 안에 마치지 않으면 소셜 로그인을 다시 해야 해요.</p>
+        </div>
+    </div>
+</main>
+<footer th:replace="~{fragments :: footer}"></footer>
+</body>
+</html>

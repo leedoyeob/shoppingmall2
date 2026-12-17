@@ -71,10 +71,44 @@ public class MemberService {
                                         GRADE_ID, MEMBER_STATUS, JOIN_PATH, JOINED_AT, LOGIN_ID, PASSWORD_HASH, PASSWORD_CHANGED_AT, LOGIN_FAIL_COUNT, TOTAL_POINT)
                     VALUES (?, ?, ?, ?, ?, ?, 'N', 'N', ?, '정상', '자체가입', NOW(), ?, ?, NOW(), 0, 0)""",
                     memberId, name, phone, email, birth, g, grade, id, Auth.hash(j.password()));
-            // 약관 동의 이력: 필수 2개 동의 + 쇼핑정보 수신 동의/거부 (거부도 남김)
+            welcome(memberId, j.agreeMarketing(), ip);
+            return memberId;
+        });
+    }
+
+    /** 소셜 가입 (아이디·비밀번호 없음): 휴대폰 인증을 마친 번호 + 약관 동의. 가입 경로 = 업체 이름 (카카오·네이버·구글) */
+    public long joinSocial(String joinPath, String name, shop.auth.PhoneCode.Attempt verified, String email, String birth, String gender,
+                           boolean agreeTerms, boolean agreePrivacy, boolean agreeMarketing, boolean over14, String ip) {
+        String nm = need(name, "이름을 적어 주세요");
+        if (nm.length() > 50) throw new ShopException("이름이 너무 길어요");
+        String em = email(email, false);
+        if (!over14) throw new ShopException("만 14세 이상만 가입할 수 있어요");
+        if (!agreeTerms || !agreePrivacy) throw new ShopException("필수 약관(이용약관·개인정보 수집이용)에 동의해 주세요");
+        String gd = gender == null || !(gender.equals("남") || gender.equals("여")) ? null : gender;
+        String bd = birth == null || birth.isBlank() ? null : birth;
+        if (bd != null && !bd.matches("^(19|20)\\d{2}-\\d{2}-\\d{2}$")) throw new ShopException("생년월일은 2000-01-31처럼 적어 주세요");
+        return db.tx(null, ip, () -> {
+            if (db.num("SELECT COUNT(*) FROM MEMBER WHERE MEMBER_PHONE = ? AND MEMBER_STATUS <> '탈퇴'", verified.phone()) > 0)
+                throw new ShopException("이 휴대전화로 가입한 계정이 있어요. 그 계정으로 로그인한 뒤 마이페이지에서 소셜 계정을 연결해 주세요");
+            long memberId = db.next("SEQ_WEB_MEMBER");
+            long grade = db.num("SELECT GRADE_ID FROM MEMBER_GRADE WHERE GRADE_STATUS = '사용' ORDER BY GRADE_LEVEL LIMIT 1");
+            db.update("""
+                    INSERT INTO MEMBER (MEMBER_ID, MEMBER_NAME, MEMBER_PHONE, MEMBER_EMAIL, BIRTH_DATE, GENDER, PHONE_VERIFIED_YN, PHONE_VERIFIED_AT, EMAIL_VERIFIED_YN,
+                                        GRADE_ID, MEMBER_STATUS, JOIN_PATH, JOINED_AT, LOGIN_FAIL_COUNT, TOTAL_POINT)
+                    VALUES (?, ?, ?, ?, ?, ?, 'Y', ?, 'N', ?, '정상', ?, NOW(), 0, 0)""",
+                    memberId, nm, verified.phone(), em, bd, gd, verified.verifiedAt(), grade, joinPath);
+            db.update("INSERT INTO AUTH_HISTORY (MEMBER_ID, AUTH_METHOD, AUTH_PURPOSE, AUTH_SUCCESS_YN, AUTH_AT) VALUES (?, '휴대폰', '가입', 'Y', ?)",
+                    memberId, verified.verifiedAt());
+            welcome(memberId, agreeMarketing, ip);
+            return memberId;
+        });
+    }
+
+    /** 가입 뒤: 약관 동의 이력 (필수 2개 동의 + 쇼핑정보 수신 동의/거부, 거부도 남김) + 가입축하 쿠폰·적립금 */
+    private void welcome(long memberId, boolean marketing, String ip) {
             for (var t : db.list("SELECT TERMS_ID, TERMS_TYPE FROM TERMS WHERE TERMS_STATUS = '시행중' AND TERMS_TYPE IN ('이용약관', '개인정보', '쇼핑정보 수신')")) {
                 boolean mk = "쇼핑정보 수신".equals(t.get("TERMS_TYPE"));
-                agree(memberId, t.get("TERMS_ID"), !mk || j.agreeMarketing() ? "동의" : "거부", mk && j.agreeMarketing() ? "SMS" : null, "가입", ip);
+                agree(memberId, t.get("TERMS_ID"), !mk || marketing ? "동의" : "거부", mk && marketing ? "SMS" : null, "가입", ip);
             }
             // 가입축하: 자동 발급 쿠폰 + 적립금
             for (var c : db.list("""
@@ -90,8 +124,6 @@ public class MemberService {
                     INSERT INTO POINT_HISTORY (POINT_HISTORY_ID, MEMBER_ID, POINT_TYPE, POINT_AMOUNT, BALANCE_AFTER, REASON, OCCURRED_AT, EXPIRE_DATE, CREATED_BY, UPDATED_BY)
                     VALUES (?, ?, '적립', ?, ?, '가입 축하', NOW(), NOW() + INTERVAL 1 YEAR, 'WEB', 'WEB')""",
                     db.next("SEQ_WEB_POINT_HISTORY"), memberId, JOIN_POINT, JOIN_POINT);
-            return memberId;
-        });
     }
 
     public boolean loginIdTaken(String id) {
@@ -161,11 +193,14 @@ public class MemberService {
     }
 
     /** 탈퇴: 진행 중인 주문·신청이 없을 때만. 남은 적립금·쿠폰은 사라짐 (화면에서 미리 알림) */
-    public void withdraw(long memberId, String password, String reason, String ip) {
+    /** recentSocial = 아이디 없는 소셜 회원이 10분 안에 소셜 로그인했는지 (비밀번호 대신 본인 확인) */
+    public void withdraw(long memberId, String password, String reason, String ip, boolean recentSocial) {
         guardDemo(memberId, "탈퇴");
         db.txRun(null, ip, () -> {
             Map<String, Object> m = db.one("SELECT PASSWORD_HASH, MEMBER_STATUS FROM MEMBER WHERE MEMBER_ID = ? FOR UPDATE", memberId);
-            if (password == null || !Auth.matches(password, m.get("PASSWORD_HASH"))) throw new ShopException("비밀번호가 맞지 않아요");
+            if (m.get("PASSWORD_HASH") == null) {
+                if (!recentSocial) throw new ShopException("본인 확인을 위해 소셜 로그인을 다시 한 뒤 10분 안에 탈퇴해 주세요");
+            } else if (password == null || !Auth.matches(password, m.get("PASSWORD_HASH"))) throw new ShopException("비밀번호가 맞지 않아요");
             long busy = db.num("SELECT COUNT(*) FROM ORDERS WHERE MEMBER_ID = ? AND ORDER_STATUS IN ('주문접수', '상품준비중', '배송중', '배송완료')", memberId);
             if (busy > 0) throw new ShopException("진행 중인 주문이 " + busy + "건 있어요. 배송이 끝나고 구매확정(또는 취소)한 뒤 탈퇴할 수 있어요");
             if (db.num("SELECT COUNT(*) FROM CLAIM c JOIN ORDERS o ON o.ORDER_NO = c.ORDER_NO WHERE o.MEMBER_ID = ? AND c.CLAIM_STATUS IN ('접수', '승인', '회수중')", memberId) > 0)
@@ -176,6 +211,7 @@ public class MemberService {
                      WHERE MEMBER_ID = ? AND MEMBER_STATUS = '정상'""",
                     reason == null || reason.isBlank() ? "고객 탈퇴" : reason.trim().substring(0, Math.min(200, reason.trim().length())), memberId);
             db.update("DELETE FROM ADDRESS_BOOK WHERE MEMBER_ID = ?", memberId);
+            db.update("UPDATE SOCIAL_ACCOUNT SET LINK_STATUS = '해제', UNLINKED_AT = NOW(), UPDATED_BY = CONCAT('member:', ?) WHERE MEMBER_ID = ? AND LINK_STATUS = '연결중'", memberId, memberId);
         });
     }
 
