@@ -48,6 +48,7 @@
     <a href="/my/wishes" th:classappend="${tab == 'wishes'} ? on">찜한 상품</a>
     <a href="/my/reviews" th:classappend="${tab == 'reviews'} ? on">상품 후기</a>
     <a href="/my/inquiries" th:classappend="${tab == 'inquiries'} ? on">1:1 문의</a>
+    <a href="/my/notifications" th:classappend="${tab == 'notifications'} ? on">알림함 · 재입고</a>
     <h6>혜택</h6>
     <a href="/my/coupons" th:classappend="${tab == 'coupons'} ? on">쿠폰함</a>
     <a href="/my/points" th:classappend="${tab == 'points'} ? on">적립금</a>
@@ -91,9 +92,9 @@
                 <div class="tel">1588-0000</div>
                 <div>평일 10:00 – 17:00 · 점심 12:30 – 13:30<br>주말 · 공휴일 휴무</div>
             </div>
-            <div><h5>ACCOUNT</h5><a href="/login">로그인</a><a href="/join">회원가입</a><a href="/my/orders">주문 조회</a><a href="/cart">장바구니</a></div>
+            <div><h5>ACCOUNT</h5><a href="/login">로그인</a><a href="/join">회원가입</a><a href="/my/orders">주문 조회</a><a href="/find-account">아이디 · 비밀번호 찾기</a><a href="/cart">장바구니</a></div>
             <div><h5>SHOP</h5><a href="/shop?cat=NEW">신상품</a><a href="/shop?cat=BEST">베스트</a><a href="/shop?cat=SALE">세일</a></div>
-            <div><h5>HELP</h5><a href="/">공지사항</a><a href="/terms">이용약관</a><a href="/terms#privacy"><b>개인정보처리방침</b></a><a href="/my/claims">교환 · 반품 신청</a><a href="/admin">관리자</a></div>
+            <div><h5>HELP</h5><a href="/guide/shipping">배송 · 반품 안내</a><a href="/guide/grades">회원 등급 혜택</a><a href="/terms">이용약관</a><a href="/terms?type=개인정보"><b>개인정보처리방침</b></a><a href="/guest/orders">비회원 주문조회</a><a href="/admin">관리자</a></div>
         </div>
         <div class="biz">
             <span class="logo">PORTFOLIO</span><br>

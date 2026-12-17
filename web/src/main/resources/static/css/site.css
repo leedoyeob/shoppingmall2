@@ -449,3 +449,14 @@ details.edit { margin-top:8px; } details.edit summary { cursor:pointer; list-sty
 .login-links { display:flex; justify-content:center; gap:16px; margin-top:16px; font-size:12.5px; color:var(--sub); flex-wrap:wrap; }
 .login-links a:hover { color:#111; text-decoration:underline; }
 ul.found { list-style:none; padding:0; margin:14px 0 18px; } ul.found li { padding:12px 14px; background:var(--soft); margin-bottom:6px; font-size:15px; }
+
+/* 안내 페이지·알림함 (12-17) */
+.guide-t th { width:110px; text-align:left; vertical-align:top; background:#fafafa; }
+.guide-h { font-size:16px; margin:34px 0 12px; }
+.noti { border-top:1px solid var(--line, #e5e5e5); }
+.noti li { list-style:none; padding:14px 2px; border-bottom:1px solid var(--line, #e5e5e5); }
+.noti .meta { font-size:12px; color:var(--sub, #888); margin-bottom:4px; }
+.noti .body { white-space:pre-wrap; font-size:13.5px; }
+.noti .st { display:inline-block; font-size:11px; padding:1px 6px; border:1px solid #ccc; margin-left:6px; }
+.noti .st.fail { color:#c62828; border-color:#c62828; }
+.sizes .rs { font-size:11px; margin-left:4px; text-decoration:underline; cursor:pointer; background:none; border:0; color:var(--sub, #888); padding:0; }

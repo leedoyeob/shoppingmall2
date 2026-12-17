@@ -164,6 +164,9 @@ public class StoreController {
         m.addAttribute("qmore", qa.size() > 10); m.addAttribute("qpage", qpage);
         m.addAttribute("qcount", community.qnaCount(id));
         m.addAttribute("wished", me != null && community.wished(me.id(), id));
+        m.addAttribute("waitOpts", me == null ? java.util.List.of() : db.list("""
+                SELECT OPTION_SEQ FROM INTEREST WHERE MEMBER_ID = ? AND PRODUCT_ID = ? AND INTEREST_TYPE = '재입고알림' AND ALERT_STATUS = '대기'""",
+                me.id(), id).stream().map(r -> ((Number) r.get("OPTION_SEQ")).intValue()).toList());
         return "store/product";
     }
 

@@ -33,7 +33,10 @@ public class MemberController {
     @GetMapping("/join")
     public String joinForm(HttpSession s, Model m) {
         if (Auth.member(s) != null) return "redirect:/my";
-        terms(m);
+        m.addAttribute("terms", db.list("""
+                SELECT TERMS_ID, TERMS_TYPE, TERMS_VERSION, REQUIRED_YN, TERMS_CONTENT, DATE_FORMAT(EFFECTIVE_DATE, '%Y-%m-%d') EFFECTIVE
+                  FROM TERMS WHERE TERMS_STATUS = '시행중' AND TERMS_TYPE IN ('이용약관', '개인정보', '쇼핑정보 수신')
+                 ORDER BY FIELD(TERMS_TYPE, '이용약관', '개인정보', '쇼핑정보 수신')"""));
         m.addAttribute("joinPoint", MemberService.JOIN_POINT);
         m.addAttribute("welcome", db.list("SELECT COUPON_NAME FROM COUPON WHERE AUTO_ISSUE_YN = 'Y' AND AUTO_ISSUE_CONDITION = '가입축하' AND COUPON_STATUS = '발급중'"));
         return "store/join";
@@ -59,15 +62,6 @@ public class MemberController {
             ra.addFlashAttribute("form", java.util.Map.of("loginId", loginId, "name", name, "phone", phone, "email", email, "birth", birth, "gender", gender));
             return "redirect:/join";
         }
-    }
-
-    @GetMapping("/terms")
-    public String terms(Model m) {
-        m.addAttribute("terms", db.list("""
-                SELECT TERMS_ID, TERMS_TYPE, TERMS_VERSION, REQUIRED_YN, TERMS_CONTENT, DATE_FORMAT(EFFECTIVE_DATE, '%Y-%m-%d') EFFECTIVE
-                  FROM TERMS WHERE TERMS_STATUS = '시행중' AND TERMS_TYPE IN ('이용약관', '개인정보', '쇼핑정보 수신')
-                 ORDER BY FIELD(TERMS_TYPE, '이용약관', '개인정보', '쇼핑정보 수신')"""));
-        return "store/terms";
     }
 
     // ── 마이페이지 ─────────────────────────────────────

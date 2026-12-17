@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="ko">
+<head th:replace="~{fragments :: head('회원 등급 혜택')}"></head>
+<body>
+<header th:replace="~{fragments :: store}"></header>
+<main class="wrap" style="max-width:860px">
+    <div class="page-hd"><h1>MEMBERSHIP</h1><p>회원 등급 혜택</p></div>
+    <p class="muted">등급은 매달 1일, 최근 구매확정 금액으로 다시 정해져요. 할인은 주문서에서 자동으로, 적립금은 구매확정 뒤에 들어와요.</p>
+    <table class="tbl">
+        <thead><tr><th>등급</th><th>조건</th><th class="num">할인</th><th class="num">적립</th><th>배송비</th></tr></thead>
+        <tbody><tr th:each="g : ${grades}">
+            <td><b th:text="${g.GRADE_NAME}"></b></td>
+            <td th:text="${g.UPGRADE_AMOUNT == 0} ? '가입하면 바로' : '최근 ' + ${g.EVAL_MONTHS} + '개월 구매확정 ' + ${#numbers.formatInteger(g.UPGRADE_AMOUNT,1,'COMMA')} + '원 이상'"></td>
+            <td class="num" th:text="${#numbers.formatDecimal(g.DISCOUNT_RATE,1,'COMMA',1,'POINT')} + '%'"></td>
+            <td class="num" th:text="${#numbers.formatDecimal(g.POINT_RATE,1,'COMMA',1,'POINT')} + '%'"></td>
+            <td th:text="${g.FREE_SHIPPING_YN == 'Y'} ? '항상 무료' : (${ship != null} ? ${#numbers.formatInteger(ship.FREE_THRESHOLD,1,'COMMA')} + '원 이상 무료' : '-')"></td>
+        </tr></tbody>
+    </table>
+    <p class="muted"><a href="/guide/shipping" style="text-decoration:underline">배송·반품 안내</a> · <a href="/my" style="text-decoration:underline">내 등급 보기</a></p>
+</main>
+<footer th:replace="~{fragments :: footer}"></footer>
+</body>
+</html>
