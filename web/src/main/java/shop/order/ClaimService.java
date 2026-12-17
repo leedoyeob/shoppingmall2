@@ -79,8 +79,8 @@ public class ClaimService {
         if (!"단순변심".equals(reason) && text.length() < 5) throw new ShopException("불량·오배송은 어떤 문제인지 5자 이상 적어 주세요");
         if (text.length() > 1000) throw new ShopException("내용은 1,000자까지 적을 수 있어요");
         return db.tx(null, w.ip(), () -> {
-            Map<String, Object> o = db.one("SELECT MEMBER_ID, ORDER_STATUS, ZIPCODE FROM ORDERS WHERE ORDER_NO = ? FOR UPDATE", orderNo);
-            if (o == null || o.get("MEMBER_ID") == null || ((Number) o.get("MEMBER_ID")).longValue() != w.memberId()) throw new ShopException("없는 주문이에요");
+            Map<String, Object> o = db.one("SELECT MEMBER_ID, GUEST_ID, ORDER_STATUS, ZIPCODE FROM ORDERS WHERE ORDER_NO = ? FOR UPDATE", orderNo);
+            if (o == null || !owns(o, w)) throw new ShopException("없는 주문이에요");
             Map<String, Object> line = claimable(orderNo).stream().filter(r -> ((Number) r.get("ORDER_CODE")).intValue() == orderCode).findFirst()
                     .orElseThrow(() -> new ShopException("배송완료 뒤 " + DAYS + "일 안에, 구매확정 전에만 신청할 수 있어요"));
             if (qty > ((Number) line.get("LEFT_QTY")).intValue()) throw new ShopException("신청할 수 있는 수량은 " + line.get("LEFT_QTY") + "개예요");
@@ -119,7 +119,7 @@ public class ClaimService {
     public void withdraw(Who w, long claimId) {
         db.txRun(null, w.ip(), () -> {
             Map<String, Object> c = lock(claimId);
-            if (w.adminId() == null && ((Number) c.get("MEMBER_ID")).longValue() != w.memberId()) throw new ShopException("없는 신청이에요");
+            if (w.adminId() == null && !owns(c, w)) throw new ShopException("없는 신청이에요");
             if (!"접수".equals(c.get("CLAIM_STATUS"))) throw new ShopException("접수 상태일 때만 철회할 수 있어요 (지금 " + c.get("CLAIM_STATUS") + ")");
             db.update("UPDATE CLAIM SET CLAIM_STATUS = '철회', WITHDRAWN_AT = NOW(), UPDATED_BY = 'WEB', UPDATED_AT = NOW() WHERE CLAIM_ID = ?", claimId);
             log(w, (String) c.get("ORDER_NO"), c.get("ORDER_CODE"), claimId, c.get("CLAIM_TYPE") + " 신청", "철회", "신청 " + claimId + " 고객 철회");
@@ -127,6 +127,12 @@ public class ClaimService {
     }
 
     // ── 도우미 ─────────────────────────────────────
+
+    /** 회원이면 그 회원의, 비회원이면 인증한 그 비회원의 주문 */
+    private static boolean owns(Map<String, Object> o, Who w) {
+        if (w.guestId() != null) return o.get("GUEST_ID") != null && ((Number) o.get("GUEST_ID")).longValue() == w.guestId();
+        return w.memberId() != null && o.get("MEMBER_ID") != null && ((Number) o.get("MEMBER_ID")).longValue() == w.memberId();
+    }
 
     /** 주문 이력에 신청 상태 변화 (이력종류 신청상태, 상품 줄·신청 번호와 함께) */
     private void log(Who w, String orderNo, Object orderCode, long claimId, String before, String after, String reason) {
@@ -138,7 +144,7 @@ public class ClaimService {
 
     private Map<String, Object> lock(long claimId) {
         Map<String, Object> c = db.one("""
-                SELECT c.*, o.MEMBER_ID FROM CLAIM c JOIN ORDERS o ON o.ORDER_NO = c.ORDER_NO WHERE c.CLAIM_ID = ? FOR UPDATE""", claimId);
+                SELECT c.*, o.MEMBER_ID, o.GUEST_ID FROM CLAIM c JOIN ORDERS o ON o.ORDER_NO = c.ORDER_NO WHERE c.CLAIM_ID = ? FOR UPDATE""", claimId);
         if (c == null) throw new ShopException("없는 신청이에요");
         return c;
     }

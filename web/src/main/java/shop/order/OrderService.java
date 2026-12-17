@@ -3,11 +3,8 @@ package shop.order;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Base64;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -34,10 +31,13 @@ import shop.ShopException;
 public class OrderService {
     public record Line(long productId, int optionSeq, int qty) {}
     public record Receiver(String name, String phone, String zipcode, String road, String detail, String message) {}
-    public record Who(Long memberId, String adminId, String ip, boolean system) {
-        public Who(Long memberId, String adminId, String ip) { this(memberId, adminId, ip, false); }
+    public record Who(Long memberId, String adminId, String ip, boolean system, Long guestId) {
+        public Who(Long memberId, String adminId, String ip) { this(memberId, adminId, ip, false, null); }
+        public Who(Long memberId, String adminId, String ip, boolean system) { this(memberId, adminId, ip, system, null); }
         /** 자동 처리(결제 기한 취소·자동 구매확정) */
-        public static Who auto() { return new Who(null, null, "127.0.0.1", true); }
+        public static Who auto() { return new Who(null, null, "127.0.0.1", true, null); }
+        /** 비회원 (주문 조회 인증을 마친 그 주문만) */
+        public static Who guest(long guestId, String ip) { return new Who(null, null, ip, false, guestId); }
         String actor() { return system ? "시스템" : adminId != null ? "관리자" : "고객"; }
     }
     /** 주문서에서 고른 혜택: 상품 쿠폰(카테고리·상품 대상, 한 줄에), 주문 쿠폰(전체 대상, 줄마다 나눔), 쓸 적립금 */
@@ -54,9 +54,11 @@ public class OrderService {
     static final String PG = "토스페이먼츠";
 
     private final Db db;
+    private final shop.FieldCrypto crypto;
 
-    public OrderService(Db db) {
+    public OrderService(Db db, shop.FieldCrypto crypto) {
         this.db = db;
+        this.crypto = crypto;
     }
 
     // ── 금액 계산 ─────────────────────────────────────
@@ -65,8 +67,14 @@ public class OrderService {
      * 주문 금액 계산 (주문서 화면·제출 모두). 할인 순서: 등급 할인 → 상품 쿠폰 → 주문 쿠폰 → 적립금. 모두 줄마다 원 단위 내림,
      * 주문 합계 = 줄 합계 (DB 규칙 -20046). 쓸 수 있는 쿠폰 목록과 각 쿠폰의 할인액도 같이 돌려줌
      */
-    public Quote quote(long memberId, List<Line> lines, String zipcode, Benefit b) {
-        Map<String, Object> g = db.one("""
+    public Quote quote(Long memberId, List<Line> lines, String zipcode, Benefit b) {
+        Map<String, Object> g;
+        if (memberId == null) {   // 비회원: 등급 할인·적립·쿠폰·적립금 없음
+            if (b.itemCouponId() != null || b.orderCouponId() != null || b.usePoint() != 0) throw new ShopException("쿠폰·적립금은 회원만 쓸 수 있어요");
+            g = new java.util.HashMap<>();
+            g.put("GRADE_NAME", null); g.put("DISCOUNT_RATE", BigDecimal.ZERO); g.put("POINT_RATE", BigDecimal.ZERO);
+            g.put("FREE_SHIPPING_YN", "N"); g.put("TOTAL_POINT", 0L);
+        } else g = db.one("""
                 SELECT g.GRADE_NAME, g.DISCOUNT_RATE, g.POINT_RATE, g.FREE_SHIPPING_YN, m.TOTAL_POINT
                   FROM MEMBER m JOIN MEMBER_GRADE g ON g.GRADE_ID = m.GRADE_ID WHERE m.MEMBER_ID = ?""", memberId);
         BigDecimal rate = (BigDecimal) g.get("DISCOUNT_RATE"), pointRate = (BigDecimal) g.get("POINT_RATE");
@@ -105,7 +113,7 @@ public class OrderService {
         }
 
         // 쿠폰: 지금 쓸 수 있는(사용가능·기간 안) 회원 쿠폰. 대상(전체 = 주문 쿠폰, 카테고리·상품 = 상품 쿠폰)
-        List<Map<String, Object>> owned = db.list("""
+        List<Map<String, Object>> owned = memberId == null ? List.of() : db.list("""
                 SELECT mc.MEMBER_COUPON_ID, c.COUPON_NAME, c.TARGET_TYPE, c.TARGET_CATEGORY_ID, c.TARGET_PRODUCT_ID, c.STACKABLE_YN,
                        c.DISCOUNT_TYPE, c.DISCOUNT_VALUE, c.MIN_ORDER_AMOUNT, c.MAX_DISCOUNT_AMOUNT, DATE_FORMAT(mc.EXPIRES_AT, '%Y-%m-%d') EXPIRES
                   FROM MEMBER_COUPON mc JOIN COUPON c ON c.COUPON_ID = mc.COUPON_ID
@@ -261,23 +269,63 @@ public class OrderService {
             Map<String, Object> dup = db.one("SELECT ORDER_NO FROM ORDERS WHERE ORDER_REQUEST_KEY = ?", requestKey);
             if (dup != null) return (String) dup.get("ORDER_NO");
             db.one("SELECT MEMBER_ID FROM MEMBER WHERE MEMBER_ID = ? FOR UPDATE", w.memberId());   // 같은 회원 동시 주문: 적립금·쿠폰을 차례로
-            Quote q = quote(w.memberId(), lines, r.zipcode(), b);
             Map<String, Object> m = db.one("SELECT MEMBER_NAME, MEMBER_PHONE, MEMBER_EMAIL FROM MEMBER WHERE MEMBER_ID = ?", w.memberId());
+            return insert(w, null, (String) m.get("MEMBER_NAME"), (String) m.get("MEMBER_PHONE"), (String) m.get("MEMBER_EMAIL"),
+                    lines, r, b, entryPath, channel, requestKey);
+        });
+    }
+
+    /**
+     * 비회원 주문 (관리자 화면 백엔드 OrderService.createGuest와 같은 규칙): 비회원 1행(휴대폰 인증 Y, 개인정보 파기 예정 5년 뒤)
+     * + 비회원휴대전화인증이력(주문전·성공) + 주문을 한 트랜잭션. 등급 할인·적립·쿠폰·적립금 없음.
+     * DB가 다시 확인: 휴대전화 인증을 끝낸 비회원만 주문 -20511, 비회원 하나는 주문 하나. 돌려주는 값 = {주문번호, 비회원ID}
+     */
+    public Object[] placeGuest(String ip, shop.auth.PhoneCode.Attempt verified, String name, String email, List<Line> lines, Receiver r,
+                               String entryPath, String channel, String requestKey) {
+        if (lines.isEmpty()) throw new ShopException("주문할 상품이 없어요");
+        String nm = name == null ? "" : name.trim();
+        if (nm.isEmpty() || nm.length() > 50) throw new ShopException("주문하시는 분 이름을 확인해 주세요");
+        String em = email == null || email.isBlank() ? null : email.trim();
+        if (em != null && (em.length() > 100 || !em.matches("[^@\\s]+@[^@\\s]+\\.[^@\\s]+"))) throw new ShopException("이메일 주소를 확인해 주세요");
+        return db.tx(null, ip, () -> {
+            Map<String, Object> dup = db.one("""
+                    SELECT o.ORDER_NO, o.GUEST_ID FROM ORDERS o JOIN GUEST g ON g.GUEST_ID = o.GUEST_ID WHERE o.ORDER_REQUEST_KEY = ? AND g.GUEST_PHONE = ?""",
+                    requestKey, verified.phone());
+            if (dup != null) return new Object[]{dup.get("ORDER_NO"), ((Number) dup.get("GUEST_ID")).longValue()};
+            db.update("""
+                    INSERT INTO GUEST (GUEST_STATUS, GUEST_NAME, GUEST_PHONE, GUEST_EMAIL, PHONE_VERIFIED_YN, PHONE_VERIFIED_AT, PHONE_AUTH_TX_ID,
+                                       PRIVACY_PURGE_DATE, CREATED_BY, UPDATED_BY)
+                    VALUES ('주문진행', ?, ?, ?, 'Y', ?, ?, CURDATE() + INTERVAL 5 YEAR, 'GUEST', 'GUEST')""",
+                    nm, verified.phone(), em, verified.verifiedAt(), verified.txId());
+            long guestId = db.num("SELECT LAST_INSERT_ID()");
+            db.update("""
+                    INSERT INTO GUEST_PHONE_AUTH (GUEST_ID, AUTH_PURPOSE, AUTH_METHOD, SUCCESS_YN, REQUESTED_AT, VERIFIED_AT, EXPIRES_AT, ATTEMPT_COUNT, PROVIDER_TX_ID, ACCESS_IP, CREATED_BY)
+                    VALUES (?, '주문전', 'SMS_OTP', 'Y', ?, ?, ?, ?, ?, ?, 'GUEST')""",
+                    guestId, verified.sentAt(), verified.verifiedAt(), verified.expiresAt(), verified.tries(), verified.txId(), ip);
+            String no = insert(Who.guest(guestId, ip), guestId, nm, verified.phone(), em, lines, r, Benefit.NONE, entryPath, channel, requestKey);
+            return new Object[]{no, guestId};
+        });
+    }
+
+    /** 주문·상품 줄·결제(미결제)·이력·쿠폰 예약·적립금 사용 (트랜잭션 안에서) */
+    private String insert(Who w, Long guestId, String ordererName, String phone, String email, List<Line> lines, Receiver r, Benefit b,
+                          String entryPath, String channel, String requestKey) {
+        {
+            Quote q = quote(w.memberId(), lines, r.zipcode(), b);
             Object terms = db.one("SELECT TERMS_ID FROM TERMS WHERE TERMS_TYPE = '주문고지' AND TERMS_STATUS = '시행중' ORDER BY TERMS_VERSION DESC LIMIT 1").get("TERMS_ID");
             String no = db.jdbc.queryForObject("SELECT CONCAT(DATE_FORMAT(NOW(), '%Y%m%d'), '-', LPAD(NEXTVAL('SEQ_WEB_ORDER_NO'), 6, '0'))", String.class);
-            String phone = (String) m.get("MEMBER_PHONE"), email = (String) m.get("MEMBER_EMAIL");
             db.update("""
                     INSERT INTO ORDERS (ORDER_NO, ORDER_REQUEST_KEY, ORDER_STATUS, STATUS_CHANGED_AT, ORDERED_AT, PAYMENT_DUE_AT, ENTRY_PATH, ORDER_CHANNEL, ORDER_IP,
-                                        MEMBER_ID, ORDERER_NAME, ORDERER_PHONE_ENC, ORDERER_PHONE_HASH, ORDERER_EMAIL_ENC, ORDERER_EMAIL_HASH,
+                                        GUEST_ID, MEMBER_ID, ORDERER_NAME, ORDERER_PHONE_ENC, ORDERER_PHONE_HASH, ORDERER_EMAIL_ENC, ORDERER_EMAIL_HASH,
                                         GRADE_NAME, GRADE_DISCOUNT_RATE, POINT_RATE, PRODUCT_AMOUNT, ORDER_COUPON_ID, COUPON_DISCOUNT, GRADE_DISCOUNT, USED_POINT,
                                         DELIVERY_FEE, FREE_SHIPPING_REASON, REMOTE_AREA_FEE, FINAL_AMOUNT, EXPECTED_POINT,
                                         RECEIVER_NAME, RECEIVER_PHONE, RECEIPT_METHOD, ZIPCODE, ROAD_ADDRESS, ADDRESS_DETAIL, DELIVERY_MESSAGE,
                                         ORDER_CONFIRM_AGREED_AT, TERMS_ID, MINOR_YN)
-                    VALUES (?, ?, '주문접수', NOW(), NOW(), NOW() + INTERVAL 1 DAY, ?, ?, ?,  ?, ?, ?, ?, ?, ?,  ?, ?, ?, ?, ?, ?, ?, ?,  ?, ?, ?, ?, ?,
+                    VALUES (?, ?, '주문접수', NOW(), NOW(), NOW() + INTERVAL 1 DAY, ?, ?, ?,  ?, ?, ?, ?, ?, ?, ?,  ?, ?, ?, ?, ?, ?, ?, ?,  ?, ?, ?, ?, ?,
                             ?, ?, '택배', ?, ?, ?, ?,  NOW(), ?, 'N')""",
                     no, requestKey, entryPath, channel, w.ip(),
-                    w.memberId(), m.get("MEMBER_NAME"), enc(phone), sha256(phone.replaceAll("\\D", "")),
-                    email == null ? null : enc(email), email == null ? null : sha256(email.toLowerCase()),
+                    guestId, w.memberId(), ordererName, crypto.encrypt(phone), crypto.phoneHash(phone),
+                    crypto.encrypt(email), crypto.emailHash(email),
                     q.gradeName, q.gradeRate, q.pointRate, q.productAmount, q.orderCouponId, q.couponDiscount, q.gradeDiscount, q.usedPoint,
                     q.deliveryFee, q.freeReason, q.remoteFee, q.finalAmount, q.expectedPoint,
                     r.name(), r.phone(), r.zipcode(), r.road(), r.detail(), r.message(), terms);
@@ -306,7 +354,7 @@ public class OrderService {
             }
             if (q.usedPoint > 0) usePoint(w.memberId(), no, q.usedPoint);
             return no;
-        });
+        }
     }
 
     /** 적립금 사용: 사용 1행 + 먼저 소멸될 적립부터 차감 상세 (DB: 잔액 -20316, 차감 합계 -20302) */
@@ -475,7 +523,7 @@ public class OrderService {
     /** 주문을 잠그고 결제할 수 있는 상태인지 확인 */
     private Map<String, Object> lockOrder(String orderNo, Who w) {
         Map<String, Object> o = db.one("""
-                SELECT o.ORDER_STATUS, o.FINAL_AMOUNT, o.MEMBER_ID, o.PAYMENT_DUE_AT < NOW() EXPIRED, p.PAYMENT_ID, p.PAY_STATUS
+                SELECT o.ORDER_STATUS, o.FINAL_AMOUNT, o.MEMBER_ID, o.GUEST_ID, o.PAYMENT_DUE_AT < NOW() EXPIRED, p.PAYMENT_ID, p.PAY_STATUS
                   FROM ORDERS o JOIN PAYMENT p ON p.ORDER_NO = o.ORDER_NO WHERE o.ORDER_NO = ? FOR UPDATE""", orderNo);
         mine(o, w);
         if (!"주문접수".equals(o.get("ORDER_STATUS")) || !"미결제".equals(o.get("PAY_STATUS")))
@@ -513,7 +561,7 @@ public class OrderService {
     public void cancel(Who w, String orderNo, String reason) {
         db.txRun(w.adminId(), w.ip(), () -> {
             Map<String, Object> o = db.one("""
-                    SELECT o.ORDER_STATUS, o.FINAL_AMOUNT, o.MEMBER_ID, o.ORDER_COUPON_ID, p.PAYMENT_ID, p.PAY_STATUS
+                    SELECT o.ORDER_STATUS, o.FINAL_AMOUNT, o.MEMBER_ID, o.GUEST_ID, o.ORDER_COUPON_ID, p.PAYMENT_ID, p.PAY_STATUS
                       FROM ORDERS o JOIN PAYMENT p ON p.ORDER_NO = o.ORDER_NO WHERE o.ORDER_NO = ? FOR UPDATE""", orderNo);
             mine(o, w);
             String st = (String) o.get("ORDER_STATUS");
@@ -565,7 +613,7 @@ public class OrderService {
     /** 구매확정 (고객이 누르거나, 배송완료 7일 뒤 자동). 확정하면 남은 상품 줄의 적립 예정액을 적립금으로 */
     public void confirm(Who w, String orderNo) {
         db.txRun(null, w.ip(), () -> {
-            Map<String, Object> o = db.one("SELECT ORDER_STATUS, MEMBER_ID FROM ORDERS WHERE ORDER_NO = ? FOR UPDATE", orderNo);
+            Map<String, Object> o = db.one("SELECT ORDER_STATUS, MEMBER_ID, GUEST_ID FROM ORDERS WHERE ORDER_NO = ? FOR UPDATE", orderNo);
             mine(o, w);
             if (!"배송완료".equals(o.get("ORDER_STATUS"))) throw new ShopException("배송완료된 주문만 구매확정할 수 있어요");
             if (db.num("SELECT COUNT(*) FROM CLAIM WHERE ORDER_NO = ? AND CLAIM_STATUS IN ('접수', '승인', '회수중')", orderNo) > 0)
@@ -616,10 +664,14 @@ public class OrderService {
 
     // ── 공통 ─────────────────────────────────────────
 
-    /** 고객은 자기 주문만 (관리자는 모두) */
+    /** 고객은 자기 주문만 (관리자는 모두). 비회원은 인증한 그 비회원의 주문만 */
     private static void mine(Map<String, Object> o, Who w) {
         if (o == null) throw new ShopException("없는 주문이에요");
         if (w.system()) return;
+        if (w.guestId() != null) {
+            if (o.get("GUEST_ID") == null || ((Number) o.get("GUEST_ID")).longValue() != w.guestId()) throw new ShopException("없는 주문이에요");
+            return;
+        }
         if (w.adminId() == null && (o.get("MEMBER_ID") == null || ((Number) o.get("MEMBER_ID")).longValue() != w.memberId()))
             throw new ShopException("없는 주문이에요");
     }
@@ -642,18 +694,6 @@ public class OrderService {
                 INSERT INTO PRODUCT_HISTORY (PRODUCT_HISTORY_ID, PRODUCT_ID, OPTION_SEQ, HISTORY_TYPE, CHANGE_TYPE, CHANGE_QTY, STOCK_AFTER, ORDER_NO, ORDER_CODE, ACTOR, OCCURRED_AT)
                 VALUES (?, ?, ?, '재고', ?, ?, ?, ?, ?, '시스템', NOW())""",
                 db.next("SEQ_WEB_PRODUCT_HISTORY"), productId, optionSeq, type, change, after, orderNo, orderCode);
-    }
-
-    private static String enc(String s) {   // 데모 암호화 표시 (운영에서는 KMS 등으로 실제 암호화)
-        return "enc:v1:" + Base64.getEncoder().encodeToString(s.getBytes(StandardCharsets.UTF_8));
-    }
-
-    private static String sha256(String s) {
-        try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(s.getBytes(StandardCharsets.UTF_8)));
-        } catch (Exception e) {
-            throw new IllegalStateException(e);
-        }
     }
 
     // ── 금액 계산 결과 (화면에서 필드를 바로 읽음) ─────────────────

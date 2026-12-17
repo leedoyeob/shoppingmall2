@@ -23,7 +23,7 @@
                 th:title="'등급 ' + ${d.ITEM_GRADE_DISCOUNT} + ' · 상품쿠폰 ' + ${d.PRODUCT_COUPON_DISCOUNT} + ' · 주문쿠폰 ' + ${d.ITEM_COUPON_DISCOUNT} + ' · 적립금 ' + ${d.ITEM_USED_POINT}"></td>
             <td class="num" th:text="${#numbers.formatInteger(d.ITEM_PAY_AMOUNT,1,'COMMA')}"></td>
             <td class="num" th:text="${d.CANCELED_QTY}"></td>
-            <td><span th:text="${d.ITEM_STATUS}"></span><div class="muted" th:if="${d.ITEM_CONFIRMED_AT}">구매확정 <a th:if="${d.BONUS_YN != 'Y'}" th:href="@{/my/reviews/write(order=${d.ORDER_NO}, code=${d.ORDER_CODE})}" style="text-decoration:underline">후기 쓰기</a></div></td>
+            <td><span th:text="${d.ITEM_STATUS}"></span><div class="muted" th:if="${d.ITEM_CONFIRMED_AT}">구매확정 <a th:if="${me != null and d.BONUS_YN != 'Y'}" th:href="@{/my/reviews/write(order=${d.ORDER_NO}, code=${d.ORDER_CODE})}" style="text-decoration:underline">후기 쓰기</a></div></td>
         </tr>
     </table>
 

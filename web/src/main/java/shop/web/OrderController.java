@@ -47,8 +47,25 @@ public class OrderController {
         return new Who(Auth.member(s).id(), null, req.getRemoteAddr());
     }
 
+    /** 결제하는 사람: 이 주문의 비회원 조회 권한이 있으면 비회원, 아니면 로그인한 회원, 둘 다 아니면 null */
+    static Who payer(HttpSession s, HttpServletRequest req, String no) {
+        Long g = GuestAccess.guestId(s, no);
+        if (g != null) return Who.guest(g, req.getRemoteAddr());
+        Auth.Member me = Auth.member(s);
+        return me == null ? null : new Who(me.id(), null, req.getRemoteAddr());
+    }
+
+    /** 결제가 끝난 뒤 갈 주문 상세 */
+    static String detail(Who w, String no) {
+        return (w.guestId() != null ? "/guest/orders/" : "/my/orders/") + no;
+    }
+
+    private static String needLogin(String no) {
+        return "redirect:/login?next=%2Fpay%2F" + no;
+    }
+
     @SuppressWarnings("unchecked")
-    private static List<Line> lines(HttpSession s, boolean direct) {
+    static List<Line> lines(HttpSession s, boolean direct) {
         return direct ? (List<Line>) s.getAttribute("buyNow") : StoreController.cart(s);
     }
 
@@ -150,15 +167,18 @@ public class OrderController {
     // ── 데모 결제창 (실제 PG 대신) ───────────────────────────
 
     @GetMapping("/pay/{no}")
-    public String payForm(@PathVariable String no, @RequestParam(defaultValue = "카드") String method, HttpSession s, Model m) {
+    public String payForm(@PathVariable String no, @RequestParam(defaultValue = "카드") String method, HttpSession s, HttpServletRequest req, Model m) {
+        Who w = payer(s, req, no);
+        if (w == null) return needLogin(no);
         Map<String, Object> o = db.one("""
                 SELECT o.ORDER_NO, o.FINAL_AMOUNT, o.PRODUCT_AMOUNT, o.GRADE_DISCOUNT, o.COUPON_DISCOUNT, o.USED_POINT, o.DELIVERY_FEE + o.REMOTE_AREA_FEE SHIP,
-                       o.ORDER_STATUS, o.RECEIVER_NAME, DATE_FORMAT(o.PAYMENT_DUE_AT, '%Y-%m-%d %H:%i') DUE, m.MEMBER_NAME, m.MEMBER_PHONE,
+                       o.ORDER_STATUS, o.RECEIVER_NAME, DATE_FORMAT(o.PAYMENT_DUE_AT, '%Y-%m-%d %H:%i') DUE, IFNULL(m.MEMBER_NAME, g.GUEST_NAME) MEMBER_NAME, IFNULL(m.MEMBER_PHONE, g.GUEST_PHONE) MEMBER_PHONE,
                        (SELECT CONCAT((SELECT d1.PRODUCT_NAME FROM ORDER_DETAIL d1 WHERE d1.ORDER_NO = o.ORDER_NO ORDER BY d1.ORDER_CODE LIMIT 1), IF(COUNT(*) > 1, CONCAT(' 외 ', COUNT(*) - 1, '건'), '')) FROM ORDER_DETAIL d WHERE d.ORDER_NO = o.ORDER_NO) ITEMS,
                        (SELECT d.IMAGE_URL FROM ORDER_DETAIL d WHERE d.ORDER_NO = o.ORDER_NO ORDER BY d.ORDER_CODE LIMIT 1) IMG
-                  FROM ORDERS o JOIN MEMBER m ON m.MEMBER_ID = o.MEMBER_ID WHERE o.ORDER_NO = ? AND o.MEMBER_ID = ?""", no, Auth.member(s).id());
-        if (o == null) return "redirect:/my/orders";
-        if (!"주문접수".equals(o.get("ORDER_STATUS"))) return "redirect:/my/orders/" + no;
+                  FROM ORDERS o LEFT JOIN MEMBER m ON m.MEMBER_ID = o.MEMBER_ID LEFT JOIN GUEST g ON g.GUEST_ID = o.GUEST_ID
+                 WHERE o.ORDER_NO = ? AND (o.MEMBER_ID = ? OR o.GUEST_ID = ?)""", no, w.memberId(), w.guestId());
+        if (o == null) return w.guestId() != null ? "redirect:/guest/orders" : "redirect:/my/orders";
+        if (!"주문접수".equals(o.get("ORDER_STATUS"))) return "redirect:" + detail(w, no);
         m.addAttribute("o", o);
         m.addAttribute("pending", pending(no));
         m.addAttribute("method", OrderService.METHODS.contains(method) ? method : "카드");
@@ -192,11 +212,13 @@ public class OrderController {
                       @RequestParam(defaultValue = "") String bank, @RequestParam(defaultValue = "") String depositor,
                       @RequestParam(defaultValue = "") String receiptType, @RequestParam(defaultValue = "") String receiptNo,
                       HttpSession s, HttpServletRequest req, RedirectAttributes ra) {
+        Who w = payer(s, req, no);
+        if (w == null) return needLogin(no);
         try {
-            boolean done = orders.pay(who(s, req), no, new PayInput(method, card, cardType, installment, easy, carrier, mphone, bank, depositor, receiptType, receiptNo));
+            boolean done = orders.pay(w, no, new PayInput(method, card, cardType, installment, easy, carrier, mphone, bank, depositor, receiptType, receiptNo));
             if (!done) return "redirect:/pay/" + no;   // 입금 대기 안내 화면
             ra.addFlashAttribute("msg", "결제가 끝났어요. 주문이 접수됐어요");
-            return "redirect:/my/orders/" + no;
+            return "redirect:" + detail(w, no);
         } catch (RuntimeException e) {
             ra.addFlashAttribute("err", Db.friendly(e));
             return "redirect:/pay/" + no + "?method=" + URLEncoder.encode(method, StandardCharsets.UTF_8);
@@ -206,10 +228,12 @@ public class OrderController {
     /** 가상계좌 입금 (데모: 은행 입금 알림 대신 버튼) */
     @PostMapping("/pay/{no}/deposit")
     public String deposit(@PathVariable String no, HttpSession s, HttpServletRequest req, RedirectAttributes ra) {
+        Who w = payer(s, req, no);
+        if (w == null) return needLogin(no);
         try {
-            orders.vbankDeposit(who(s, req), no);
+            orders.vbankDeposit(w, no);
             ra.addFlashAttribute("msg", "입금이 확인됐어요. 주문이 접수됐어요");
-            return "redirect:/my/orders/" + no;
+            return "redirect:" + detail(w, no);
         } catch (RuntimeException e) {
             ra.addFlashAttribute("err", Db.friendly(e));
             return "redirect:/pay/" + no;
@@ -218,8 +242,10 @@ public class OrderController {
 
     @PostMapping("/pay/{no}/reset")
     public String reset(@PathVariable String no, HttpSession s, HttpServletRequest req, RedirectAttributes ra) {
+        Who w = payer(s, req, no);
+        if (w == null) return needLogin(no);
         try {
-            orders.resetPending(who(s, req), no);
+            orders.resetPending(w, no);
             ra.addFlashAttribute("msg", "입금 대기를 접었어요. 다른 결제수단을 골라 주세요");
         } catch (RuntimeException e) {
             ra.addFlashAttribute("err", Db.friendly(e));
@@ -245,6 +271,8 @@ public class OrderController {
         m.addAttribute("claimable", claims.claimable(no));
         m.addAttribute("exOptions", claims.exchangeOptions(no));
         m.addAttribute("reasons", shop.order.ClaimService.REASONS);
+        m.addAttribute("base", "/my/orders");
+        m.addAttribute("claimBase", "/my/claims");
         m.addAttribute("claimDays", shop.order.ClaimService.DAYS);
         return "store/my_order";
     }

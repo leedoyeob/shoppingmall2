@@ -6,21 +6,22 @@
 <main class="wrap">
     <th:block th:replace="~{fragments :: flash}"></th:block>
     <th:block th:replace="~{order_detail :: detail}"></th:block>
+    <form th:if="${guestView}" method="post" th:action="@{/guest/orders/end}" style="margin-top:10px"><span class="muted">비회원 주문 조회 중 (30분) · </span><button class="linkbtn">조회 끝내기</button></form>
     <p class="muted" th:if="${o.ORDER_STATUS == '배송완료'}" style="margin-top:14px">받은 상품에 문제가 있나요? 아래에서 교환·반품을 신청할 수 있어요. 문제없으면 구매확정을 눌러 주세요 (배송완료 7일 뒤 자동 확정).</p>
 
     <div class="row" style="margin-top:22px">
         <a th:if="${o.ORDER_STATUS == '주문접수'}" class="btn" th:href="@{/pay/{no}(no=${o.ORDER_NO})}">결제하기 · 입금 안내</a>
         <form th:if="${o.ORDER_STATUS == '주문접수' or (o.ORDER_STATUS == '상품준비중' and #lists.isEmpty(dispatches))}"
-              method="post" th:action="@{/my/orders/{no}/cancel(no=${o.ORDER_NO})}" class="row"
+              method="post" th:action="@{|${base}/${o.ORDER_NO}/cancel|}" class="row"
               onsubmit="return confirm('주문을 취소할까요? 결제했다면 전액 환불돼요.')">
             <select name="reason"><option>고객 변심</option><option>다른 상품으로 다시 주문</option><option>배송이 늦어요</option></select>
             <button class="btn warn">주문 취소</button>
         </form>
-        <form th:if="${o.ORDER_STATUS == '배송완료' and keptLines > 0}" method="post" th:action="@{/my/orders/{no}/confirm(no=${o.ORDER_NO})}"
+        <form th:if="${o.ORDER_STATUS == '배송완료' and keptLines > 0}" method="post" th:action="@{|${base}/${o.ORDER_NO}/confirm|}"
               onsubmit="return confirm('구매확정하면 교환·반품을 신청할 수 없고, 적립금이 바로 쌓여요. 확정할까요?')">
             <button class="btn">구매확정</button>
         </form>
-        <a class="btn line" href="/my/orders">목록</a>
+        <a class="btn line" th:href="${base}">목록</a>
     </div>
 
     <section id="claims" class="claim-sec" th:if="${!#lists.isEmpty(claims) or !#lists.isEmpty(claimable)}">
@@ -45,12 +46,12 @@
                     <div class="muted" th:if="${c.RESEND}" th:text="'교환 상품 발송: ' + ${#strings.arraySplit(c.RESEND, '|')[0]} + ' · 송장 ' + ${#strings.arraySplit(c.RESEND, '|')[1]}"></div>
                     <div class="err-t" th:if="${c.REJECT_REASON}" th:text="'거절 사유: ' + ${c.REJECT_REASON}"></div>
                 </div>
-                <form th:if="${c.CLAIM_STATUS == '접수'}" method="post" th:action="@{/my/claims/{id}/withdraw(id=${c.CLAIM_ID})}"
+                <form th:if="${c.CLAIM_STATUS == '접수'}" method="post" th:action="@{|${claimBase}/${c.CLAIM_ID}/withdraw|}"
                       onsubmit="return confirm('신청을 철회할까요?')"><button class="btn small line">신청 철회</button></form>
             </div>
         </div>
 
-        <form th:if="${!#lists.isEmpty(claimable)}" method="post" th:action="@{/my/orders/{no}/claim(no=${o.ORDER_NO})}" class="claim-form" id="cf">
+        <form th:if="${!#lists.isEmpty(claimable)}" method="post" th:action="@{|${base}/${o.ORDER_NO}/claim|}" class="claim-form" id="cf">
             <h3>새로 신청하기 <small class="muted" th:text="'배송완료 뒤 ' + ${claimDays} + '일 안, 구매확정 전까지'"></small></h3>
             <div class="lbl">상품</div>
             <div class="cf-items">

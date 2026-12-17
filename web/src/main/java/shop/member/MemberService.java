@@ -259,7 +259,7 @@ public class MemberService {
 
     // ── 검사 ─────────────────────────────────────
 
-    static void checkPassword(String pw, String pw2, String loginId) {
+    public static void checkPassword(String pw, String pw2, String loginId) {
         if (pw == null || pw.length() < 8 || pw.length() > 64) throw new ShopException("비밀번호는 8~64자로 적어 주세요");
         int kinds = (pw.matches(".*[A-Za-z].*") ? 1 : 0) + (pw.matches(".*\\d.*") ? 1 : 0) + (pw.matches(".*[^A-Za-z0-9].*") ? 1 : 0);
         if (kinds < 2) throw new ShopException("비밀번호는 영문·숫자·특수문자 중 2가지 이상을 섞어 주세요");
@@ -285,7 +285,7 @@ public class MemberService {
         return s;
     }
 
-    static String need(String s, String msg) {
+    public static String need(String s, String msg) {
         if (s == null || s.isBlank()) throw new ShopException(msg);
         return s.trim();
     }

@@ -24,6 +24,6 @@ public class WebConfig implements WebMvcConfigurer {
                 res.sendRedirect("/login?next=" + URLEncoder.encode("GET".equals(req.getMethod()) ? back : "/cart", StandardCharsets.UTF_8));
                 return false;
             }
-        }).addPathPatterns("/order/**", "/pay/**", "/my/**");
+        }).addPathPatterns("/order/**", "/my/**");   // /pay/** 는 비회원도 (OrderController.payer가 확인)
     }
 }
