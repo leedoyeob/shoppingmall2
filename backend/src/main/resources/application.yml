@@ -26,7 +26,7 @@ mybatis:
     default-statement-timeout: 30
 
 server:
-  port: ${PORT:8081}   # web/(Thymeleaf)는 8090
+  port: ${PORT:8081}
   error:
     include-message: never   # DB 오류 원문은 GlobalExceptionHandler가 걸러서 보냄
 

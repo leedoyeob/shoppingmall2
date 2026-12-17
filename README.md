@@ -5,7 +5,7 @@
 의류 쇼핑몰 한 곳의 데이터베이스를 영역별로 설계하고 제약조건·트리거·검증 쿼리로 무결성을 확인한 뒤, 그 DB 위에 쇼핑몰을 만든 프로젝트.
 
 - **지금 쓰는 앱: `backend/`(Spring Boot 4.1 + MyBatis, Java 21) + `frontend/`(React 19 + TypeScript + Vite)** — 고객 사이트와 관리자 화면. 자세한 기능·API·정책은 `docs/구현_실행방법.md`
-- `web/`은 먼저 만든 Thymeleaf 데모 (DB `shopweb`, `web/README.md`). DB 설계(`sql/mysql`)는 두 앱이 같이 씀
+- 고객·관리자 모두 React 화면 하나(`frontend/`), 서버는 Spring 하나(`backend/`). 예전 Thymeleaf 데모(`web/`)는 2026-12-17에 지움 (git 기록에 남음)
 - 업무 규칙은 DB에 있음 (트리거·CHECK·UNIQUE·FK). 앱은 같은 규칙을 다시 만들지 않고, DB가 막으면 `{code, rule, message}`로 돌려줌
 
 ## 실행 (backend + frontend)
@@ -28,20 +28,6 @@ cd frontend && npm install && npm run dev
 
 - 관리자: http://localhost:5173/admin — 샘플 관리자 `admin02` / `admin1234!` (local 프로필이 시작할 때 이 비밀번호로 맞춤. DB를 다시 만들면 백엔드도 다시 시작). 관리자는 2차 인증(인증 앱 6자리)도 넣음: 처음 로그인하면 QR로 인증 앱을 등록, local 프로필은 지금 번호를 화면에 보여 줌
 - 고객: 화면에서 가입 (local 프로필은 인증번호를 화면에 보여 줌)
-### 소비자는 web/, 관리자는 React로 같이 쓰기 (2026-12-17~ 이 방향으로 옮기는 중)
-
-두 앱이 DB `shopweb` 하나를 같이 씀 (web/에서 한 주문을 React 관리자가 처리 → web/ 마이페이지에 반영). 시험용 `shop`은 그대로.
-
-```bash
-bash web/db/setup.sh                       # DB shopweb 처음 상태로 (지금 설계 + 데모 데이터)
-WEB_PORT=8090 bash web/run.sh              # 소비자 http://localhost:8090  (user1 / user1234)
-cd backend && DB_URL='jdbc:mysql://localhost:3307/shopweb?serverTimezone=Asia/Seoul&characterEncoding=UTF-8&connectionCollation=utf8mb4_0900_as_cs' \
-  ./mvnw spring-boot:run -Dspring-boot.run.profiles=local
-cd frontend && npm run dev                 # 관리자 http://localhost:5173/admin  (admin02 / admin1234!)
-```
-
-- 비밀번호 해시는 두 앱 모두 `{bcrypt}$2a$…`로 저장하고, 접두어 없는 예전 `$2a$…`도 읽음. 관리자 비밀번호는 백엔드(DevAdminPasswords)만 넣고 web/은 회원 데모 비밀번호만 넣음
-- 백엔드를 `shopweb`에 붙여 둔 채로 `tests/api` 시험을 돌리면 안 됨 (시험은 `shop`을 직접 조회함)
 
 - 운영 실행에 꼭 필요한 환경 변수: `SHOP_CRYPTO_KEY`(연락처 암호화 키), `PG_WEBHOOK_SECRET`(PG 알림 서명), DB는 `DB_URL`·`DB_USER`·`DB_PASSWORD`, 포트 `PORT`. 배포 묶음은 `deploy/`
 
@@ -121,7 +107,6 @@ tests/mysql/ 시험 (Docker mysql84)
              negative_cases.sql     잘못된 입력 시험 사례 (새 규칙을 만들면 여기에 막히는 사례·통과 사례 추가, 실행 SQL negative.sql은 run.sh가 만듦)
              area_all.sh·area_run.sh·area/  영역별 시험 (관리자·배송·통계·주문결제 연결·옛 결제, 영역마다 따로 DB)
              bulk_run.sh·bulk.sql   대량 데이터 (회원·상품·주문 수를 정해 업무 순서대로 넣고 점검·중복 검사)
-web/       먼저 만든 Thymeleaf 데모 (고객 사이트 + 관리자, DB shopweb) — web/README.md
 tools/     생성기 (mmd → MySQL 테이블·drawio·ERD 뷰어, 시험 사례 → 실행 SQL, 빌드 mysql_build.sh)
 ```
 

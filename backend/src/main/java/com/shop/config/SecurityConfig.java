@@ -83,7 +83,7 @@ public class SecurityConfig {
     }
 
     /** 비밀번호 해시: {bcrypt}… (나중에 방식을 바꿔도 예전 해시를 읽을 수 있게 접두어 방식).
-     *  소비자 화면(web/)과 DB를 같이 써서, 접두어 없는 예전 $2a$… 도 bcrypt로 읽음 */
+     *  예전 데이터 호환: 예전 $2a$… 도 bcrypt로 읽음 */
     @Bean
     PasswordEncoder passwordEncoder() {
         var encoder = (DelegatingPasswordEncoder) PasswordEncoderFactories.createDelegatingPasswordEncoder();

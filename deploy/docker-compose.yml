@@ -1,4 +1,5 @@
 # PORTFOLIO 쇼핑몰 서버 배포 (리눅스 서버 1대, Docker만 있으면 됨)
+# !! 2026-12-17 web/을 지워서 지금은 빌드 안 됨. React(frontend/) + backend/ 배포로 바꿔야 함 (deploy/README.md)
 #   db    : MySQL 8.4. 처음 켤 때 initdb/shopweb.sql.gz(스키마·트리거·샘플 데이터·데모 비밀번호)를 넣음
 #   app   : 쇼핑몰 (web/Dockerfile로 빌드)
 #   caddy : 80·443 → app. 도메인이면 HTTPS 인증서를 자동으로 받음 (Let's Encrypt)

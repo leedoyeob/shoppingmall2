@@ -55,7 +55,7 @@ docker compose logs -f app       # 'Started ShopApplication' 이 보이면 끝
 
 → `https://<DOMAIN>` (쇼핑몰). 로그인 화면의 데모 계정 버튼으로 바로 들어갈 수 있습니다.
 
-> 2026-12-17: 관리자 화면을 web/에서 React(`frontend/` + `backend/`)로 옮김. 이 배포 묶음은 아직 web/만 올리므로 `/admin`은 `ADMIN_URL`로 넘어감 — React 관리자 배포를 더해야 함 (할 일).
+> **2026-12-17: 지금은 쓸 수 없음.** 고객·관리자 모두 React(`frontend/`) + Spring(`backend/`)으로 정하고 web/을 지웠는데, 이 배포 묶음은 아직 `../web`을 빌드함. React 화면 + backend 배포로 바꿔야 함 (할 일).
 
 ## 5. 매일 초기화 (권장)
 
