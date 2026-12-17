@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.shop.order.ClaimExtraMapper">
+
+    <update id="setPhotos">
+        UPDATE CLAIM SET PHOTO_URL_1 = #{p1}, PHOTO_URL_2 = #{p2}, PHOTO_URL_3 = #{p3} WHERE CLAIM_ID = #{claimId}
+    </update>
+
+    <select id="findPhotoOwner" resultType="com.shop.order.ClaimExtraMapper$PhotoOwner">
+        SELECT O.ORDER_NO, O.MEMBER_ID, O.GUEST_ID
+          FROM CLAIM C JOIN ORDERS O ON O.ORDER_NO = C.ORDER_NO
+         WHERE #{url} IN (C.PHOTO_URL_1, C.PHOTO_URL_2, C.PHOTO_URL_3)
+         LIMIT 1
+    </select>
+
+    <select id="lockLastPickupBox" resultType="com.shop.order.ClaimExtraMapper$PickupBox">
+        SELECT D.DISPATCH_ID, D.SHIPMENT_STATUS, D.PICKUP_NAME
+          FROM DISPATCH D
+         WHERE D.DISPATCH_ID = (SELECT MAX(I.DISPATCH_ID) FROM DISPATCH_ITEM I JOIN DISPATCH X ON X.DISPATCH_ID = I.DISPATCH_ID
+                                 WHERE I.CLAIM_ID = #{claimId} AND X.SHIPMENT_TYPE = '회수')
+           FOR UPDATE
+    </select>
+
+    <update id="setPickup">
+        UPDATE DISPATCH
+           SET PICKUP_NAME = #{name}, PICKUP_PHONE = #{phone}, PICKUP_ZIPCODE = #{zipcode}, PICKUP_ROAD_ADDRESS = #{roadAddress},
+               PICKUP_ADDRESS_DETAIL = #{addressDetail}, PICKUP_MEMO = #{memo}, UPDATED_BY = #{by}
+         WHERE DISPATCH_ID = #{dispatchId} AND SHIPMENT_TYPE = '회수'
+    </update>
+
+    <update id="copyPickup">
+        UPDATE DISPATCH T JOIN DISPATCH F ON F.DISPATCH_ID = #{fromId}
+           SET T.PICKUP_NAME = F.PICKUP_NAME, T.PICKUP_PHONE = F.PICKUP_PHONE, T.PICKUP_ZIPCODE = F.PICKUP_ZIPCODE,
+               T.PICKUP_ROAD_ADDRESS = F.PICKUP_ROAD_ADDRESS, T.PICKUP_ADDRESS_DETAIL = F.PICKUP_ADDRESS_DETAIL, T.PICKUP_MEMO = F.PICKUP_MEMO
+         WHERE T.DISPATCH_ID = #{toId} AND T.SHIPMENT_TYPE = '회수' AND F.SHIPMENT_TYPE = '회수' AND F.PICKUP_NAME IS NOT NULL
+    </update>
+
+    <select id="lockClaimOwner" resultType="com.shop.order.ClaimExtraMapper$ClaimOwner">
+        SELECT C.ORDER_NO, C.ORDER_CODE, C.CLAIM_TYPE, C.CLAIM_STATUS, C.FAULT_PARTY, C.REMOTE_RETURN_FEE, O.MEMBER_ID, O.GUEST_ID
+          FROM CLAIM C JOIN ORDERS O ON O.ORDER_NO = C.ORDER_NO
+         WHERE C.CLAIM_ID = #{claimId}
+           FOR UPDATE OF C
+    </select>
+</mapper>

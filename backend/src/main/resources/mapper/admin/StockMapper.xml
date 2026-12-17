@@ -1,0 +1,306 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.shop.admin.product.StockMapper">
+
+    <sql id="unshipped">
+        (SELECT IFNULL(SUM(GREATEST(X.QUANTITY - X.CANCELED_QTY
+                   - IFNULL((SELECT SUM(I.QUANTITY) FROM DISPATCH_ITEM I JOIN DISPATCH D ON D.DISPATCH_ID = I.DISPATCH_ID
+                              WHERE I.ORDER_NO = X.ORDER_NO AND I.ORDER_CODE = X.ORDER_CODE AND D.SHIPMENT_TYPE = '출고'
+                                AND D.SHIPPED_AT IS NOT NULL AND D.SHIPMENT_STATUS &lt;&gt; '배송취소'), 0), 0)), 0)
+           FROM ORDER_DETAIL X JOIN ORDERS XO ON XO.ORDER_NO = X.ORDER_NO
+          WHERE X.PRODUCT_ID = O.PRODUCT_ID AND X.OPTION_SEQ = O.OPTION_SEQ AND XO.ORDER_STATUS IN ('상품준비중', '배송중'))
+    </sql>
+
+    <!-- ── 재고 현황·이력 ── -->
+
+    <sql id="stockCols">
+        SELECT O.PRODUCT_ID, O.OPTION_SEQ, P.PRODUCT_CODE, P.PRODUCT_NAME, O.OPTION_CODE, O.COLOR_NAME, O.SIZE_NAME,
+               P.PRODUCT_STATUS, O.OPTION_STATUS, O.STOCK_QTY, O.SAFETY_STOCK,
+               (SELECT IFNULL(SUM(N.REMAIN_QTY), 0) FROM NONSALE_STOCK N WHERE N.PRODUCT_ID = O.PRODUCT_ID AND N.OPTION_SEQ = O.OPTION_SEQ) AS NONSALE_QTY,
+               <include refid="unshipped"/> AS UNSHIPPED_QTY,
+               (SELECT IFNULL(SUM(L.EXPECTED_QTY), 0) FROM STOCK_RECEIPT_LINE L
+                 WHERE L.PRODUCT_ID = O.PRODUCT_ID AND L.OPTION_SEQ = O.OPTION_SEQ AND L.LINE_STATUS IN ('입고대기', '검수중')) AS INCOMING_QTY
+          FROM PRODUCT_OPTION O JOIN PRODUCT P ON P.PRODUCT_ID = O.PRODUCT_ID
+    </sql>
+
+    <sql id="stockWhere">
+        <where>
+            <if test="q != null">AND (P.PRODUCT_CODE = #{q} OR O.OPTION_CODE = #{q} OR P.PRODUCT_NAME LIKE CONCAT('%', #{q}, '%'))</if>
+            <if test="low">AND O.OPTION_STATUS &lt;&gt; '숨김' AND O.STOCK_QTY &lt;= O.SAFETY_STOCK</if>
+        </where>
+    </sql>
+
+    <select id="findStock" resultType="com.shop.admin.product.StockMapper$StockRow">
+        <include refid="stockCols"/>
+        <include refid="stockWhere"/>
+         ORDER BY (O.STOCK_QTY &lt;= O.SAFETY_STOCK AND O.OPTION_STATUS &lt;&gt; '숨김') DESC, P.PRODUCT_ID, O.SORT_ORDER, O.OPTION_SEQ
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="countStock" resultType="int">
+        SELECT COUNT(*) FROM PRODUCT_OPTION O JOIN PRODUCT P ON P.PRODUCT_ID = O.PRODUCT_ID
+        <include refid="stockWhere"/>
+    </select>
+
+    <select id="findStockOne" resultType="com.shop.admin.product.StockMapper$StockRow">
+        <include refid="stockCols"/>
+         WHERE O.PRODUCT_ID = #{productId} AND O.OPTION_SEQ = #{optionSeq}
+    </select>
+
+    <select id="findMoves" resultType="com.shop.admin.product.StockMapper$Move">
+        SELECT H.PRODUCT_HISTORY_ID, H.OCCURRED_AT, H.CHANGE_TYPE, H.CHANGE_QTY, H.STOCK_AFTER, H.ORDER_NO, H.ORDER_CODE, H.CLAIM_ID,
+               R.RECEIPT_NO, S.STOCKTAKE_NO, H.ACTOR, H.ADMIN_ID, H.REASON
+          FROM PRODUCT_HISTORY H
+          LEFT JOIN STOCK_RECEIPT R ON R.RECEIPT_ID = H.RECEIPT_ID
+          LEFT JOIN STOCKTAKE S ON S.STOCKTAKE_ID = H.STOCKTAKE_ID
+         WHERE H.PRODUCT_ID = #{productId} AND H.OPTION_SEQ = #{optionSeq} AND H.HISTORY_TYPE = '재고'
+         ORDER BY H.PRODUCT_HISTORY_ID DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="countMoves" resultType="int">
+        SELECT COUNT(*) FROM PRODUCT_HISTORY WHERE PRODUCT_ID = #{productId} AND OPTION_SEQ = #{optionSeq} AND HISTORY_TYPE = '재고'
+    </select>
+
+    <select id="lockStock" resultType="java.lang.Integer">
+        SELECT STOCK_QTY FROM PRODUCT_OPTION WHERE PRODUCT_ID = #{productId} AND OPTION_SEQ = #{optionSeq} FOR UPDATE
+    </select>
+
+    <select id="findUnshipped" resultType="int">
+        SELECT <include refid="unshipped"/> FROM PRODUCT_OPTION O WHERE O.PRODUCT_ID = #{productId} AND O.OPTION_SEQ = #{optionSeq}
+    </select>
+
+    <!-- 재고 행: DB가 옵션 재고를 맞추고(변동후재고 확인), 입고·실사는 출처 줄과 수량을 확인 -->
+    <insert id="insertMove" useGeneratedKeys="true" keyProperty="productHistoryId" keyColumn="PRODUCT_HISTORY_ID">
+        INSERT INTO PRODUCT_HISTORY (PRODUCT_ID, OPTION_SEQ, HISTORY_TYPE, CHANGE_TYPE, CHANGE_QTY, STOCK_AFTER, RECEIPT_ID, RECEIPT_LINE_NO,
+                                     STOCKTAKE_ID, STOCKTAKE_LINE_NO, ACTOR, ADMIN_ID, REASON, OCCURRED_AT, CREATED_BY, UPDATED_BY)
+        VALUES (#{productId}, #{optionSeq}, '재고', #{changeType}, #{changeQty}, #{stockAfter}, #{receiptId}, #{receiptLineNo},
+                #{stocktakeId}, #{stocktakeLineNo}, '관리자', #{by}, #{reason}, NOW(), #{by}, #{by})
+    </insert>
+
+    <!-- ── 입고 ── -->
+
+    <select id="findLastNo" resultType="string">
+        <choose>
+            <when test="table == 'receipt'">SELECT MAX(RECEIPT_NO) FROM STOCK_RECEIPT WHERE RECEIPT_NO LIKE CONCAT(#{prefix}, '%')</when>
+            <otherwise>SELECT MAX(STOCKTAKE_NO) FROM STOCKTAKE WHERE STOCKTAKE_NO LIKE CONCAT(#{prefix}, '%')</otherwise>
+        </choose>
+    </select>
+
+    <insert id="insertReceipt" useGeneratedKeys="true" keyProperty="receiptId" keyColumn="RECEIPT_ID">
+        INSERT INTO STOCK_RECEIPT (RECEIPT_NO, SUPPLIER_NAME, EXPECTED_AT, RECEIPT_STATUS, ADMIN_ID, MEMO, CREATED_BY, UPDATED_BY)
+        VALUES (#{receiptNo}, #{supplierName}, #{expectedAt}, '입고예정', #{by}, #{memo}, #{by}, #{by})
+    </insert>
+
+    <insert id="insertReceiptLine">
+        INSERT INTO STOCK_RECEIPT_LINE (RECEIPT_ID, RECEIPT_LINE_NO, PRODUCT_ID, OPTION_SEQ, EXPECTED_QTY, LINE_STATUS, CREATED_BY, UPDATED_BY)
+        VALUES (#{receiptId}, #{lineNo}, #{productId}, #{optionSeq}, #{qty}, '입고대기', #{by}, #{by})
+    </insert>
+
+    <select id="nextReceiptLineNo" resultType="int">
+        SELECT IFNULL(MAX(RECEIPT_LINE_NO), 0) + 1 FROM STOCK_RECEIPT_LINE WHERE RECEIPT_ID = #{receiptId}
+    </select>
+
+    <sql id="receiptCols">
+        SELECT R.RECEIPT_ID, R.RECEIPT_NO, R.SUPPLIER_NAME, R.EXPECTED_AT, R.RECEIPT_STATUS, R.COMPLETED_AT, R.ADMIN_ID, R.MEMO,
+               (SELECT COUNT(*) FROM STOCK_RECEIPT_LINE L WHERE L.RECEIPT_ID = R.RECEIPT_ID) AS LINE_COUNT,
+               (SELECT COUNT(*) FROM STOCK_RECEIPT_LINE L WHERE L.RECEIPT_ID = R.RECEIPT_ID AND L.LINE_STATUS IN ('입고완료', '취소')) AS DONE_COUNT,
+               (SELECT IFNULL(SUM(L.EXPECTED_QTY), 0) FROM STOCK_RECEIPT_LINE L WHERE L.RECEIPT_ID = R.RECEIPT_ID AND L.LINE_STATUS &lt;&gt; '취소') AS EXPECTED_QTY,
+               (SELECT IFNULL(SUM(L.ARRIVED_QTY), 0) FROM STOCK_RECEIPT_LINE L WHERE L.RECEIPT_ID = R.RECEIPT_ID) AS ARRIVED_QTY,
+               (SELECT IFNULL(SUM(L.DEFECTIVE_QTY), 0) FROM STOCK_RECEIPT_LINE L WHERE L.RECEIPT_ID = R.RECEIPT_ID) AS DEFECTIVE_QTY,
+               R.CREATED_AT
+          FROM STOCK_RECEIPT R
+    </sql>
+
+    <select id="findReceipts" resultType="com.shop.admin.product.StockMapper$ReceiptRow">
+        <include refid="receiptCols"/>
+        <if test="status != null">WHERE R.RECEIPT_STATUS = #{status}</if>
+         ORDER BY R.RECEIPT_ID DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="countReceipts" resultType="int">
+        SELECT COUNT(*) FROM STOCK_RECEIPT R <if test="status != null">WHERE R.RECEIPT_STATUS = #{status}</if>
+    </select>
+
+    <select id="findReceipt" resultType="com.shop.admin.product.StockMapper$ReceiptRow">
+        <include refid="receiptCols"/> WHERE R.RECEIPT_ID = #{receiptId}
+    </select>
+
+    <sql id="lineCols">
+        SELECT L.RECEIPT_LINE_NO, L.PRODUCT_ID, L.OPTION_SEQ, P.PRODUCT_NAME, O.OPTION_CODE, O.COLOR_NAME, O.SIZE_NAME,
+               L.EXPECTED_QTY, L.ARRIVED_QTY, L.DEFECTIVE_QTY, L.LINE_STATUS, L.INSPECTION_MEMO
+          FROM STOCK_RECEIPT_LINE L
+          JOIN PRODUCT_OPTION O ON O.PRODUCT_ID = L.PRODUCT_ID AND O.OPTION_SEQ = L.OPTION_SEQ
+          JOIN PRODUCT P ON P.PRODUCT_ID = L.PRODUCT_ID
+    </sql>
+
+    <select id="findReceiptLines" resultType="com.shop.admin.product.StockMapper$ReceiptLine">
+        <include refid="lineCols"/> WHERE L.RECEIPT_ID = #{receiptId} ORDER BY L.RECEIPT_LINE_NO
+    </select>
+
+    <select id="lockReceipt" resultType="string">
+        SELECT RECEIPT_STATUS FROM STOCK_RECEIPT WHERE RECEIPT_ID = #{receiptId} FOR UPDATE
+    </select>
+
+    <select id="lockReceiptLine" resultType="com.shop.admin.product.StockMapper$ReceiptLine">
+        <include refid="lineCols"/> WHERE L.RECEIPT_ID = #{receiptId} AND L.RECEIPT_LINE_NO = #{lineNo} FOR UPDATE
+    </select>
+
+    <update id="arriveLine">
+        UPDATE STOCK_RECEIPT_LINE SET ARRIVED_QTY = #{arrived}, DEFECTIVE_QTY = #{defective}, LINE_STATUS = '입고완료',
+               INSPECTION_MEMO = #{memo}, UPDATED_BY = #{by}
+         WHERE RECEIPT_ID = #{receiptId} AND RECEIPT_LINE_NO = #{lineNo} AND LINE_STATUS IN ('입고대기', '검수중')
+    </update>
+
+    <update id="cancelLine">
+        UPDATE STOCK_RECEIPT_LINE SET LINE_STATUS = '취소', UPDATED_BY = #{by}
+         WHERE RECEIPT_ID = #{receiptId} AND RECEIPT_LINE_NO = #{lineNo} AND LINE_STATUS IN ('입고대기', '검수중')
+    </update>
+
+    <select id="countLines" resultType="com.shop.admin.product.StockMapper$LineCounts">
+        SELECT IFNULL(SUM(LINE_STATUS IN ('입고대기', '검수중')), 0) AS OPEN, IFNULL(SUM(LINE_STATUS = '입고완료'), 0) AS DONE,
+               IFNULL(SUM(LINE_STATUS = '취소'), 0) AS CANCELED
+          FROM STOCK_RECEIPT_LINE WHERE RECEIPT_ID = #{receiptId}
+    </select>
+
+    <update id="setReceiptStatus">
+        UPDATE STOCK_RECEIPT SET RECEIPT_STATUS = #{status},
+               COMPLETED_AT = CASE WHEN #{status} = '입고완료' THEN NOW() ELSE COMPLETED_AT END, UPDATED_BY = #{by}
+         WHERE RECEIPT_ID = #{receiptId}
+    </update>
+
+    <!-- ── 비판매재고 ── -->
+
+    <!-- 남은수량은 0으로 넣고 비판매재고이력(격리)이 맞춤 -->
+    <insert id="insertNonsale" useGeneratedKeys="true" keyProperty="nonsaleStockId" keyColumn="NONSALE_STOCK_ID">
+        INSERT INTO NONSALE_STOCK (PRODUCT_ID, OPTION_SEQ, SOURCE_TYPE, RECEIPT_ID, RECEIPT_LINE_NO, STOCKTAKE_ID, STOCKTAKE_LINE_NO,
+                                   REASON, QUARANTINED_AT, ADMIN_ID, CREATED_BY, UPDATED_BY)
+        VALUES (#{productId}, #{optionSeq}, #{sourceType}, #{receiptId}, #{receiptLineNo}, #{stocktakeId}, #{stocktakeLineNo},
+                #{reason}, NOW(), #{by}, #{by}, #{by})
+    </insert>
+
+    <insert id="insertNonsaleHistory">
+        INSERT INTO NONSALE_STOCK_HISTORY (NONSALE_STOCK_ID, CHANGE_TYPE, CHANGE_QTY, REMAIN_AFTER, PRODUCT_HISTORY_ID, REASON, ADMIN_ID, OCCURRED_AT, CREATED_BY, UPDATED_BY)
+        VALUES (#{id}, #{type}, #{qty}, #{remainAfter}, #{productHistoryId}, #{reason}, #{by}, NOW(), #{by}, #{by})
+    </insert>
+
+    <sql id="nonsaleWhere">
+        <where>
+            <if test="open">AND N.REMAIN_QTY &gt; 0</if>
+            <if test="q != null">AND (P.PRODUCT_CODE = #{q} OR O.OPTION_CODE = #{q} OR P.PRODUCT_NAME LIKE CONCAT('%', #{q}, '%'))</if>
+        </where>
+    </sql>
+
+    <select id="findNonsale" resultType="com.shop.admin.product.StockMapper$NonsaleRow">
+        SELECT N.NONSALE_STOCK_ID, N.PRODUCT_ID, N.OPTION_SEQ, P.PRODUCT_NAME, O.OPTION_CODE, O.COLOR_NAME, O.SIZE_NAME, N.SOURCE_TYPE,
+               COALESCE(R.RECEIPT_NO, C.ORDER_NO, S.STOCKTAKE_NO) AS SOURCE_REF,
+               N.REMAIN_QTY, N.REASON, N.QUARANTINED_AT, N.ADMIN_ID
+          FROM NONSALE_STOCK N
+          JOIN PRODUCT_OPTION O ON O.PRODUCT_ID = N.PRODUCT_ID AND O.OPTION_SEQ = N.OPTION_SEQ
+          JOIN PRODUCT P ON P.PRODUCT_ID = N.PRODUCT_ID
+          LEFT JOIN STOCK_RECEIPT R ON R.RECEIPT_ID = N.RECEIPT_ID
+          LEFT JOIN CLAIM C ON C.CLAIM_ID = N.CLAIM_ID
+          LEFT JOIN STOCKTAKE S ON S.STOCKTAKE_ID = N.STOCKTAKE_ID
+        <include refid="nonsaleWhere"/>
+         ORDER BY N.NONSALE_STOCK_ID DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="countNonsale" resultType="int">
+        SELECT COUNT(*) FROM NONSALE_STOCK N
+          JOIN PRODUCT_OPTION O ON O.PRODUCT_ID = N.PRODUCT_ID AND O.OPTION_SEQ = N.OPTION_SEQ
+          JOIN PRODUCT P ON P.PRODUCT_ID = N.PRODUCT_ID
+        <include refid="nonsaleWhere"/>
+    </select>
+
+    <select id="findNonsaleHistory" resultType="com.shop.admin.product.StockMapper$NonsaleHistory">
+        SELECT OCCURRED_AT, CHANGE_TYPE, CHANGE_QTY, REMAIN_AFTER, REASON, ADMIN_ID
+          FROM NONSALE_STOCK_HISTORY WHERE NONSALE_STOCK_ID = #{id} ORDER BY NONSALE_HISTORY_ID
+    </select>
+
+    <select id="lockNonsale" resultType="com.shop.admin.product.StockMapper$NonsaleLock">
+        SELECT N.PRODUCT_ID, N.OPTION_SEQ, N.REMAIN_QTY, P.PRODUCT_CODE
+          FROM NONSALE_STOCK N JOIN PRODUCT P ON P.PRODUCT_ID = N.PRODUCT_ID
+         WHERE N.NONSALE_STOCK_ID = #{id} FOR UPDATE
+    </select>
+
+    <!-- ── 실사 ── -->
+
+    <insert id="insertStocktake" useGeneratedKeys="true" keyProperty="stocktakeId" keyColumn="STOCKTAKE_ID">
+        INSERT INTO STOCKTAKE (STOCKTAKE_NO, STARTED_AT, STOCKTAKE_STATUS, ADMIN_ID, MEMO, CREATED_BY, UPDATED_BY)
+        VALUES (#{stocktakeNo}, NOW(), '진행중', #{by}, #{memo}, #{by}, #{by})
+    </insert>
+
+    <sql id="stocktakeCols">
+        SELECT S.STOCKTAKE_ID, S.STOCKTAKE_NO, S.STARTED_AT, S.COMPLETED_AT, S.STOCKTAKE_STATUS, S.ADMIN_ID, S.MEMO,
+               (SELECT COUNT(*) FROM STOCKTAKE_LINE L WHERE L.STOCKTAKE_ID = S.STOCKTAKE_ID AND L.LINE_STATUS &lt;&gt; '취소') AS LINE_COUNT,
+               (SELECT COUNT(*) FROM STOCKTAKE_LINE L WHERE L.STOCKTAKE_ID = S.STOCKTAKE_ID AND L.LINE_STATUS &lt;&gt; '취소'
+                   AND L.COUNTED_QTY &lt;&gt; L.BOOK_QTY + L.UNSHIPPED_QTY) AS DIFF_COUNT,
+               (SELECT COUNT(*) FROM STOCKTAKE_LINE L WHERE L.STOCKTAKE_ID = S.STOCKTAKE_ID AND L.LINE_STATUS = '센완료') AS OPEN_COUNT
+          FROM STOCKTAKE S
+    </sql>
+
+    <select id="findStocktakes" resultType="com.shop.admin.product.StockMapper$StocktakeRow">
+        <include refid="stocktakeCols"/> ORDER BY S.STOCKTAKE_ID DESC LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="countStocktakes" resultType="int">
+        SELECT COUNT(*) FROM STOCKTAKE
+    </select>
+
+    <select id="findStocktake" resultType="com.shop.admin.product.StockMapper$StocktakeRow">
+        <include refid="stocktakeCols"/> WHERE S.STOCKTAKE_ID = #{stocktakeId}
+    </select>
+
+    <sql id="slineCols">
+        SELECT L.STOCKTAKE_LINE_NO, L.PRODUCT_ID, L.OPTION_SEQ, P.PRODUCT_NAME, O.OPTION_CODE, O.COLOR_NAME, O.SIZE_NAME, L.COUNTED_AT,
+               L.BOOK_QTY, L.UNSHIPPED_QTY, L.COUNTED_QTY, L.COUNTED_QTY - (L.BOOK_QTY + L.UNSHIPPED_QTY) AS DIFF,
+               L.LINE_STATUS, L.ADJUST_REASON, L.ADMIN_ID, L.ADJUSTED_AT
+          FROM STOCKTAKE_LINE L
+          JOIN PRODUCT_OPTION O ON O.PRODUCT_ID = L.PRODUCT_ID AND O.OPTION_SEQ = L.OPTION_SEQ
+          JOIN PRODUCT P ON P.PRODUCT_ID = L.PRODUCT_ID
+    </sql>
+
+    <select id="findStocktakeLines" resultType="com.shop.admin.product.StockMapper$StocktakeLine">
+        <include refid="slineCols"/> WHERE L.STOCKTAKE_ID = #{stocktakeId} ORDER BY L.STOCKTAKE_LINE_NO
+    </select>
+
+    <select id="lockStocktake" resultType="string">
+        SELECT STOCKTAKE_STATUS FROM STOCKTAKE WHERE STOCKTAKE_ID = #{stocktakeId} FOR UPDATE
+    </select>
+
+    <select id="nextStocktakeLineNo" resultType="int">
+        SELECT IFNULL(MAX(STOCKTAKE_LINE_NO), 0) + 1 FROM STOCKTAKE_LINE WHERE STOCKTAKE_ID = #{stocktakeId}
+    </select>
+
+    <select id="existsStocktakeLine" resultType="boolean">
+        SELECT EXISTS (SELECT 1 FROM STOCKTAKE_LINE WHERE STOCKTAKE_ID = #{stocktakeId} AND PRODUCT_ID = #{productId} AND OPTION_SEQ = #{optionSeq})
+    </select>
+
+    <insert id="insertStocktakeLine">
+        INSERT INTO STOCKTAKE_LINE (STOCKTAKE_ID, STOCKTAKE_LINE_NO, PRODUCT_ID, OPTION_SEQ, COUNTED_AT, BOOK_QTY, UNSHIPPED_QTY, COUNTED_QTY,
+                                    LINE_STATUS, CREATED_BY, UPDATED_BY)
+        VALUES (#{stocktakeId}, #{lineNo}, #{productId}, #{optionSeq}, NOW(), #{book}, #{unshipped}, #{counted}, #{status}, #{by}, #{by})
+    </insert>
+
+    <select id="lockStocktakeLine" resultType="com.shop.admin.product.StockMapper$StocktakeLine">
+        <include refid="slineCols"/> WHERE L.STOCKTAKE_ID = #{stocktakeId} AND L.STOCKTAKE_LINE_NO = #{lineNo} FOR UPDATE
+    </select>
+
+    <update id="adjustLine">
+        UPDATE STOCKTAKE_LINE SET LINE_STATUS = '조정완료', ADJUST_REASON = #{reason}, ADMIN_ID = #{by}, ADJUSTED_AT = NOW(), UPDATED_BY = #{by}
+         WHERE STOCKTAKE_ID = #{stocktakeId} AND STOCKTAKE_LINE_NO = #{lineNo} AND LINE_STATUS = '센완료'
+    </update>
+
+    <update id="cancelStocktakeLine">
+        UPDATE STOCKTAKE_LINE SET LINE_STATUS = '취소', UPDATED_BY = #{by}
+         WHERE STOCKTAKE_ID = #{stocktakeId} AND STOCKTAKE_LINE_NO = #{lineNo} AND LINE_STATUS = '센완료'
+    </update>
+
+    <update id="setStocktakeStatus">
+        UPDATE STOCKTAKE SET STOCKTAKE_STATUS = #{status},
+               COMPLETED_AT = CASE WHEN #{status} = '완료' THEN NOW() ELSE COMPLETED_AT END, UPDATED_BY = #{by}
+         WHERE STOCKTAKE_ID = #{stocktakeId}
+    </update>
+</mapper>

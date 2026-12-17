@@ -1,0 +1,27 @@
+# 시험 때 mmd에서 만드는 DDL (매번 다시 생성)
+tests/integration/ddl_a.sql
+tests/integration/ddl_b.sql
+tests/integration/mmd_cols.sql
+tests/admin/ddl.sql
+tests/delivery/ddl.sql
+tests/stats/ddl_delivery.sql
+tests/stats/ddl_stats.sql
+tests/mysql/out/
+tests/mysql/negative.sql
+# 편집기·OS
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+*.log
+*.tmp
+out/
+
+# 서버 비밀번호
+deploy/.env
+
+# 올린 후기 사진 (개발)
+backend/uploads/
+
+# 상품 그림 (tools/catalog/gen.mjs가 만듦, npm run dev·build 때 자동)
+frontend/public/img/catalog/

@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="ko">
+<head th:replace="~{fragments :: head('MEN\'S DAILY WEAR')}"></head>
+<body>
+<th:block th:replace="~{fragments :: store}"></th:block>
+<div class="wrap" th:if="${msg != null or err != null}" style="padding-top:16px"><th:block th:replace="~{fragments :: flash}"></th:block></div>
+
+<section class="hero" id="hero">
+    <div class="slide sand on">
+        <div class="copy">
+            <div class="eyebrow">26 F/W COLLECTION</div>
+            <h2>QUIET<br>LAYERS</h2>
+            <p>울 코트와 램스울 니트, 겹쳐 입기 좋은 가을·겨울 신상</p>
+            <a class="btn-line" href="/shop?cat=NEW">SHOP NEW</a>
+        </div>
+        <div class="pics"><img src="/img/photo/201-2.jpg" alt="울 블렌드 싱글 코트"><img src="/img/photo/208-1.jpg" alt="램스울 라운드 니트"></div>
+    </div>
+    <div class="slide dark">
+        <div class="copy">
+            <div class="eyebrow">OUTER WEEK</div>
+            <h2>UP TO<br>30% OFF</h2>
+            <p>MA-1 점퍼 · 패딩 베스트 · 코듀로이 자켓 기간 한정 할인</p>
+            <a class="btn-line" href="/shop?cat=OUTER">SHOP OUTER</a>
+        </div>
+        <div class="pics"><img src="/img/photo/202-2.jpg" alt="MA-1 항공 점퍼"><img src="/img/photo/203-1.jpg" alt="라이트 패딩 베스트"></div>
+    </div>
+    <div class="slide mist">
+        <div class="copy">
+            <div class="eyebrow">BEST SELLER</div>
+            <h2>THE<br>EVERYDAY<br>SLACKS</h2>
+            <p>리뷰로 검증된 세미와이드 원턱 슬랙스와 와이드 데님</p>
+            <a class="btn-line" href="/shop?cat=BOTTOM">SHOP BOTTOM</a>
+        </div>
+        <div class="pics"><img src="/img/photo/214-1.jpg" alt="세미와이드 원턱 슬랙스"><img src="/img/photo/215-1.jpg" alt="와이드 데님 팬츠"></div>
+    </div>
+    <div class="dots"><button class="on" aria-label="배너 1"></button><button aria-label="배너 2"></button><button aria-label="배너 3"></button></div>
+</section>
+
+<nav class="tiles">
+    <a href="/shop?cat=NEW"><b>NEW</b><span>이번 주 신상품</span></a>
+    <a href="/shop?cat=BEST"><b>BEST</b><span>가장 많이 산 아이템</span></a>
+    <a href="/shop?cat=TOP"><b>DAILY</b><span>매일 입는 기본템</span></a>
+    <a href="/shop?cat=SALE"><b>SALE</b><span>20% 이상 할인</span></a>
+</nav>
+
+<div class="wrap">
+    <section class="blk">
+        <div class="sec-hd"><div class="eyebrow">TODAY BEST</div><h3>PORTFOLIO BEST</h3><p>다른 고객님들이 가장 많이 선택한 아이템</p></div>
+        <div class="strip">
+            <th:block th:each="x, i : ${best}"><a th:replace="~{fragments :: card(${x}, ${i.count})}"></a></th:block>
+        </div>
+    </section>
+
+    <section class="blk">
+        <div class="sec-hd"><div class="eyebrow">NEW ARRIVALS</div><h3>F/W NEW DROP</h3><p>새롭게 업데이트된 가을·겨울 아이템</p></div>
+        <div class="grid">
+            <th:block th:each="x : ${fresh}"><a th:replace="~{fragments :: card(${x}, null)}"></a></th:block>
+        </div>
+        <div class="more"><a href="/shop?cat=NEW">MORE</a></div>
+    </section>
+
+    <section class="blk" th:each="b : ${blocks}">
+        <div class="sec-hd"><div class="eyebrow" th:text="${menu[b.key][1]}">설명</div><h3 th:text="${b.key}">OUTER</h3></div>
+        <div class="grid">
+            <th:block th:each="x : ${b.value}"><a th:replace="~{fragments :: card(${x}, null)}"></a></th:block>
+        </div>
+        <div class="more"><a th:href="@{/shop(cat=${b.key})}" th:text="${b.key} + ' MORE'">MORE</a></div>
+    </section>
+</div>
+
+<section class="member">
+    <div class="wrap">
+        <div><div class="eyebrow">MEMBERSHIP</div><h3>PORTFOLIO MEMBER</h3><p style="color:#aaa;margin:0">회원 등급에 따라 할인 · 적립 · 무료배송</p></div>
+        <div class="g">
+            <div th:each="g : ${grades}">
+                <b th:text="${g.GRADE_NAME}">등급</b>
+                <span th:text="'구매 금액의 ' + ${#numbers.formatDecimal(g.POINT_RATE,1,1)} + '% 적립'"></span><br>
+                <span th:if="${g.DISCOUNT_RATE > 0}" th:text="'모든 상품 ' + ${#numbers.formatDecimal(g.DISCOUNT_RATE,1,0)} + '% 할인'"></span>
+                <span th:if="${g.FREE_SHIPPING_YN == 'Y'}"><br>항상 무료배송</span>
+                <br><span class="muted" style="color:#777" th:if="${g.UPGRADE_AMOUNT > 0}" th:text="'6개월 ' + ${#numbers.formatInteger(g.UPGRADE_AMOUNT,1,'COMMA')} + '원 이상 구매'"></span>
+            </div>
+        </div>
+    </div>
+</section>
+
+<footer th:replace="~{fragments :: footer}"></footer>
+<script>
+(() => {   // 배너: 5초마다 넘김, 점을 누르면 그 배너로
+  const s = [...document.querySelectorAll('#hero .slide')], d = [...document.querySelectorAll('#hero .dots button')], box = document.querySelector('#hero .dots');
+  let i = 0, t;
+  const go = n => { s[i].classList.remove('on'); d[i].classList.remove('on'); i = (n + s.length) % s.length; s[i].classList.add('on'); d[i].classList.add('on');
+                    box.classList.toggle('dark-dots', s[i].classList.contains('dark')); clearTimeout(t); t = setTimeout(() => go(i + 1), 5000); };
+  d.forEach((b, n) => b.onclick = () => go(n));
+  t = setTimeout(() => go(1), 5000);
+})();
+</script>
+</body>
+</html>

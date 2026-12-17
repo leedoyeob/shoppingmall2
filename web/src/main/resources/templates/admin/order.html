@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="ko">
+<head th:replace="~{fragments :: head('주문 상세')}"></head>
+<body>
+<header th:replace="~{fragments :: admin}"></header>
+<main class="wrap">
+    <th:block th:replace="~{fragments :: flash}"></th:block>
+    <th:block th:replace="~{order_detail :: detail(true)}"></th:block>
+
+    <h2>처리</h2>
+    <div class="box" th:if="${waitingBank}" style="margin-bottom:16px; border-color:#111">
+        <b>무통장입금 확인</b> <span class="muted" th:unless="${adm.can('주문')}">(주문 처리 권한 없음)</span>
+        <div class="muted" style="margin:6px 0 10px">통장에 결제 금액이 들어온 것을 확인했으면 누르세요. 은행 입금 1건(관리자입력)을 이 결제에 연결하고 결제완료 → 상품준비중으로 바뀌어요.</div>
+        <form method="post" th:action="@{/admin/orders/{no}/deposit(no=${o.ORDER_NO})}"
+              onsubmit="return confirm('입금을 확인했나요? 결제완료로 바꿔요.')">
+            <button class="btn" th:disabled="${!adm.can('주문')}" th:text="${#numbers.formatInteger(o.FINAL_AMOUNT,1,'COMMA')} + '원 입금 확인'"></button>
+        </form>
+    </div>
+    <div class="two">
+        <div class="box">
+            <b>발송</b> <span class="muted" th:unless="${adm.can('배송')}">(배송 처리 권한 없음)</span>
+            <form th:if="${o.ORDER_STATUS == '상품준비중' and #lists.isEmpty(dispatches)}" method="post"
+                  th:action="@{/admin/orders/{no}/dispatch(no=${o.ORDER_NO})}" class="row" style="margin-top:10px">
+                <select name="carrier"><option th:each="c : ${carriers}" th:value="${c.CARRIER_CODE}" th:text="${c.CARRIER_NAME}"></option></select>
+                <input name="tracking" placeholder="송장번호" required style="width:170px">
+                <button class="btn" th:disabled="${!adm.can('배송')}">발송 등록</button>
+            </form>
+            <div th:each="x : ${dispatches}" class="row" style="margin-top:10px">
+                <span th:text="${x.SHIPMENT_TYPE} + ' ' + (${x.TRACKING_NO} ?: '') + ' · ' + ${x.SHIPMENT_STATUS}"></span>
+                <form th:if="${x.SHIPMENT_STATUS == '배송대기' or x.SHIPMENT_STATUS == '배송중'}" method="post"
+                      th:action="@{/admin/orders/{no}/dispatch/{id}/next(no=${o.ORDER_NO},id=${x.DISPATCH_ID})}">
+                    <button class="btn small" th:disabled="${!adm.can('배송')}"
+                            th:text="${x.SHIPMENT_STATUS == '배송대기'} ? '택배사 인수 → 배송중' : '배송 완료 처리'"></button>
+                </form>
+            </div>
+            <p class="muted" th:if="${o.ORDER_STATUS != '상품준비중' and #lists.isEmpty(dispatches)}">결제가 끝난(상품준비중) 주문만 발송할 수 있어요.</p>
+            <p class="muted">주문 상태(배송중·배송완료)는 DB가 발송 상태를 보고 자동으로 바꿔요.</p>
+        </div>
+        <div class="box">
+            <b>주문 취소</b> <span class="muted" th:unless="${adm.can('주문')}">(주문 처리 권한 없음)</span>
+            <form th:if="${o.ORDER_STATUS == '주문접수' or (o.ORDER_STATUS == '상품준비중' and #lists.isEmpty(dispatches))}" method="post"
+                  th:action="@{/admin/orders/{no}/cancel(no=${o.ORDER_NO})}" class="row" style="margin-top:10px"
+                  onsubmit="return confirm('주문을 취소할까요? 결제했으면 전액 환불하고 재고를 되돌려요.')">
+                <input name="reason" placeholder="취소 사유 (필수)" required style="flex:1">
+                <button class="btn warn" th:disabled="${!adm.can('주문')}">주문 취소</button>
+            </form>
+            <p class="muted" th:unless="${o.ORDER_STATUS == '주문접수' or (o.ORDER_STATUS == '상품준비중' and #lists.isEmpty(dispatches))}">
+                발송을 시작했거나 끝난 주문이라 취소할 수 없어요 (반품으로 처리).</p>
+        </div>
+    </div>
+    <section id="claims" th:if="${!#lists.isEmpty(claims)}">
+        <h2>교환 · 반품 <span class="muted" th:unless="${adm.can('주문')}">(주문 처리 권한 없음: 보기만)</span></h2>
+        <div class="box claim adm" th:each="c : ${claims}">
+            <img th:if="${c.IMAGE_URL}" th:src="${c.IMAGE_URL}" alt="">
+            <div>
+                <div><b th:text="${c.CLAIM_TYPE} + ' 신청 ' + ${c.CLAIM_ID}"></b> <span class="badge" th:classappend="'cl-' + ${c.CLAIM_STATUS}" th:text="${c.CLAIM_STATUS}"></span>
+                    <span class="muted" th:text="${c.REQUESTED} + ' · ' + ${c.ORDER_CODE} + '번 줄 · ' + ${c.PRODUCT_NAME} + ' ' + ${c.OPTION_NAME} + ' · ' + ${c.CLAIM_QTY} + '개'"></span></div>
+                <div class="muted" th:text="${c.REASON_TYPE} + ' (' + ${c.FAULT_PARTY} + ' 귀책)' + (${c.REASON_DETAIL} ? ' · ' + ${c.REASON_DETAIL} : '')"></div>
+                <div class="muted" th:if="${c.EXCHANGE_OPTION}" th:text="'교환 옵션: ' + ${c.EXCHANGE_OPTION}"></div>
+                <div class="muted" th:if="${c.RETURN_FEE + c.REMOTE_RETURN_FEE > 0}" th:text="'고객 배송비 ' + ${#numbers.formatInteger(c.RETURN_FEE + c.REMOTE_RETURN_FEE,1,'COMMA')} + '원 · ' + ${c.RETURN_FEE_METHOD}"></div>
+                <div class="muted" th:if="${c.PICKUP}" th:text="'회수 상자: ' + ${#strings.arraySplit(c.PICKUP, '|')[0]} + ' · 송장 ' + ${#strings.arraySplit(c.PICKUP, '|')[1]} + (${c.RECEIVED} ? ' · 도착 ' + ${c.RECEIVED} : '')"></div>
+                <div class="muted" th:if="${c.INSPECTION}" th:text="'검수: ' + ${c.INSPECTION}"></div>
+                <div th:if="${c.CLAIM_STATUS == '완료' and c.CLAIM_TYPE == '반품'}" th:text="'환불 ' + ${#numbers.formatInteger(c.REFUND_AMOUNT,1,'COMMA')} + '원 (PG 부분취소)' + (${c.RESTORED_POINT > 0} ? ' · 적립금 ' + ${#numbers.formatInteger(c.RESTORED_POINT,1,'COMMA')} + '원 복원' : '')"></div>
+                <div class="muted" th:if="${c.RESEND}" th:text="'교환 발송 상자: ' + ${#strings.arraySplit(c.RESEND, '|')[0]} + ' · 송장 ' + ${#strings.arraySplit(c.RESEND, '|')[1]} + ' (위 발송 목록에서 배송 단계 진행)'"></div>
+                <div class="err-t" th:if="${c.REJECT_REASON}" th:text="'거절 사유: ' + ${c.REJECT_REASON}"></div>
+
+                <div class="claim-act" th:if="${c.CLAIM_STATUS == '접수'}">
+                    <form method="post" th:action="@{/admin/claims/{id}/approve(id=${c.CLAIM_ID})}" class="row">
+                        <select name="carrier"><option th:each="x : ${carriers}" th:value="${x.CARRIER_CODE}" th:text="${x.CARRIER_NAME}"></option></select>
+                        <input name="tracking" placeholder="회수 송장번호" required style="width:170px">
+                        <button class="btn small" th:disabled="${!adm.can('주문')}">승인 · 회수 접수</button>
+                    </form>
+                    <form method="post" th:action="@{/admin/claims/{id}/reject(id=${c.CLAIM_ID})}" class="row">
+                        <input name="reason" placeholder="거절 사유 (고객에게 보여요)" required style="width:260px">
+                        <button class="btn small warn" th:disabled="${!adm.can('주문')}">거절</button>
+                    </form>
+                </div>
+                <form class="claim-act row" th:if="${c.CLAIM_STATUS == '회수중' and c.RECEIVED == null}" method="post" th:action="@{/admin/claims/{id}/received(id=${c.CLAIM_ID})}">
+                    <button class="btn small" th:disabled="${!adm.can('주문')}">회수 상품 도착</button>
+                    <span class="muted">물류센터에 상자가 들어오면 누르세요</span>
+                </form>
+                <form class="claim-act row" th:if="${c.CLAIM_STATUS == '회수중' and c.RECEIVED != null}" method="post" th:action="@{/admin/claims/{id}/complete(id=${c.CLAIM_ID})}" onsubmit="return confirm('검수 결과대로 처리할까요? 반품이면 바로 환불돼요.')">
+                    <select name="result"><option value="정상">검수 정상 (A등급, 재고로)</option><option value="불량">검수 불량 (C등급, 격리)</option></select>
+                    <th:block th:if="${c.CLAIM_TYPE == '교환'}">
+                        <select name="carrier"><option th:each="x : ${carriers}" th:value="${x.CARRIER_CODE}" th:text="${x.CARRIER_NAME}"></option></select>
+                        <input name="tracking" placeholder="교환 상품 송장번호" required style="width:170px">
+                    </th:block>
+                    <button class="btn small" th:disabled="${!adm.can('주문')}" th:text="${c.CLAIM_TYPE == '반품'} ? '검수 · 환불 완료' : '검수 · 교환 상품 발송'"></button>
+                </form>
+            </div>
+        </div>
+    </section>
+
+    <p style="margin-top:20px"><a class="btn line" href="/admin/orders">목록</a></p>
+</main>
+</body>
+</html>

@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="ko">
+<head th:replace="~{fragments :: head('배송지 관리')}"></head>
+<body>
+<header th:replace="~{fragments :: store}"></header>
+<main class="wrap mypage">
+    <aside th:replace="~{fragments :: mynav(${tab})}"></aside>
+    <section class="mycontent">
+        <th:block th:replace="~{fragments :: flash}"></th:block>
+        <h1 class="my-title">배송지 관리 <small class="muted" th:text="${#lists.size(list)} + ' / 10'"></small></h1>
+        <div class="addr-list">
+            <div class="addr-card" th:each="a : ${list}" th:classappend="${a.DEFAULT_YN == 'Y'} ? 'def'">
+                <div><b th:text="${a.ADDRESS_ALIAS}"></b> <span class="badge" th:if="${a.DEFAULT_YN == 'Y'}">기본</span></div>
+                <div th:text="${a.RECEIVER_NAME} + ' · ' + ${a.RECEIVER_PHONE}"></div>
+                <div class="muted" th:text="'(' + ${a.ZIPCODE} + ') ' + ${a.BASE_ADDRESS} + ' ' + (${a.DETAIL_ADDRESS} ?: '')"></div>
+                <div class="row" style="margin-top:10px">
+                    <form th:if="${a.DEFAULT_YN != 'Y'}" method="post" th:action="@{/my/addresses/{id}/default(id=${a.ADDRESS_ID})}"><button class="btn small line">기본으로</button></form>
+                    <form method="post" th:action="@{/my/addresses/{id}/delete(id=${a.ADDRESS_ID})}" onsubmit="return confirm('이 배송지를 지울까요?')"><button class="btn small line">삭제</button></form>
+                </div>
+            </div>
+            <div class="box" th:if="${#lists.isEmpty(list)}">저장한 배송지가 없어요. 아래에서 추가하면 주문서에서 바로 고를 수 있어요.</div>
+        </div>
+
+        <h2 class="my-h">새 배송지</h2>
+        <form method="post" th:action="@{/my/addresses}" class="fm">
+            <div class="co-row">
+                <label class="f"><span>배송지 이름 *</span><input name="alias" required maxlength="20" placeholder="집, 회사"></label>
+                <label class="f"><span>받는 분 *</span><input name="name" required maxlength="50" th:value="${me.name}"></label>
+            </div>
+            <label class="f"><span>휴대전화 *</span><input name="phone" required inputmode="tel" placeholder="010-1234-5678"></label>
+            <label class="f"><span>우편번호 *</span><input name="zipcode" required pattern="\d{5}" maxlength="5" inputmode="numeric" style="max-width:160px"></label>
+            <label class="f"><span>주소 *</span><input name="road" required maxlength="200"></label>
+            <label class="f"><span>상세 주소</span><input name="detail" maxlength="200" placeholder="동·호수 등"></label>
+            <label class="chk"><input type="checkbox" name="makeDefault" value="true"> 기본 배송지로 정하기</label>
+            <button class="btn">저장</button>
+        </form>
+    </section>
+</main>
+<footer th:replace="~{fragments :: footer}"></footer>
+</body>
+</html>

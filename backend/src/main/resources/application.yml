@@ -1,0 +1,85 @@
+# 쇼핑몰 백엔드 설정 (2026-12-03)
+# DB는 이미 만든 MySQL shop 스키마를 그대로 씀 (표·트리거·프로시저는 sql/mysql/, 앱이 스키마를 만들거나 바꾸지 않음)
+# 개발 기본값은 로컬 Docker 컨테이너 mysql84 (포트 3307). 운영에서는 환경 변수 DB_URL·DB_USER·DB_PASSWORD로 바꿈
+spring:
+  servlet:
+    multipart:
+      max-file-size: 5MB       # shop.upload.max-bytes와 같게
+      max-request-size: 6MB
+  application:
+    name: shop-backend
+  datasource:
+    url: ${DB_URL:jdbc:mysql://localhost:3307/shop?serverTimezone=Asia/Seoul&characterEncoding=UTF-8&connectionCollation=utf8mb4_0900_as_cs}
+    username: ${DB_USER:root}
+    password: ${DB_PASSWORD:root}   # 로컬 시험 컨테이너 전용 값
+    hikari:
+      # 연결마다: DB 규칙이 쓰는 세션 변수를 깨끗하게 (이관 모드는 앱에서 절대 켜지 않음)
+      connection-init-sql: SET NAMES utf8mb4 COLLATE utf8mb4_0900_as_cs, @load_mode = 0, @delivery_load = 0, @admin_id = NULL, @access_ip = NULL, @admin_reason = NULL
+  jackson:
+    time-zone: Asia/Seoul
+
+mybatis:
+  mapper-locations: classpath:mapper/**/*.xml
+  type-aliases-package: com.shop
+  configuration:
+    map-underscore-to-camel-case: true   # PRODUCT_NAME → productName
+    default-statement-timeout: 30
+
+server:
+  port: ${PORT:8081}   # web/(Thymeleaf)는 8090
+  error:
+    include-message: never   # DB 오류 원문은 GlobalExceptionHandler가 걸러서 보냄
+
+logging:
+  level:
+    com.shop: DEBUG
+
+# 설계에 숫자가 없는 정책 (com.shop.config.ShopProperties)
+shop:
+  login:
+    max-fail: 5        # 연속 5번 틀리면 잠금
+    lock-minutes: 30   # 30분 뒤 자동으로 풀림
+  phone:
+    code-minutes: 3
+    max-tries: 5
+    verified-minutes: 30
+    expose-code: false # 개발 프로필(application-local.yml)에서만 true
+  cart:
+    max-quantity: 99   # 옵션 하나에 담을 수 있는 최대 개수
+  order:
+    payment-due-hours: 24   # 주문 뒤 24시간 안에 결제 (지나면 자동취소)
+    ship-within-days: 3     # 결제 후 3일 안에 발송 약속
+  claim:
+    return-days: 7          # 받은 날부터 7일 안에 반품·교환 신청
+    pickup-due-days: 3      # 승인 뒤 3일 안에 회수
+  point:
+    valid-days: 365         # 구매확정 적립금은 1년 뒤 소멸
+    auto-confirm: true      # 받은 날부터 claim.return-days가 지나면 자동 구매확정 (10분마다)
+  guest:
+    access-minutes: 30      # 비회원 주문 조회 인증 뒤 30분 동안 그 주문을 볼 수 있음
+    privacy-years: 5        # 비회원 개인정보 파기 예정일 = 주문일 + 5년
+  address:
+    max: 10                 # 회원 배송지는 10곳까지
+  upload:
+    dir: ${SHOP_UPLOAD_DIR:./uploads}   # 후기 사진 폴더 (서버에서는 볼륨으로)
+    max-bytes: 5242880      # 사진 한 장 5MB까지
+  crypto:
+    key: ${SHOP_CRYPTO_KEY:}   # 비어 있으면 서버가 시작하지 않음
+  pg:                       # 가짜 PG (com.shop.order.FakePgClient·DepositPayService). 실제 PG로 바꾸면 그 회사가 준 값
+    webhook-secret: ${PG_WEBHOOK_SECRET:}   # PG 알림 서명 확인 비밀값. 비어 있으면 모든 알림을 서명 틀림으로 봄
+  notify:                   # 알림 (com.shop.notify.NotifyService). 업체가 없어 FakeNotifyClient가 로그에만 남김
+    delay-ms: 10000         # 10초마다 한 차례 (만들기·재시도·보내기·결과)
+    lookback-hours: 24      # 최근 24시간 안에 생긴 일만 알림을 만듦 (서버를 오래 꺼 둔 뒤 켜도 옛일을 몰아 보내지 않게)
+    auto-retry: 2           # 일시 실패는 자동으로 2번 더 (재시도는 최대 3번: 마지막 한 번은 관리자 몫)
+    retry-delay-seconds: 60 # 실패하고 1분 뒤 다시
+---
+# 소셜 로그인 (com.shop.auth.social). client-id가 빈 업체는 버튼이 안 나옴. 업체 콘솔에 돌아올 주소 등록:
+#   {redirect-base}/api/auth/social/kakao/callback  (naver·google도 같은 모양)
+shop:
+  social:
+    fake: false
+    redirect-base: ${SHOP_SOCIAL_REDIRECT_BASE:}
+    clients:
+      kakao:  { client-id: "${KAKAO_CLIENT_ID:}",  client-secret: "${KAKAO_CLIENT_SECRET:}" }
+      naver:  { client-id: "${NAVER_CLIENT_ID:}",  client-secret: "${NAVER_CLIENT_SECRET:}" }
+      google: { client-id: "${GOOGLE_CLIENT_ID:}", client-secret: "${GOOGLE_CLIENT_SECRET:}" }

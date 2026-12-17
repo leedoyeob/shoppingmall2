@@ -1,0 +1,142 @@
+import { useEffect, useState, type FormEvent } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { fetchAdminOrders, VIEWS, type OrderPage, type View } from '../api/admin'
+import { ApiFailure } from '../api/client'
+import { when } from '../api/orders'
+import { krw } from '../api/products'
+
+/**
+ * 주문 목록. 위 탭 = 할 일 (발송대기·발송지연·배송중·반품교환·환불지연) + 주문상태별.
+ * 찾기: 주문번호 · 주문자 이름 · 회원 아이디 · 휴대폰 번호 (휴대폰은 암호문이라 검색값으로 같은지만 봄)
+ */
+export default function AdminOrdersPage() {
+  const [params, setParams] = useSearchParams()
+  const view = (VIEWS.includes(params.get('view') as View) ? params.get('view') : '발송대기') as View
+  const q = params.get('q') ?? ''
+  const page = Number(params.get('page') ?? '1') || 1
+  const key = `${view}|${q}|${page}`
+  const [data, setData] = useState<{ key: string; page: OrderPage } | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [input, setInput] = useState(q)
+
+  useEffect(() => {
+    let stop = false
+    fetchAdminOrders(view, q, page)
+      .then((p) => !stop && (setData({ key, page: p }), setError(null)))
+      .catch((e) => !stop && setError(e instanceof ApiFailure ? e.message : '서버에 연결하지 못했습니다.'))
+    return () => {
+      stop = true
+    }
+  }, [key, view, q, page])
+
+  const go = (v: View, query = q, p = 1) => setParams({ view: v, ...(query ? { q: query } : {}), ...(p > 1 ? { page: String(p) } : {}) })
+  const search = (e: FormEvent) => {
+    e.preventDefault()
+    go(view, input.trim())
+  }
+  const d = data?.key === key ? data.page : null
+  const c = data?.page.counts
+  const count: Partial<Record<View, number>> = c ? { 발송대기: c.toShip, 발송지연: c.overdue, 배송중: c.shipping, 환불지연: c.refundFailed, 반품교환: c.openClaims } : {}
+  const pages = d ? Math.max(1, Math.ceil(d.total / d.size)) : 1
+
+  return (
+    <>
+      <h1 className="admin-title">주문관리</h1>
+      <div className="admin-tabs" role="tablist">
+        {VIEWS.map((v) => (
+          <button key={v} type="button" role="tab" aria-selected={v === view} className={v === view ? 'on' : ''} onClick={() => go(v)}>
+            {v}
+            {count[v] !== undefined && <em className={count[v]! > 0 && (v === '발송지연' || v === '환불지연' || v === '반품교환') ? 'hot' : ''}>{count[v]}</em>}
+          </button>
+        ))}
+      </div>
+      <form className="admin-search" onSubmit={search}>
+        <input value={input} onChange={(e) => setInput(e.target.value)} placeholder="주문번호 · 주문자 이름 · 회원 아이디 · 휴대폰 번호" aria-label="주문 찾기" />
+        <button type="submit">찾기</button>
+        {q && (
+          <button type="button" className="line-btn" onClick={() => (setInput(''), go(view, ''))}>
+            지우기
+          </button>
+        )}
+      </form>
+      {error && <p className="error">{error}</p>}
+      {!d ? (
+        !error && <p className="muted">불러오는 중…</p>
+      ) : d.rows.length === 0 ? (
+        <p className="empty">{view === '발송대기' ? '보낼 주문이 없습니다.' : '주문이 없습니다.'}</p>
+      ) : (
+        <>
+          <p className="muted small">{d.total.toLocaleString('ko-KR')}건</p>
+          <table className="admin-table">
+            <thead>
+              <tr>
+                <th>주문번호</th>
+                <th>주문일시</th>
+                <th>주문자</th>
+                <th>상품</th>
+                <th className="num">결제금액</th>
+                <th>상태</th>
+                <th>발송 약속일</th>
+                <th>할 일</th>
+              </tr>
+            </thead>
+            <tbody>
+              {d.rows.map((r) => {
+                const late = r.unsentQty > 0 && r.promisedShipDate && r.promisedShipDate.slice(0, 10) < today()
+                return (
+                  <tr key={r.orderNo}>
+                    <td>
+                      <Link to={`/admin/orders/${r.orderNo}`} className="underline">
+                        {r.orderNo}
+                      </Link>
+                    </td>
+                    <td>{when(r.orderedAt)}</td>
+                    <td>
+                      {r.ordererName}
+                      <br />
+                      <span className="muted small">{r.loginId ?? '비회원'}</span>
+                    </td>
+                    <td>
+                      {r.firstProductName}
+                      {r.lineCount > 1 && <span className="muted"> 외 {r.lineCount - 1}건</span>}
+                    </td>
+                    <td className="num">{krw(r.finalAmount)}</td>
+                    <td>
+                      {r.orderStatus}
+                      <br />
+                      <span className="muted small">{r.payStatus}</span>
+                    </td>
+                    <td className={late ? 'error' : ''}>{r.promisedShipDate ? when(r.promisedShipDate, false) : '-'}</td>
+                    <td className="small">
+                      {r.unsentQty > 0 && <span className="todo">{r.unsentQty}개 보낼 것</span>}
+                      {r.refundFailCount > 0 && <span className="todo hot">환불 실패 {r.refundFailCount}건</span>}
+                      {r.openClaimCount > 0 && <span className="todo hot">반품·교환 {r.openClaimCount}건</span>}
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+          {pages > 1 && (
+            <div className="admin-pages">
+              <button type="button" className="line-btn" disabled={page <= 1} onClick={() => go(view, q, page - 1)}>
+                이전
+              </button>
+              <span className="small">
+                {page} / {pages}
+              </span>
+              <button type="button" className="line-btn" disabled={page >= pages} onClick={() => go(view, q, page + 1)}>
+                다음
+              </button>
+            </div>
+          )}
+        </>
+      )}
+    </>
+  )
+}
+
+function today() {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}

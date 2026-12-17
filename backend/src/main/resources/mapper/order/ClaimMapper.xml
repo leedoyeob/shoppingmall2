@@ -1,0 +1,165 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!-- 결제 뒤 발송 전 취소. 규칙은 DB 트리거가 다시 확인 (신청수량 -20039, 과취소 -20002, 출고 수량 취소 -20132 등) -->
+<mapper namespace="com.shop.order.ClaimMapper">
+
+    <select id="findCancelHead" resultType="com.shop.order.ClaimMapper$CancelHead">
+        SELECT O.ORDER_NO, O.MEMBER_ID, O.GUEST_ID, O.ORDER_STATUS, P.PAY_STATUS, O.DELIVERY_FEE, O.REMOTE_AREA_FEE, O.FREE_SHIPPING_REASON,
+               O.ORDER_COUPON_ID,
+               (SELECT IFNULL(SUM(C.SHIPPING_REFUND), 0) FROM CLAIM C WHERE C.ORDER_NO = O.ORDER_NO AND C.CLAIM_STATUS = '완료') AS PRIOR_SHIPPING_REFUND,
+               (SELECT IFNULL(SUM(C.SHIPPING_DEDUCTION), 0) FROM CLAIM C WHERE C.ORDER_NO = O.ORDER_NO AND C.CLAIM_STATUS = '완료') AS PRIOR_SHIPPING_DEDUCTION
+          FROM ORDERS O JOIN PAYMENT P ON P.ORDER_NO = O.ORDER_NO
+         WHERE O.ORDER_NO = #{orderNo}
+    </select>
+
+    <!-- 진행 중 신청 = 접수·승인·회수중 / 발송 수량 = 배송취소가 아닌 발송에 담긴 수량 -->
+    <select id="findCancelLines" resultType="com.shop.order.ClaimMapper$CancelLine">
+        SELECT D.ORDER_CODE, D.PRODUCT_ID, D.OPTION_SEQ, D.PRODUCT_NAME, D.OPTION_NAME, D.QUANTITY,
+               IFNULL(D.CANCELED_QTY, 0) AS CANCELED_QTY, IFNULL(D.RETURNED_QTY, 0) AS RETURNED_QTY,
+               (SELECT IFNULL(SUM(C.CLAIM_QTY), 0) FROM CLAIM C WHERE C.ORDER_NO = D.ORDER_NO AND C.ORDER_CODE = D.ORDER_CODE
+                   AND IFNULL(C.CLAIM_STATUS, '접수') IN ('접수', '승인', '회수중')) AS ACTIVE_CLAIM_QTY,
+               (SELECT IFNULL(SUM(I.QUANTITY), 0) FROM DISPATCH_ITEM I JOIN DISPATCH S ON S.DISPATCH_ID = I.DISPATCH_ID
+                 WHERE I.ORDER_NO = D.ORDER_NO AND I.ORDER_CODE = D.ORDER_CODE AND I.CLAIM_ID IS NULL
+                   AND S.SHIPMENT_STATUS &lt;&gt; '배송취소') AS DISPATCHED_QTY,
+               D.SALE_PRICE, D.ITEM_PAY_AMOUNT, D.ITEM_USED_POINT, D.MEMBER_COUPON_ID, D.ITEM_STATUS,
+               D.BONUS_YN = 'Y' AS BONUS, D.PARENT_ORDER_CODE
+          FROM ORDER_DETAIL D
+         WHERE D.ORDER_NO = #{orderNo}
+         ORDER BY D.ORDER_CODE
+        <if test="lock">FOR UPDATE OF D</if>
+    </select>
+
+    <select id="findApproved" resultType="com.shop.order.ClaimMapper$Approved">
+        SELECT D.PAYMENT_DETAIL_ID, D.PG_TID, D.PAY_AMOUNT,
+               (SELECT IFNULL(SUM(C.CANCEL_AMOUNT), 0) FROM PAYMENT_CANCEL C WHERE C.PAYMENT_DETAIL_ID = D.PAYMENT_DETAIL_ID
+                   AND C.CANCEL_TYPE = '주문취소' AND C.CANCEL_STATUS IN ('요청', '처리중', '완료')) AS CANCELED_AMOUNT
+          FROM PAYMENT_DETAIL D JOIN PAYMENT P ON P.PAYMENT_ID = D.PAYMENT_ID
+         WHERE P.ORDER_NO = #{orderNo} AND D.PAY_PURPOSE = '주문결제' AND D.APPROVAL_STATUS = '승인'
+         ORDER BY D.PAYMENT_DETAIL_ID LIMIT 1
+    </select>
+
+    <!-- 발송 전 취소는 승인 없이 바로 완료: 접수로 넣고 (진행 중 수량 확인 트리거) 같은 트랜잭션에서 완료로 -->
+    <insert id="insertClaim" useGeneratedKeys="true" keyProperty="claimId" keyColumn="CLAIM_ID">
+        INSERT INTO CLAIM (ORDER_NO, ORDER_CODE, CLAIM_STATUS, REQUESTED_AT, CLAIM_TYPE, CLAIM_QTY, REASON_TYPE, REASON_DETAIL,
+                           REQUESTED_BY, FAULT_PARTY, SHIPPING_REFUND, SHIPPING_DEDUCTION, REFUND_AMOUNT, RESTORED_POINT,
+                           COUPON_RESTORE_YN, CREATED_BY, UPDATED_BY)
+        VALUES (#{orderNo}, #{orderCode}, '접수', NOW(), '취소', #{qty}, '단순변심', #{reasonDetail},
+                '고객', '고객(단순변심)', #{shippingRefund}, #{shippingDeduction}, #{refundAmount}, #{restoredPoint},
+                'N', #{createdBy}, #{createdBy})
+    </insert>
+
+    <update id="completeClaim">
+        UPDATE CLAIM SET CLAIM_STATUS = '완료', COMPLETED_AT = NOW(), COUPON_RESTORE_YN = IF(#{couponRestored}, 'Y', 'N'), UPDATED_BY = #{by}
+         WHERE CLAIM_ID = #{claimId} AND CLAIM_STATUS = '접수'
+    </update>
+
+    <!-- MySQL은 SET을 왼쪽부터 계산 → 줄상태를 먼저 (바꾸기 전 취소수량 기준) -->
+    <update id="cancelLine">
+        UPDATE ORDER_DETAIL
+           SET ITEM_STATUS = IF(IFNULL(CANCELED_QTY, 0) + #{qty} &gt;= QUANTITY, '취소', '부분취소'),
+               ITEM_STATUS_CHANGED_AT = NOW(),
+               CANCELED_QTY = IFNULL(CANCELED_QTY, 0) + #{qty},
+               UPDATED_BY = #{by}
+         WHERE ORDER_NO = #{orderNo} AND ORDER_CODE = #{orderCode}
+    </update>
+
+    <!-- 이력만 넣으면 DB(TRG_PHIST_STOCK_SYNC)가 상품옵션 재고를 바꿈 -->
+    <insert id="insertStockBack">
+        INSERT INTO PRODUCT_HISTORY (PRODUCT_ID, OPTION_SEQ, HISTORY_TYPE, CHANGE_TYPE, CHANGE_QTY, STOCK_AFTER, ORDER_NO, ORDER_CODE,
+                                     CLAIM_ID, ACTOR, OCCURRED_AT)
+        VALUES (#{productId}, #{optionSeq}, '재고', '주문취소복원', #{qty}, #{stockAfter}, #{orderNo}, #{orderCode},
+                #{claimId}, '시스템', NOW())
+    </insert>
+
+    <!-- 돌려준 적립금의 만료일 = 이 주문이 쓴 적립분 중 가장 늦은 만료일, 이미 지났거나 7일 안이면 오늘 + 7일 (만료일 없던 적립이면 없음) -->
+    <select id="findPointBackExpiry" resultType="java.time.LocalDate">
+        SELECT CASE WHEN COUNT(*) = 0 OR SUM(S.EXPIRE_DATE IS NULL) &gt; 0 THEN NULL
+                    ELSE GREATEST(MAX(S.EXPIRE_DATE), CURDATE() + INTERVAL 7 DAY) END
+          FROM POINT_HISTORY H
+          JOIN POINT_USE_DETAIL U ON U.USE_POINT_HISTORY_ID = H.POINT_HISTORY_ID
+          JOIN POINT_HISTORY S ON S.POINT_HISTORY_ID = U.SOURCE_POINT_HISTORY_ID
+         WHERE H.ORDER_NO = #{orderNo} AND H.POINT_TYPE = '사용'
+    </select>
+
+    <insert id="insertPointBack">
+        INSERT INTO POINT_HISTORY (MEMBER_ID, ORDER_NO, POINT_TYPE, POINT_AMOUNT, BALANCE_AFTER, REASON, EXPIRE_DATE, OCCURRED_AT)
+        VALUES (#{memberId}, #{orderNo}, '복원', #{amount}, #{balanceAfter}, #{reason}, #{expireDate}, NOW())
+    </insert>
+
+    <!-- 쿠폰이력('사용취소'·'만료')은 DB가 남김 (TRG_MCOUPON_STATUS_AU) -->
+    <update id="restoreCoupon">
+        UPDATE MEMBER_COUPON SET HOLD_STATUS = '사용가능', USE_CANCELED_AT = NOW(), UPDATED_BY = #{by}
+         WHERE MEMBER_COUPON_ID = #{id} AND HOLD_STATUS = '사용완료' AND EXPIRES_AT &gt;= NOW()
+    </update>
+
+    <update id="expireCoupon">
+        UPDATE MEMBER_COUPON SET HOLD_STATUS = '만료', UPDATED_BY = #{by}
+         WHERE MEMBER_COUPON_ID = #{id} AND HOLD_STATUS = '사용완료'
+    </update>
+
+    <update id="cancelPaidOrder">
+        UPDATE ORDERS SET ORDER_STATUS = '주문취소', CANCEL_TYPE = '고객취소', CANCELED_AT = NOW(), STATUS_CHANGED_AT = NOW(), UPDATED_BY = #{by}
+         WHERE ORDER_NO = #{orderNo} AND ORDER_STATUS = '상품준비중'
+    </update>
+
+    <insert id="insertHistory">
+        INSERT INTO ORDER_HISTORY (ORDER_HISTORY_ID, ORDER_NO, ORDER_CODE, CLAIM_ID, HISTORY_TYPE, BEFORE_VALUE, AFTER_VALUE, ACTOR, REASON, ACCESS_IP, OCCURRED_AT)
+        VALUES (NEXTVAL('SEQ_ORDER_HISTORY'), #{orderNo}, #{orderCode}, #{claimId}, #{type}, #{before}, #{after}, '고객', #{reason}, #{ip}, NOW())
+    </insert>
+
+    <insert id="insertRefund" useGeneratedKeys="true" keyProperty="paymentCancelId" keyColumn="PAYMENT_CANCEL_ID">
+        INSERT INTO PAYMENT_CANCEL (PAYMENT_DETAIL_ID, CLAIM_ID, CANCEL_REQUEST_KEY, CANCEL_TYPE, CANCEL_METHOD, CANCEL_REQUESTED_BY,
+                                    CANCEL_AMOUNT, CANCEL_STATUS, CREATED_BY, UPDATED_BY)
+        VALUES (#{paymentDetailId}, #{claimId}, #{requestKey}, '주문취소',
+                <!-- 무통장입금은 PG가 없어 계좌로 직접 돌려줌 (가상계좌는 PG 취소 + 확인된 환불계좌, TRG_PC_REFUND_ACCOUNT) -->
+                IF((SELECT X.PAY_METHOD FROM PAYMENT_DETAIL X WHERE X.PAYMENT_DETAIL_ID = #{paymentDetailId}) = '무통장입금', '계좌환불', 'PG취소'), '고객', #{amount}, '요청', #{createdBy}, #{createdBy})
+    </insert>
+
+    <update id="refundDone">
+        UPDATE PAYMENT_CANCEL SET CANCEL_STATUS = '완료', CANCELED_AT = NOW(), PG_CANCEL_TID = #{pgCancelTid}, UPDATED_BY = 'SYSTEM'
+         WHERE PAYMENT_CANCEL_ID = #{id} AND CANCEL_STATUS IN ('요청', '처리중')
+    </update>
+
+    <update id="refundFailed">
+        UPDATE PAYMENT_CANCEL SET CANCEL_STATUS = '실패', FAIL_REASON = #{reason}, UPDATED_BY = 'SYSTEM'
+         WHERE PAYMENT_CANCEL_ID = #{id} AND CANCEL_STATUS IN ('요청', '처리중')
+    </update>
+
+    <select id="findPayMoney" resultType="com.shop.order.ClaimMapper$PayMoney">
+        SELECT P.PAY_STATUS, O.ORDER_STATUS,
+               (SELECT IFNULL(SUM(D.PAY_AMOUNT), 0) FROM PAYMENT_DETAIL D WHERE D.PAYMENT_ID = P.PAYMENT_ID
+                   AND D.PAY_PURPOSE = '주문결제' AND D.APPROVAL_STATUS = '승인') AS APPROVED,
+               (SELECT IFNULL(SUM(C.CANCEL_AMOUNT), 0) FROM PAYMENT_CANCEL C JOIN PAYMENT_DETAIL D ON D.PAYMENT_DETAIL_ID = C.PAYMENT_DETAIL_ID
+                 WHERE D.PAYMENT_ID = P.PAYMENT_ID AND D.PAY_PURPOSE = '주문결제' AND C.CANCEL_TYPE = '주문취소' AND C.CANCEL_STATUS = '완료') AS CANCELED
+          FROM PAYMENT P JOIN ORDERS O ON O.ORDER_NO = P.ORDER_NO
+         WHERE P.ORDER_NO = #{orderNo}
+           FOR UPDATE OF P
+    </select>
+
+    <update id="setPayStatus">
+        UPDATE PAYMENT SET PAY_STATUS = #{status}, UPDATED_BY = 'SYSTEM' WHERE ORDER_NO = #{orderNo} AND PAY_STATUS &lt;&gt; #{status}
+    </update>
+
+    <select id="findClaims" resultType="com.shop.order.ClaimMapper$ClaimView">
+        SELECT C.CLAIM_ID, C.ORDER_CODE, D.PRODUCT_NAME, D.OPTION_NAME, C.CLAIM_TYPE, C.CLAIM_STATUS, C.CLAIM_QTY,
+               IFNULL(C.REFUND_AMOUNT, 0) AS REFUND_AMOUNT, IFNULL(C.RESTORED_POINT, 0) AS RESTORED_POINT, C.REQUESTED_AT, C.COMPLETED_AT,
+               (SELECT PC.CANCEL_STATUS FROM PAYMENT_CANCEL PC WHERE PC.CLAIM_ID = C.CLAIM_ID ORDER BY PC.PAYMENT_CANCEL_ID DESC LIMIT 1) AS REFUND_STATUS,
+               (SELECT MAX(PC.CANCELED_AT) FROM PAYMENT_CANCEL PC WHERE PC.CLAIM_ID = C.CLAIM_ID) AS REFUNDED_AT,
+               C.REASON_TYPE, C.REASON_DETAIL, C.FAULT_PARTY, IFNULL(C.RETURN_FEE, 0) AS RETURN_FEE, IFNULL(C.REMOTE_RETURN_FEE, 0) AS REMOTE_RETURN_FEE,
+               C.RETURN_FEE_METHOD AS FEE_METHOD, IFNULL(C.SHIPPING_REFUND, 0) AS SHIPPING_REFUND, IFNULL(C.SHIPPING_DEDUCTION, 0) AS SHIPPING_DEDUCTION,
+               IF(C.EXCHANGE_OPTION_SEQ IS NULL, NULL, CONCAT_WS(' / ', X.COLOR_NAME, X.SIZE_NAME)) AS EXCHANGE_OPTION_NAME, C.REJECT_REASON, C.RETURN_DUE_DATE, C.RECEIVED_AT,
+               (SELECT IFNULL(SUM(F.PAY_AMOUNT), 0) FROM PAYMENT_DETAIL F WHERE F.CLAIM_ID = C.CLAIM_ID AND F.PAY_PURPOSE IN ('반품배송비', '교환배송비') AND F.APPROVAL_STATUS = '승인')
+               - (SELECT IFNULL(SUM(FC.CANCEL_AMOUNT), 0) FROM PAYMENT_CANCEL FC JOIN PAYMENT_DETAIL F ON F.PAYMENT_DETAIL_ID = FC.PAYMENT_DETAIL_ID
+                   WHERE F.CLAIM_ID = C.CLAIM_ID AND F.PAY_PURPOSE IN ('반품배송비', '교환배송비') AND FC.CANCEL_STATUS IN ('요청', '처리중', '완료')) AS FEE_PAID,
+               C.PHOTO_URL_1, C.PHOTO_URL_2, C.PHOTO_URL_3,
+               (SELECT B.SHIPMENT_STATUS FROM DISPATCH B WHERE B.DISPATCH_ID = (SELECT MAX(BI.DISPATCH_ID) FROM DISPATCH_ITEM BI JOIN DISPATCH BB ON BB.DISPATCH_ID = BI.DISPATCH_ID
+                                                                                 WHERE BI.CLAIM_ID = C.CLAIM_ID AND BB.SHIPMENT_TYPE = '회수')) AS PICKUP_STATUS,
+               (SELECT IF(B.PICKUP_NAME IS NULL, NULL, CONCAT(B.PICKUP_NAME, ' · ', B.PICKUP_PHONE, ' · (', B.PICKUP_ZIPCODE, ') ', B.PICKUP_ROAD_ADDRESS, IFNULL(CONCAT(' ', B.PICKUP_ADDRESS_DETAIL), '')))
+                  FROM DISPATCH B WHERE B.DISPATCH_ID = (SELECT MAX(BI.DISPATCH_ID) FROM DISPATCH_ITEM BI JOIN DISPATCH BB ON BB.DISPATCH_ID = BI.DISPATCH_ID
+                                                          WHERE BI.CLAIM_ID = C.CLAIM_ID AND BB.SHIPMENT_TYPE = '회수')) AS PICKUP_ADDRESS
+          FROM CLAIM C JOIN ORDER_DETAIL D ON D.ORDER_NO = C.ORDER_NO AND D.ORDER_CODE = C.ORDER_CODE
+          LEFT JOIN PRODUCT_OPTION X ON X.PRODUCT_ID = C.EXCHANGE_PRODUCT_ID AND X.OPTION_SEQ = C.EXCHANGE_OPTION_SEQ
+         WHERE C.ORDER_NO = #{orderNo}
+         ORDER BY C.CLAIM_ID
+    </select>
+</mapper>

@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.shop.admin.cost.CostMapper">
+
+    <sql id="cols">
+        SELECT C.COST_ID, DATE(C.COST_DATE), C.COST_TYPE, C.AMOUNT, C.MEMO, C.ADMIN_ID, A.ADMIN_NAME, C.COST_STATUS,
+               C.CANCELED_AT, C.CANCEL_ADMIN_ID, C.CANCEL_REASON, C.CREATED_AT, C.UPDATED_AT
+          FROM OTHER_COST C LEFT JOIN ADMIN A ON A.ADMIN_ID = C.ADMIN_ID
+    </sql>
+
+    <select id="findList" resultType="com.shop.admin.cost.CostMapper$Row">
+        <include refid="cols"/>
+         WHERE C.COST_DATE <![CDATA[>=]]> #{from} AND C.COST_DATE <![CDATA[<]]> DATE_ADD(#{to}, INTERVAL 1 DAY)
+           <if test="type != null and type != ''">AND C.COST_TYPE = #{type}</if>
+           <if test="status != null and status != ''">AND C.COST_STATUS = #{status}</if>
+         ORDER BY C.COST_DATE DESC, C.COST_ID DESC
+         LIMIT 1000
+    </select>
+
+    <select id="findOne" resultType="com.shop.admin.cost.CostMapper$Row">
+        <include refid="cols"/>
+         WHERE C.COST_ID = #{id}
+    </select>
+
+    <select id="sumByType" resultType="com.shop.admin.cost.CostMapper$TypeSum">
+        SELECT COST_TYPE, SUM(AMOUNT), COUNT(*)
+          FROM OTHER_COST
+         WHERE COST_STATUS = '정상' AND COST_DATE <![CDATA[>=]]> #{from} AND COST_DATE <![CDATA[<]]> DATE_ADD(#{to}, INTERVAL 1 DAY)
+         GROUP BY COST_TYPE
+         ORDER BY SUM(AMOUNT) DESC
+    </select>
+
+    <select id="findHistory" resultType="com.shop.admin.cost.CostMapper$History">
+        SELECT CHANGE_TYPE, DATE(BEFORE_COST_DATE), BEFORE_COST_TYPE, BEFORE_AMOUNT, BEFORE_MEMO,
+               DATE(AFTER_COST_DATE), AFTER_COST_TYPE, AFTER_AMOUNT, AFTER_MEMO, CHANGE_ADMIN_ID, CHANGE_REASON, CHANGED_AT
+          FROM OTHER_COST_HISTORY
+         WHERE COST_ID = #{id}
+         ORDER BY CHANGED_AT, COST_HISTORY_ID
+    </select>
+
+    <!-- 등록·수정·취소는 프로시저로만 (트리거가 직접 변경을 막음 -20609). 누가 했는지는 @admin_id -->
+    <update id="add" statementType="CALLABLE">
+        { CALL PR_COST_ADD(#{date}, #{type}, #{amount}, #{memo}, #{costId, mode=OUT, jdbcType=BIGINT}) }
+    </update>
+
+    <update id="update" statementType="CALLABLE">
+        { CALL PR_COST_UPDATE(#{id}, #{date}, #{type}, #{amount}, #{memo}, #{reason}) }
+    </update>
+
+    <update id="cancel" statementType="CALLABLE">
+        { CALL PR_COST_CANCEL(#{id}, #{reason}) }
+    </update>
+</mapper>

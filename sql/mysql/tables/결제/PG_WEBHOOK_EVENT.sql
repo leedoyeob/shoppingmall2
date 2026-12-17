@@ -1,0 +1,141 @@
+-- ============================================================================
+-- PG웹훅 (PG_WEBHOOK_EVENT) · 결제 영역
+--   결제 회사가 우리에게 보낸 알림 한 건 (입금 완료 등)
+-- 가리키는 표 (FK):
+--   PAYMENT_DETAIL_ID → 결제상세(PAYMENT_DETAIL).PAYMENT_DETAIL_ID   [FK_WEBHOOK_DETAIL]
+-- 칸 설명은 각 칸 COMMENT (이름 · 왜 있는지), 규칙은 CHECK·UNIQUE·FK와 아래 트리거. 원본: mmd/결제.mmd
+-- ============================================================================
+SET NAMES utf8mb4 COLLATE utf8mb4_0900_as_cs;
+SET FOREIGN_KEY_CHECKS = 0;
+SET SESSION sql_mode = CONCAT(@@SESSION.sql_mode, ',PIPES_AS_CONCAT');
+
+DROP TABLE IF EXISTS `PG_WEBHOOK_EVENT`;
+CREATE TABLE `PG_WEBHOOK_EVENT` (
+  `WEBHOOK_EVENT_ID` bigint NOT NULL AUTO_INCREMENT COMMENT 'PG알림ID · 결제 회사가 우리에게 보낸 알림 한 건 (입금 완료 등)',
+  `PAYMENT_DETAIL_ID` bigint DEFAULT NULL COMMENT '결제상세ID · 이 알림이 가리키는 우리 결제',
+  `PG_PROVIDER` varchar(30) COLLATE utf8mb4_0900_as_cs NOT NULL COMMENT '결제대행사 · 알림을 보낸 결제 회사',
+  `EVENT_ID` varchar(100) COLLATE utf8mb4_0900_as_cs NOT NULL COMMENT '알림번호 · 결제 회사가 붙인 알림 번호',
+  `EVENT_TYPE` varchar(50) COLLATE utf8mb4_0900_as_cs NOT NULL COMMENT '알림종류 · 입금완료·결제취소 같은 알림 종류',
+  `PAYLOAD` mediumtext COLLATE utf8mb4_0900_as_cs NOT NULL COMMENT '알림원문 · 받은 내용 그대로 (분쟁·대조용)',
+  `SIGNATURE_VALID_YN` char(1) COLLATE utf8mb4_0900_as_cs NOT NULL COMMENT '진짜알림여부 · 결제 회사가 보낸 게 맞는지 서명으로 확인한 결과 (가짜 알림을 막으려고)',
+  `PROCESS_STATUS` varchar(20) COLLATE utf8mb4_0900_as_cs NOT NULL DEFAULT '수신' COMMENT '처리상태 · 받음·처리완료·무시·실패',
+  `RETRY_COUNT` int NOT NULL DEFAULT '0' COMMENT '다시처리횟수 · 실패해서 몇 번 다시 처리했는지',
+  `LAST_ERROR` varchar(500) COLLATE utf8mb4_0900_as_cs DEFAULT NULL COMMENT '마지막오류 · 처리가 실패한 이유',
+  `PROCESSED_AT` datetime DEFAULT NULL COMMENT '처리일시 · 처리를 끝낸 때',
+  `CREATED_BY` varchar(50) COLLATE utf8mb4_0900_as_cs NOT NULL DEFAULT 'SYSTEM' COMMENT '만든사람 · 이 행을 누가 만들었는지 (문제가 생기면 따라가 보려고)',
+  `CREATED_AT` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '만든일시 · 이 행을 언제 만들었는지',
+  `UPDATED_BY` varchar(50) COLLATE utf8mb4_0900_as_cs NOT NULL DEFAULT 'SYSTEM' COMMENT '고친사람 · 이 행을 마지막으로 누가 고쳤는지',
+  `UPDATED_AT` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '고친일시 · 이 행을 마지막으로 언제 고쳤는지',
+  PRIMARY KEY (`WEBHOOK_EVENT_ID`),
+  UNIQUE KEY `UQ_WEBHOOK_EVENT` (`PG_PROVIDER`,`EVENT_ID`),
+  KEY `IX_WEBHOOK_STATUS` (`PROCESS_STATUS`,`CREATED_AT`),
+  KEY `IX_WEBHOOK_DETAIL` (`PAYMENT_DETAIL_ID`),
+  CONSTRAINT `FK_WEBHOOK_DETAIL` FOREIGN KEY (`PAYMENT_DETAIL_ID`) REFERENCES `PAYMENT_DETAIL` (`PAYMENT_DETAIL_ID`),
+  CONSTRAINT `CK_WEBHOOK_DONE_AT` CHECK ((((`PROCESS_STATUS` in (_utf8mb4'처리완료',_utf8mb4'무시')) and (`PROCESSED_AT` is not null)) or ((`PROCESS_STATUS` in (_utf8mb4'수신',_utf8mb4'실패')) and (`PROCESSED_AT` is null)))),
+  CONSTRAINT `CK_WEBHOOK_DONE_LINK` CHECK (((`PROCESS_STATUS` <> _utf8mb4'처리완료') or (`PAYMENT_DETAIL_ID` is not null))),
+  CONSTRAINT `CK_WEBHOOK_FAIL` CHECK (((`PROCESS_STATUS` <> _utf8mb4'실패') or (`LAST_ERROR` is not null))),
+  CONSTRAINT `CK_WEBHOOK_RETRY` CHECK ((`RETRY_COUNT` >= 0)),
+  CONSTRAINT `CK_WEBHOOK_SIGNATURE` CHECK (((`SIGNATURE_VALID_YN` = _utf8mb4'Y') or ((`SIGNATURE_VALID_YN` = _utf8mb4'N') and (`PROCESS_STATUS` = _utf8mb4'무시')))),
+  CONSTRAINT `CK_WEBHOOK_STATUS` CHECK ((`PROCESS_STATUS` in (_utf8mb4'수신',_utf8mb4'처리완료',_utf8mb4'무시',_utf8mb4'실패')))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_as_cs COMMENT='PG웹훅';
+
+-- 트리거 5개
+DELIMITER //
+DROP TRIGGER IF EXISTS `TRG_WEBHOOK_GUARD_I`//
+CREATE TRIGGER `TRG_WEBHOOK_GUARD_I` BEFORE INSERT ON `PG_WEBHOOK_EVENT` FOR EACH ROW main: BEGIN
+    DECLARE V_PG VARCHAR(30);
+    
+    
+    IF NEW.PAYMENT_DETAIL_ID IS NOT NULL AND (1 OR FN_CHANGED(NEW.PAYMENT_DETAIL_ID, NULL) = 1) THEN
+        BEGIN  DECLARE EXIT HANDLER FOR NOT FOUND BEGIN  END;
+    
+            SELECT PG_PROVIDER INTO V_PG FROM PAYMENT_DETAIL WHERE PAYMENT_DETAIL_ID = NEW.PAYMENT_DETAIL_ID;
+            IF IFNULL(V_PG, '-') <> NEW.PG_PROVIDER THEN
+                SET @err_msg = IFNULL(SUBSTRING('-20036 ' || ('웹훅을 보낸 PG사(' || IFNULL(NEW.PG_PROVIDER, '') || ')와 결제상세의 PG사(' || IFNULL(V_PG, '없음') || ')가 다름'), 1, 128), '-20036 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+            END IF;
+         END;
+    END IF;
+    IF 1 THEN LEAVE main; END IF;
+    IF FN_CHANGED(NEW.PG_PROVIDER, NULL) + FN_CHANGED(NEW.EVENT_ID, NULL) + FN_CHANGED(NEW.EVENT_TYPE, NULL)
+     + FN_CHANGED(NEW.SIGNATURE_VALID_YN, NULL) > 0 THEN
+        SET @err_msg = IFNULL(SUBSTRING('-20030 ' || ('받은 PG 알림 정보는 고칠 수 없음 (증거)'), 1, 128), '-20030 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+    END IF;
+    IF 0 AND NOT (NEW.PAYLOAD <=> NULL) AND SUBSTRING(NEW.PAYLOAD, 1, 10) <> '(파기)' THEN
+        SET @err_msg = IFNULL(SUBSTRING('-20030 ' || ('받은 알림 원문은 고칠 수 없음 (개인정보 파기 때 ''(파기)''로만)'), 1, 128), '-20030 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+    END IF;
+    IF NULL IN ('처리완료', '무시') AND (FN_CHANGED(NEW.PROCESS_STATUS, NULL) + FN_CHANGED(NEW.PAYMENT_DETAIL_ID, NULL)
+       + FN_CHANGED(NEW.RETRY_COUNT, NULL) + FN_CHANGED(NEW.LAST_ERROR, NULL)
+       + FN_CHANGED(DATE_FORMAT(NEW.PROCESSED_AT, '%Y%m%d%H%i%s'), DATE_FORMAT(NULL, '%Y%m%d%H%i%s')) > 0) THEN
+        SET @err_msg = IFNULL(SUBSTRING('-20030 ' || ('처리완료·무시된 웹훅은 고칠 수 없음'), 1, 128), '-20030 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+    END IF;
+
+END//
+
+DROP TRIGGER IF EXISTS `TRG_WEBHOOK_SYS_I`//
+CREATE TRIGGER `TRG_WEBHOOK_SYS_I` BEFORE INSERT ON `PG_WEBHOOK_EVENT` FOR EACH ROW main: BEGIN
+    
+    
+    IF 1 THEN
+        IF IFNULL(@load_mode, 0) = 0 THEN SET NEW.CREATED_AT = NOW(); SET NEW.UPDATED_AT = NOW(); END IF;
+    ELSEIF IFNULL(@load_mode, 0) = 0 AND FN_CHANGED(NEW.CREATED_BY, NULL) + FN_CHANGED(DATE_FORMAT(NEW.CREATED_AT, '%Y%m%d%H%i%s'), DATE_FORMAT(NULL, '%Y%m%d%H%i%s')) > 0 THEN
+        SET @err_msg = IFNULL(SUBSTRING('-20035 ' || ('PG웹훅의 데이터최초생성자·생성일시는 바꿀 수 없음'), 1, 128), '-20035 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+    END IF;
+
+END//
+
+DROP TRIGGER IF EXISTS `TRG_WEBHOOK_GUARD_U`//
+CREATE TRIGGER `TRG_WEBHOOK_GUARD_U` BEFORE UPDATE ON `PG_WEBHOOK_EVENT` FOR EACH ROW main: BEGIN
+    DECLARE V_PG VARCHAR(30);
+    
+    
+    IF NEW.PAYMENT_DETAIL_ID IS NOT NULL AND (0 OR FN_CHANGED(NEW.PAYMENT_DETAIL_ID, OLD.PAYMENT_DETAIL_ID) = 1) THEN
+        BEGIN  DECLARE EXIT HANDLER FOR NOT FOUND BEGIN  END;
+    
+            SELECT PG_PROVIDER INTO V_PG FROM PAYMENT_DETAIL WHERE PAYMENT_DETAIL_ID = NEW.PAYMENT_DETAIL_ID;
+            IF IFNULL(V_PG, '-') <> NEW.PG_PROVIDER THEN
+                SET @err_msg = IFNULL(SUBSTRING('-20036 ' || ('웹훅을 보낸 PG사(' || IFNULL(NEW.PG_PROVIDER, '') || ')와 결제상세의 PG사(' || IFNULL(V_PG, '없음') || ')가 다름'), 1, 128), '-20036 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+            END IF;
+         END;
+    END IF;
+    IF 0 THEN LEAVE main; END IF;
+    IF FN_CHANGED(NEW.PG_PROVIDER, OLD.PG_PROVIDER) + FN_CHANGED(NEW.EVENT_ID, OLD.EVENT_ID) + FN_CHANGED(NEW.EVENT_TYPE, OLD.EVENT_TYPE)
+     + FN_CHANGED(NEW.SIGNATURE_VALID_YN, OLD.SIGNATURE_VALID_YN) > 0 THEN
+        SET @err_msg = IFNULL(SUBSTRING('-20030 ' || ('받은 PG 알림 정보는 고칠 수 없음 (증거)'), 1, 128), '-20030 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+    END IF;
+    IF (NOT (NEW.PAYLOAD <=> OLD.PAYLOAD)) AND NOT (NEW.PAYLOAD <=> OLD.PAYLOAD) AND SUBSTRING(NEW.PAYLOAD, 1, 10) <> '(파기)' THEN
+        SET @err_msg = IFNULL(SUBSTRING('-20030 ' || ('받은 알림 원문은 고칠 수 없음 (개인정보 파기 때 ''(파기)''로만)'), 1, 128), '-20030 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+    END IF;
+    IF OLD.PROCESS_STATUS IN ('처리완료', '무시') AND (FN_CHANGED(NEW.PROCESS_STATUS, OLD.PROCESS_STATUS) + FN_CHANGED(NEW.PAYMENT_DETAIL_ID, OLD.PAYMENT_DETAIL_ID)
+       + FN_CHANGED(NEW.RETRY_COUNT, OLD.RETRY_COUNT) + FN_CHANGED(NEW.LAST_ERROR, OLD.LAST_ERROR)
+       + FN_CHANGED(DATE_FORMAT(NEW.PROCESSED_AT, '%Y%m%d%H%i%s'), DATE_FORMAT(OLD.PROCESSED_AT, '%Y%m%d%H%i%s')) > 0) THEN
+        SET @err_msg = IFNULL(SUBSTRING('-20030 ' || ('처리완료·무시된 웹훅은 고칠 수 없음'), 1, 128), '-20030 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+    END IF;
+
+END//
+
+DROP TRIGGER IF EXISTS `TRG_WEBHOOK_SYS_U`//
+CREATE TRIGGER `TRG_WEBHOOK_SYS_U` BEFORE UPDATE ON `PG_WEBHOOK_EVENT` FOR EACH ROW main: BEGIN
+    
+    IF (NOT (NEW.CREATED_BY <=> OLD.CREATED_BY) OR NOT (NEW.CREATED_AT <=> OLD.CREATED_AT)) THEN
+
+    IF 0 THEN
+        IF IFNULL(@load_mode, 0) = 0 THEN SET NEW.CREATED_AT = NOW(); SET NEW.UPDATED_AT = NOW(); END IF;
+    ELSEIF IFNULL(@load_mode, 0) = 0 AND FN_CHANGED(NEW.CREATED_BY, OLD.CREATED_BY) + FN_CHANGED(DATE_FORMAT(NEW.CREATED_AT, '%Y%m%d%H%i%s'), DATE_FORMAT(OLD.CREATED_AT, '%Y%m%d%H%i%s')) > 0 THEN
+        SET @err_msg = IFNULL(SUBSTRING('-20035 ' || ('PG웹훅의 데이터최초생성자·생성일시는 바꿀 수 없음'), 1, 128), '-20035 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+    END IF;
+
+    END IF;
+END//
+
+DROP TRIGGER IF EXISTS `TRG_WEBHOOK_NO_DELETE`//
+CREATE TRIGGER `TRG_WEBHOOK_NO_DELETE` BEFORE DELETE ON `PG_WEBHOOK_EVENT` FOR EACH ROW main: BEGIN
+    
+    
+    IF IFNULL(@load_mode, 0) = 0 THEN
+        SET @err_msg = IFNULL(SUBSTRING('-20032 ' || ('PG웹훅 행은 지울 수 없음 (5년 보존, 개인정보는 ''(파기)''로 덮어씀)'), 1, 128), '-20032 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+    END IF;
+
+END//
+
+DELIMITER ;
+SET FOREIGN_KEY_CHECKS = 1;

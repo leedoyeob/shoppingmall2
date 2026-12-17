@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.shop.order.DispatchMapper">
+
+    <select id="findBoxes" resultType="com.shop.order.DispatchMapper$BoxRow">
+        SELECT D.DISPATCH_ID, D.SHIPMENT_TYPE, D.DELIVERY_METHOD, D.CARRIER_CODE, C.CARRIER_NAME, C.CS_PHONE AS CARRIER_PHONE,
+               D.TRACKING_NO, C.TRACKING_URL_TEMPLATE, D.SHIPMENT_STATUS, D.HOLD_REASON, D.SHIPPED_AT, D.DELIVERED_AT, D.CREATED_AT, D.ADMIN_ID
+          FROM DISPATCH D
+          JOIN SHIPMENT S ON S.SHIPMENT_ID = D.SHIPMENT_ID
+          LEFT JOIN CARRIER C ON C.CARRIER_CODE = D.CARRIER_CODE
+         WHERE S.ORDER_NO = #{orderNo}
+         ORDER BY D.DISPATCH_ID
+    </select>
+
+    <select id="findBoxItems" resultType="com.shop.order.DispatchMapper$BoxItem">
+        SELECT I.DISPATCH_ID, I.DISPATCH_ITEM_ID, I.ORDER_CODE, OD.PRODUCT_NAME, OD.OPTION_NAME, I.QUANTITY, I.CLAIM_ID
+          FROM DISPATCH_ITEM I
+          JOIN ORDER_DETAIL OD ON OD.ORDER_NO = I.ORDER_NO AND OD.ORDER_CODE = I.ORDER_CODE
+         WHERE I.ORDER_NO = #{orderNo}
+         ORDER BY I.DISPATCH_ID, I.ORDER_CODE
+    </select>
+</mapper>

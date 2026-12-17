@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!-- 관리자 계정·권한·작업 기록 (메뉴 '관리자', 2026-12-17). 권한·상태 변경 기록은 DB 트리거가 남김 (@admin_id·@admin_reason) -->
+<mapper namespace="com.shop.admin.account.AdminAccountMapper">
+
+    <sql id="adminCols">
+        A.ADMIN_ID, A.ADMIN_NAME, A.ADMIN_PHONE, A.ADMIN_STATUS, A.LOGIN_FAIL_COUNT, A.LAST_LOGIN_AT, A.RETIRED_AT,
+        A.OTP_ENABLED_AT, A.PASSWORD_TEMP_YN, A.CREATED_AT, A.CREATED_BY,
+        (SELECT GROUP_CONCAT(CONCAT(M.MENU, '=', M.ACCESS_LEVEL) ORDER BY M.MENU SEPARATOR ',') FROM ADMIN_MENU M WHERE M.ADMIN_ID = A.ADMIN_ID) AS MENUS,
+        (A.ADMIN_STATUS = '재직' AND IFNULL(A.LAST_LOGIN_AT, A.CREATED_AT) &lt; NOW() - INTERVAL 90 DAY) AS STALE
+    </sql>
+
+    <!-- 사람 계정만 (시스템 계정은 로그인·권한이 없음). 재직 → 휴직·잠금 → 퇴사 순 -->
+    <select id="list" resultType="com.shop.admin.account.AdminAccountMapper$Row">
+        SELECT <include refid="adminCols"/>
+          FROM ADMIN A WHERE A.ACCOUNT_TYPE = '사람'
+         ORDER BY FIELD(A.ADMIN_STATUS, '재직', '잠금', '휴직', '퇴사'), A.ADMIN_ID
+    </select>
+
+    <select id="lock" resultType="com.shop.admin.account.AdminAccountMapper$Row">
+        SELECT <include refid="adminCols"/>
+          FROM ADMIN A WHERE A.ADMIN_ID = #{adminId} AND A.ACCOUNT_TYPE = '사람' FOR UPDATE
+    </select>
+
+    <select id="exists" resultType="int">
+        SELECT COUNT(*) FROM ADMIN WHERE ADMIN_ID = #{adminId}
+    </select>
+
+    <insert id="insert">
+        INSERT INTO ADMIN (ADMIN_ID, ACCOUNT_TYPE, PASSWORD_HASH, ADMIN_NAME, ADMIN_PHONE, PASSWORD_TEMP_YN, ADMIN_STATUS, LOGIN_FAIL_COUNT, CREATED_BY, UPDATED_BY)
+        VALUES (#{adminId}, '사람', #{hash}, #{name}, #{phone}, 'Y', '재직', 0, #{by}, #{by})
+    </insert>
+
+    <update id="updateProfile">
+        UPDATE ADMIN SET ADMIN_NAME = #{name}, ADMIN_PHONE = #{phone}, UPDATED_BY = #{by} WHERE ADMIN_ID = #{adminId}
+    </update>
+
+    <!-- 퇴사면 퇴사일시는 DB가 채움 (TRG_ADM_ROW_U), 권한도 DB가 거둠 (TRG_ADM_RETIRE). 재직으로 돌리면 실패 횟수도 0 -->
+    <update id="setStatus">
+        UPDATE ADMIN SET ADMIN_STATUS = #{status},
+               LOGIN_FAIL_COUNT = IF(#{status} = '재직', 0, LOGIN_FAIL_COUNT), UPDATED_BY = #{by}
+         WHERE ADMIN_ID = #{adminId} AND ADMIN_STATUS &lt;&gt; '퇴사'
+    </update>
+
+    <update id="resetPassword">
+        UPDATE ADMIN SET PASSWORD_HASH = #{hash}, PASSWORD_TEMP_YN = 'Y', LOGIN_FAIL_COUNT = 0, UPDATED_BY = #{by} WHERE ADMIN_ID = #{adminId}
+    </update>
+
+    <update id="resetOtp">
+        UPDATE ADMIN SET OTP_SECRET_ENC = NULL, OTP_ENABLED_AT = NULL, OTP_LAST_STEP = NULL, UPDATED_BY = #{by} WHERE ADMIN_ID = #{adminId}
+    </update>
+
+    <insert id="insertMenu">
+        INSERT INTO ADMIN_MENU (ADMIN_ID, MENU, ACCESS_LEVEL) VALUES (#{adminId}, #{menu}, #{level})
+    </insert>
+
+    <update id="updateMenu">
+        UPDATE ADMIN_MENU SET ACCESS_LEVEL = #{level} WHERE ADMIN_ID = #{adminId} AND MENU = #{menu}
+    </update>
+
+    <delete id="deleteMenu">
+        DELETE FROM ADMIN_MENU WHERE ADMIN_ID = #{adminId} AND MENU = #{menu}
+    </delete>
+
+    <!-- 이 사람 말고 계정·권한을 관리할 수 있는 사람 (재직 + 관리자 메뉴 처리) 수: 마지막 한 명을 없애지 않게 -->
+    <select id="countOtherManagers" resultType="int">
+        SELECT COUNT(*) FROM ADMIN A JOIN ADMIN_MENU M ON M.ADMIN_ID = A.ADMIN_ID AND M.MENU = '관리자' AND M.ACCESS_LEVEL = '처리'
+         WHERE A.ADMIN_STATUS = '재직' AND A.ACCOUNT_TYPE = '사람' AND A.ADMIN_ID &lt;&gt; #{adminId}
+    </select>
+
+    <!-- ── 작업 기록 ── -->
+
+    <sql id="logWhere">
+        <where>
+            <if test="f.adminId != null">AND L.ADMIN_ID = #{f.adminId}</if>
+            <if test="f.targetAdminId != null">AND L.TARGET_ADMIN_ID = #{f.targetAdminId}</if>
+            <if test="f.type != null">AND L.LOG_TYPE = #{f.type}</if>
+            <if test="f.menu != null">AND L.MENU = #{f.menu}</if>
+            <if test="f.from != null">AND L.OCCURRED_AT &gt;= #{f.from}</if>
+            <if test="f.to != null">AND L.OCCURRED_AT &lt; #{f.to} + INTERVAL 1 DAY</if>
+            <if test="f.q != null">AND (L.TARGET_KEY = #{f.q} OR L.ACCESS_IP = #{f.q})</if>
+        </where>
+    </sql>
+
+    <select id="logs" resultType="com.shop.admin.account.AdminAccountMapper$LogRow">
+        SELECT L.ADMIN_LOG_ID, L.OCCURRED_AT, L.ADMIN_ID, A.ADMIN_NAME, L.LOG_TYPE, L.MENU, L.TARGET_ADMIN_ID, L.TARGET_TYPE, L.TARGET_KEY,
+               L.ROW_COUNT, L.OLD_VALUE, L.NEW_VALUE, L.REASON, L.ACCESS_IP
+          FROM ADMIN_LOG L JOIN ADMIN A ON A.ADMIN_ID = L.ADMIN_ID
+        <include refid="logWhere"/>
+         ORDER BY L.OCCURRED_AT DESC, L.ADMIN_LOG_ID DESC
+         LIMIT #{size} OFFSET #{offset}
+    </select>
+
+    <select id="countLogs" resultType="int">
+        SELECT COUNT(*) FROM ADMIN_LOG L <include refid="logWhere"/>
+    </select>
+</mapper>

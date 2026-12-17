@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="ko">
+<head th:replace="~{fragments :: head('로그인')}"></head>
+<body>
+<header th:replace="~{fragments :: store}"></header>
+<main class="wrap">
+    <div class="login">
+        <th:block th:replace="~{fragments :: flash}"></th:block>
+        <div class="box">
+            <h1>로그인</h1>
+            <form method="post" th:action="@{/login}">
+                <input type="hidden" name="next" th:value="${next}">
+                <label class="f"><span>아이디</span><input name="loginId" required autofocus></label>
+                <label class="f"><span>비밀번호</span><input type="password" name="password" required></label>
+                <button class="btn big">로그인</button>
+            </form>
+        </div>
+        <div class="demo" style="margin-top:16px" th:if="${demo}">
+            <b>데모 회원으로 바로 들어가기</b> (비밀번호 모두 <code>user1234</code>)
+            <div class="demo-btns">
+                <button type="button" class="btn small line" onclick="demoLogin('user2')">user2 박바다 · 골드</button>
+                <button type="button" class="btn small line" onclick="demoLogin('user1')">user1 김하늘 · 브론즈</button>
+                <button type="button" class="btn small line" onclick="demoLogin('user6')">user6 한솔 · 제주 배송지</button>
+            </div>
+            <span class="muted">골드는 10% 할인·무료배송, 제주는 추가 배송비가 붙어요. 새로 회원가입해도 돼요.</span>
+        </div>
+        <script>
+            function demoLogin(id) { const f = document.querySelector('form[action="/login"]'); f.loginId.value = id; f.password.value = 'user1234'; f.submit(); }
+        </script>
+    </div>
+</main>
+</body>
+</html>

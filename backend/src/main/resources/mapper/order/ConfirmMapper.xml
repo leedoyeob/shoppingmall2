@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!--
+  구매확정. DB가 다시 확인: 상태 순서 배송완료 → 구매확정 -20040 (TRG_ORDERS_STATUS_FLOW), 배송완료된 줄만 줄 확정 -20047,
+  적립금 잔액 = 지금까지 합계 + 이번 변동 -20316
+-->
+<mapper namespace="com.shop.order.ConfirmMapper">
+
+    <select id="findState" resultType="com.shop.order.ConfirmMapper$State">
+        SELECT O.ORDER_NO, O.ORDER_STATUS, O.MEMBER_ID, O.GUEST_ID,
+               (SELECT COUNT(*) FROM CLAIM C WHERE C.ORDER_NO = O.ORDER_NO AND C.CLAIM_TYPE IN ('반품', '교환')
+                   AND C.CLAIM_STATUS IN ('접수', '승인', '회수중')) AS OPEN_CLAIMS,
+               (SELECT COUNT(*) FROM ORDER_DETAIL D WHERE D.ORDER_NO = O.ORDER_NO
+                   AND D.QUANTITY &gt; IFNULL(D.CANCELED_QTY, 0) + IFNULL(D.RETURNED_QTY, 0)) AS KEPT_LINES,
+               (SELECT IFNULL(SUM(FLOOR(IFNULL(D.ITEM_POINT, 0) * (D.QUANTITY - IFNULL(D.CANCELED_QTY, 0) - IFNULL(D.RETURNED_QTY, 0)) / D.QUANTITY)), 0)
+                  FROM ORDER_DETAIL D WHERE D.ORDER_NO = O.ORDER_NO AND D.QUANTITY &gt; 0) AS EARN_POINT,
+               (SELECT MAX(S.DELIVERED_AT) FROM DISPATCH S JOIN SHIPMENT H ON H.SHIPMENT_ID = S.SHIPMENT_ID
+                 WHERE H.ORDER_NO = O.ORDER_NO AND S.SHIPMENT_TYPE IN ('출고', '재발송') AND S.SHIPMENT_STATUS = '배송완료') AS LAST_DELIVERED_AT,
+               O.CONFIRMED_AT,
+               (SELECT IFNULL(SUM(P.POINT_AMOUNT), 0) FROM POINT_HISTORY P WHERE P.ORDER_NO = O.ORDER_NO AND P.POINT_TYPE = '적립') AS EARNED_POINT
+          FROM ORDERS O
+         WHERE O.ORDER_NO = #{orderNo}
+    </select>
+
+    <update id="confirmLines">
+        UPDATE ORDER_DETAIL SET ITEM_CONFIRMED_AT = NOW(), UPDATED_BY = #{by}
+         WHERE ORDER_NO = #{orderNo} AND ITEM_CONFIRMED_AT IS NULL
+           AND QUANTITY &gt; IFNULL(CANCELED_QTY, 0) + IFNULL(RETURNED_QTY, 0)
+    </update>
+
+    <update id="confirmOrder">
+        UPDATE ORDERS SET ORDER_STATUS = '구매확정', CONFIRMED_AT = NOW(), STATUS_CHANGED_AT = NOW(), UPDATED_BY = #{by}
+         WHERE ORDER_NO = #{orderNo} AND ORDER_STATUS = '배송완료'
+    </update>
+
+    <insert id="insertEarn">
+        INSERT INTO POINT_HISTORY (MEMBER_ID, ORDER_NO, POINT_TYPE, POINT_AMOUNT, BALANCE_AFTER, REASON, EXPIRE_DATE, OCCURRED_AT, CREATED_BY, UPDATED_BY)
+        VALUES (#{memberId}, #{orderNo}, '적립', #{amount}, #{balanceAfter}, '구매확정 적립', #{expireDate}, NOW(), #{by}, #{by})
+    </insert>
+
+    <select id="findAutoTargets" resultType="string">
+        SELECT O.ORDER_NO
+          FROM ORDERS O
+         WHERE O.ORDER_STATUS = '배송완료'
+           AND NOT EXISTS (SELECT 1 FROM CLAIM C WHERE C.ORDER_NO = O.ORDER_NO AND C.CLAIM_TYPE IN ('반품', '교환')
+                              AND C.CLAIM_STATUS IN ('접수', '승인', '회수중'))
+           AND EXISTS (SELECT 1 FROM ORDER_DETAIL D WHERE D.ORDER_NO = O.ORDER_NO
+                          AND D.QUANTITY &gt; IFNULL(D.CANCELED_QTY, 0) + IFNULL(D.RETURNED_QTY, 0))
+           AND (SELECT MAX(S.DELIVERED_AT) FROM DISPATCH S JOIN SHIPMENT H ON H.SHIPMENT_ID = S.SHIPMENT_ID
+                 WHERE H.ORDER_NO = O.ORDER_NO AND S.SHIPMENT_TYPE IN ('출고', '재발송') AND S.SHIPMENT_STATUS = '배송완료')
+               &lt;= NOW() - INTERVAL #{days} DAY
+         ORDER BY O.ORDER_NO
+         LIMIT #{limit}
+    </select>
+</mapper>

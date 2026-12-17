@@ -1,0 +1,404 @@
+-- MySQL 원본 (직접 고치는 파일). 트리거·프로시저는 PIPES_AS_CONCAT 모드로 만듦 (|| = 문자열 잇기)
+SET SESSION sql_mode = CONCAT(@@SESSION.sql_mode, ',PIPES_AS_CONCAT');
+DELIMITER //
+
+-- ── 관리자 규칙
+DROP TRIGGER IF EXISTS TRG_AL_GUARD_U//
+CREATE TRIGGER TRG_AL_GUARD_U BEFORE UPDATE ON ADMIN_LOG
+FOR EACH ROW
+main: BEGIN
+    
+    
+    SET @err_msg = IFNULL(SUBSTRING('-20201 ' || ('TRG_AL_GUARD 기록 수정 금지: 관리자기록은 고치거나 지우지 않음'), 1, 128), '-20201 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+
+END//
+
+-- ── 관리자 규칙
+DROP TRIGGER IF EXISTS TRG_AL_GUARD_D//
+CREATE TRIGGER TRG_AL_GUARD_D BEFORE DELETE ON ADMIN_LOG
+FOR EACH ROW
+main: BEGIN
+    
+    
+    SET @err_msg = IFNULL(SUBSTRING('-20201 ' || ('TRG_AL_GUARD 기록 수정 금지: 관리자기록은 고치거나 지우지 않음'), 1, 128), '-20201 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+
+END//
+
+-- ── 관리자 규칙
+DROP PROCEDURE IF EXISTS PR_ADMIN_LOG//
+CREATE PROCEDURE PR_ADMIN_LOG(IN p_type VARCHAR(4000), IN p_menu VARCHAR(4000), IN p_target VARCHAR(4000), IN p_old VARCHAR(4000), IN p_new VARCHAR(4000))
+main: BEGIN
+    
+    
+    INSERT INTO ADMIN_LOG (ADMIN_LOG_ID, ADMIN_ID, LOG_TYPE, MENU, TARGET_ADMIN_ID, OLD_VALUE, NEW_VALUE, ACCESS_IP, OCCURRED_AT, CREATED_BY)
+    VALUES (NEXTVAL('SEQ_ADMIN_LOG'), @admin_id, p_type, p_menu, p_target, p_old, p_new, IFNULL(@access_ip, '-'), NOW(), @admin_id);
+
+END//
+
+-- ── 관리자 규칙
+DROP TRIGGER IF EXISTS TRG_AM_ACTOR_I//
+CREATE TRIGGER TRG_AM_ACTOR_I BEFORE INSERT ON ADMIN_MENU
+FOR EACH ROW
+main: BEGIN
+    DECLARE v_actor VARCHAR(50) DEFAULT @admin_id;
+    DECLARE v_cnt DECIMAL(20,4);
+    
+    IF v_actor IS NULL THEN
+        SET @err_msg = IFNULL(SUBSTRING('-20202 ' || ('TRG_AM_ACTOR 누가 했는지 모름: @admin_id 지정 없이 권한 변경'), 1, 128), '-20202 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+    END IF;
+    SELECT COUNT(*) INTO v_cnt FROM ADMIN A
+     WHERE A.ADMIN_ID = v_actor AND A.ADMIN_STATUS = '재직'
+       AND (A.ACCOUNT_TYPE = '시스템' OR EXISTS (SELECT 1 FROM ADMIN_MENU M WHERE M.ADMIN_ID = A.ADMIN_ID AND M.MENU = '관리자' AND M.ACCESS_LEVEL = '처리'));
+    IF v_cnt = 0 THEN
+        SET @err_msg = IFNULL(SUBSTRING('-20204 ' || ('TRG_AM_ACTOR 권한 관리 권한 없음: 관리자 메뉴 처리 권한이 있는 재직자(또는 시스템)만'), 1, 128), '-20204 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+    END IF;
+
+END//
+
+-- ── 관리자 규칙
+DROP TRIGGER IF EXISTS TRG_AM_ACTOR_U//
+CREATE TRIGGER TRG_AM_ACTOR_U BEFORE UPDATE ON ADMIN_MENU
+FOR EACH ROW
+main: BEGIN
+    DECLARE v_actor VARCHAR(50) DEFAULT @admin_id;
+    DECLARE v_cnt DECIMAL(20,4);
+    
+    IF v_actor IS NULL THEN
+        SET @err_msg = IFNULL(SUBSTRING('-20202 ' || ('TRG_AM_ACTOR 누가 했는지 모름: @admin_id 지정 없이 권한 변경'), 1, 128), '-20202 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+    END IF;
+    SELECT COUNT(*) INTO v_cnt FROM ADMIN A
+     WHERE A.ADMIN_ID = v_actor AND A.ADMIN_STATUS = '재직'
+       AND (A.ACCOUNT_TYPE = '시스템' OR EXISTS (SELECT 1 FROM ADMIN_MENU M WHERE M.ADMIN_ID = A.ADMIN_ID AND M.MENU = '관리자' AND M.ACCESS_LEVEL = '처리'));
+    IF v_cnt = 0 THEN
+        SET @err_msg = IFNULL(SUBSTRING('-20204 ' || ('TRG_AM_ACTOR 권한 관리 권한 없음: 관리자 메뉴 처리 권한이 있는 재직자(또는 시스템)만'), 1, 128), '-20204 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+    END IF;
+
+END//
+
+-- ── 관리자 규칙
+DROP TRIGGER IF EXISTS TRG_AM_ACTOR_D//
+CREATE TRIGGER TRG_AM_ACTOR_D BEFORE DELETE ON ADMIN_MENU
+FOR EACH ROW
+main: BEGIN
+    DECLARE v_actor VARCHAR(50) DEFAULT @admin_id;
+    DECLARE v_cnt DECIMAL(20,4);
+    
+    IF v_actor IS NULL THEN
+        SET @err_msg = IFNULL(SUBSTRING('-20202 ' || ('TRG_AM_ACTOR 누가 했는지 모름: @admin_id 지정 없이 권한 변경'), 1, 128), '-20202 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+    END IF;
+    SELECT COUNT(*) INTO v_cnt FROM ADMIN A
+     WHERE A.ADMIN_ID = v_actor AND A.ADMIN_STATUS = '재직'
+       AND (A.ACCOUNT_TYPE = '시스템' OR EXISTS (SELECT 1 FROM ADMIN_MENU M WHERE M.ADMIN_ID = A.ADMIN_ID AND M.MENU = '관리자' AND M.ACCESS_LEVEL = '처리'));
+    IF v_cnt = 0 THEN
+        SET @err_msg = IFNULL(SUBSTRING('-20204 ' || ('TRG_AM_ACTOR 권한 관리 권한 없음: 관리자 메뉴 처리 권한이 있는 재직자(또는 시스템)만'), 1, 128), '-20204 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+    END IF;
+
+END//
+
+-- ── 관리자 규칙
+DROP TRIGGER IF EXISTS TRG_AM_ROW_I//
+CREATE TRIGGER TRG_AM_ROW_I BEFORE INSERT ON ADMIN_MENU
+FOR EACH ROW
+main: BEGIN
+    DECLARE v_cnt DECIMAL(20,4);
+    
+    IF 1 OR 0 THEN
+        SELECT COUNT(*) INTO v_cnt FROM ADMIN WHERE ADMIN_ID = NEW.ADMIN_ID AND ACCOUNT_TYPE = '사람' AND ADMIN_STATUS = '재직';
+        IF v_cnt = 0 THEN
+            SET @err_msg = IFNULL(SUBSTRING('-20203 ' || ('TRG_AM_ROW 받을 수 없는 계정: 재직 중인 사람 계정만 권한을 받음'), 1, 128), '-20203 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+        END IF;
+        IF 1 THEN SET NEW.CREATED_BY = @admin_id; END IF;
+        SET NEW.UPDATED_BY = @admin_id; SET NEW.UPDATED_AT = NOW();
+    END IF;
+
+END//
+
+-- ── 관리자 규칙
+DROP TRIGGER IF EXISTS TRG_AM_ROW_U//
+CREATE TRIGGER TRG_AM_ROW_U BEFORE UPDATE ON ADMIN_MENU
+FOR EACH ROW
+main: BEGIN
+    DECLARE v_cnt DECIMAL(20,4);
+    
+    IF 0 OR 1 THEN
+        SELECT COUNT(*) INTO v_cnt FROM ADMIN WHERE ADMIN_ID = NEW.ADMIN_ID AND ACCOUNT_TYPE = '사람' AND ADMIN_STATUS = '재직';
+        IF v_cnt = 0 THEN
+            SET @err_msg = IFNULL(SUBSTRING('-20203 ' || ('TRG_AM_ROW 받을 수 없는 계정: 재직 중인 사람 계정만 권한을 받음'), 1, 128), '-20203 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+        END IF;
+        IF 0 THEN SET NEW.CREATED_BY = @admin_id; END IF;
+        SET NEW.UPDATED_BY = @admin_id; SET NEW.UPDATED_AT = NOW();
+    END IF;
+
+END//
+
+-- ── 관리자 규칙
+DROP TRIGGER IF EXISTS TRG_AM_ROW_D//
+CREATE TRIGGER TRG_AM_ROW_D BEFORE DELETE ON ADMIN_MENU
+FOR EACH ROW
+main: BEGIN
+    DECLARE v_cnt DECIMAL(20,4);
+    
+    IF 0 OR 0 THEN
+        SELECT COUNT(*) INTO v_cnt FROM ADMIN WHERE ADMIN_ID = NULL AND ACCOUNT_TYPE = '사람' AND ADMIN_STATUS = '재직';
+        IF v_cnt = 0 THEN
+            SET @err_msg = IFNULL(SUBSTRING('-20203 ' || ('TRG_AM_ROW 받을 수 없는 계정: 재직 중인 사람 계정만 권한을 받음'), 1, 128), '-20203 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+        END IF;
+        IF 0 THEN DO 0; END IF;
+        DO 0; DO 0;
+    END IF;
+
+END//
+
+-- ── 관리자 규칙
+DROP TRIGGER IF EXISTS TRG_AM_LOG_I//
+CREATE TRIGGER TRG_AM_LOG_I AFTER INSERT ON ADMIN_MENU
+FOR EACH ROW
+main: BEGIN
+    
+    
+    IF 1 THEN CALL PR_ADMIN_LOG('권한부여', NEW.MENU, NEW.ADMIN_ID, NULL, NEW.ACCESS_LEVEL);
+    ELSEIF 0 THEN CALL PR_ADMIN_LOG('권한변경', NEW.MENU, NEW.ADMIN_ID, NULL, NEW.ACCESS_LEVEL);
+    ELSE CALL PR_ADMIN_LOG('권한회수', NULL, NULL, NULL, NULL);
+    END IF;
+
+END//
+
+-- ── 관리자 규칙
+DROP TRIGGER IF EXISTS TRG_AM_LOG_U//
+CREATE TRIGGER TRG_AM_LOG_U AFTER UPDATE ON ADMIN_MENU
+FOR EACH ROW
+main: BEGIN
+    
+    
+    IF 0 THEN CALL PR_ADMIN_LOG('권한부여', NEW.MENU, NEW.ADMIN_ID, NULL, NEW.ACCESS_LEVEL);
+    ELSEIF 1 THEN CALL PR_ADMIN_LOG('권한변경', NEW.MENU, NEW.ADMIN_ID, OLD.ACCESS_LEVEL, NEW.ACCESS_LEVEL);
+    ELSE CALL PR_ADMIN_LOG('권한회수', OLD.MENU, OLD.ADMIN_ID, OLD.ACCESS_LEVEL, NULL);
+    END IF;
+
+END//
+
+-- ── 관리자 규칙
+DROP TRIGGER IF EXISTS TRG_AM_LOG_D//
+CREATE TRIGGER TRG_AM_LOG_D AFTER DELETE ON ADMIN_MENU
+FOR EACH ROW
+main: BEGIN
+    
+    
+    IF 0 THEN CALL PR_ADMIN_LOG('권한부여', NULL, NULL, NULL, NULL);
+    ELSEIF 0 THEN CALL PR_ADMIN_LOG('권한변경', NULL, NULL, OLD.ACCESS_LEVEL, NULL);
+    ELSE CALL PR_ADMIN_LOG('권한회수', OLD.MENU, OLD.ADMIN_ID, OLD.ACCESS_LEVEL, NULL);
+    END IF;
+
+END//
+
+-- ── 관리자 규칙
+DROP TRIGGER IF EXISTS TRG_ADM_ROW_I//
+CREATE TRIGGER TRG_ADM_ROW_I BEFORE INSERT ON ADMIN
+FOR EACH ROW
+main: BEGIN
+    
+    
+    IF 0 THEN
+        SET @err_msg = IFNULL(SUBSTRING('-20206 ' || ('TRG_ADM_ROW 삭제 금지: 기록이 가리키므로 관리자는 지우지 않음 (퇴사로)'), 1, 128), '-20206 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+    END IF;
+    IF 0 AND NEW.ADMIN_STATUS <> NULL THEN
+        IF @admin_id IS NULL THEN
+            SET @err_msg = IFNULL(SUBSTRING('-20202 ' || ('TRG_ADM_ROW 누가 했는지 모름: @admin_id 지정 없이 상태 변경'), 1, 128), '-20202 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+        END IF;
+        IF NEW.ADMIN_STATUS = '퇴사' THEN SET NEW.RETIRED_AT = IFNULL(NEW.RETIRED_AT, NOW()); END IF;
+    END IF;
+
+END//
+
+-- ── 관리자 규칙
+DROP TRIGGER IF EXISTS TRG_ADM_ROW_U//
+CREATE TRIGGER TRG_ADM_ROW_U BEFORE UPDATE ON ADMIN
+FOR EACH ROW
+main: BEGIN
+    
+    
+    IF 0 THEN
+        SET @err_msg = IFNULL(SUBSTRING('-20206 ' || ('TRG_ADM_ROW 삭제 금지: 기록이 가리키므로 관리자는 지우지 않음 (퇴사로)'), 1, 128), '-20206 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+    END IF;
+    IF 1 AND NEW.ADMIN_STATUS <> OLD.ADMIN_STATUS THEN
+        IF @admin_id IS NULL THEN
+            SET @err_msg = IFNULL(SUBSTRING('-20202 ' || ('TRG_ADM_ROW 누가 했는지 모름: @admin_id 지정 없이 상태 변경'), 1, 128), '-20202 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+        END IF;
+        IF NEW.ADMIN_STATUS = '퇴사' THEN SET NEW.RETIRED_AT = IFNULL(NEW.RETIRED_AT, NOW()); END IF;
+    END IF;
+
+END//
+
+-- ── 관리자 규칙
+DROP TRIGGER IF EXISTS TRG_ADM_ROW_D//
+CREATE TRIGGER TRG_ADM_ROW_D BEFORE DELETE ON ADMIN
+FOR EACH ROW
+main: BEGIN
+    
+    
+    IF 1 THEN
+        SET @err_msg = IFNULL(SUBSTRING('-20206 ' || ('TRG_ADM_ROW 삭제 금지: 기록이 가리키므로 관리자는 지우지 않음 (퇴사로)'), 1, 128), '-20206 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+    END IF;
+    IF 0 AND NULL <> OLD.ADMIN_STATUS THEN
+        IF @admin_id IS NULL THEN
+            SET @err_msg = IFNULL(SUBSTRING('-20202 ' || ('TRG_ADM_ROW 누가 했는지 모름: @admin_id 지정 없이 상태 변경'), 1, 128), '-20202 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+        END IF;
+        IF NULL = '퇴사' THEN DO 0; END IF;
+    END IF;
+
+END//
+
+-- ── 관리자 규칙
+DROP TRIGGER IF EXISTS TRG_ADM_LOG_I//
+CREATE TRIGGER TRG_ADM_LOG_I AFTER INSERT ON ADMIN
+FOR EACH ROW
+main: BEGIN
+    
+    
+    IF 1 AND @admin_id IS NOT NULL THEN
+        CALL PR_ADMIN_LOG('계정생성', NULL, NEW.ADMIN_ID, NULL, NEW.ADMIN_STATUS);
+    ELSEIF 0 AND NEW.ADMIN_STATUS <> NULL THEN
+        CALL PR_ADMIN_LOG('상태변경', NULL, NEW.ADMIN_ID, NULL, NEW.ADMIN_STATUS);
+    END IF;
+
+END//
+
+-- ── 관리자 규칙
+DROP TRIGGER IF EXISTS TRG_ADM_LOG_U//
+CREATE TRIGGER TRG_ADM_LOG_U AFTER UPDATE ON ADMIN
+FOR EACH ROW
+main: BEGIN
+    
+    IF (NOT (NEW.ADMIN_STATUS <=> OLD.ADMIN_STATUS)) THEN
+
+    IF 0 AND @admin_id IS NOT NULL THEN
+        CALL PR_ADMIN_LOG('계정생성', NULL, NEW.ADMIN_ID, NULL, NEW.ADMIN_STATUS);
+    ELSEIF 1 AND NEW.ADMIN_STATUS <> OLD.ADMIN_STATUS THEN
+        CALL PR_ADMIN_LOG('상태변경', NULL, NEW.ADMIN_ID, OLD.ADMIN_STATUS, NEW.ADMIN_STATUS);
+    END IF;
+
+    END IF;
+END//
+
+-- ── 관리자 규칙
+DROP TRIGGER IF EXISTS TRG_ADM_RETIRE//
+CREATE TRIGGER TRG_ADM_RETIRE AFTER UPDATE ON ADMIN
+FOR EACH ROW
+main: BEGIN
+    
+    IF (NOT (NEW.ADMIN_STATUS <=> OLD.ADMIN_STATUS)) THEN
+
+    DELETE FROM ADMIN_MENU WHERE ADMIN_ID IN (SELECT ADMIN_ID FROM ADMIN WHERE ADMIN_STATUS = '퇴사');
+
+    END IF;
+END//
+
+-- ── 통계 규칙
+DROP TRIGGER IF EXISTS TRG_COSTH_GUARD_U//
+CREATE TRIGGER TRG_COSTH_GUARD_U BEFORE UPDATE ON OTHER_COST_HISTORY
+FOR EACH ROW
+main: BEGIN
+    
+    
+    SET @err_msg = IFNULL(SUBSTRING('-20601 ' || ('TRG_COSTH_GUARD 이력 수정 금지: 기타비용이력은 고치거나 지우지 않음'), 1, 128), '-20601 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+
+END//
+
+-- ── 통계 규칙
+DROP TRIGGER IF EXISTS TRG_COSTH_GUARD_D//
+CREATE TRIGGER TRG_COSTH_GUARD_D BEFORE DELETE ON OTHER_COST_HISTORY
+FOR EACH ROW
+main: BEGIN
+    
+    
+    SET @err_msg = IFNULL(SUBSTRING('-20601 ' || ('TRG_COSTH_GUARD 이력 수정 금지: 기타비용이력은 고치거나 지우지 않음'), 1, 128), '-20601 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+
+END//
+
+-- ── 통계 규칙
+DROP FUNCTION IF EXISTS FN_ADMIN_HAS_MENU//
+CREATE FUNCTION FN_ADMIN_HAS_MENU(p_admin VARCHAR(4000), p_menu VARCHAR(4000), p_level VARCHAR(4000)) RETURNS VARCHAR(4000) READS SQL DATA
+main: BEGIN
+    DECLARE v_cnt DECIMAL(20,4);
+    
+    SELECT COUNT(*) INTO v_cnt
+      FROM ADMIN A JOIN ADMIN_MENU M ON M.ADMIN_ID = A.ADMIN_ID
+     WHERE A.ADMIN_ID = p_admin AND A.ACCOUNT_TYPE = '사람' AND A.ADMIN_STATUS = '재직'
+       AND M.MENU = p_menu AND (M.ACCESS_LEVEL = '처리' OR p_level = '조회');
+    RETURN CASE WHEN v_cnt > 0 THEN 'Y' ELSE 'N' END;
+
+END//
+
+-- ── 통계 규칙
+DROP TRIGGER IF EXISTS TRG_COST_GUARD_I//
+CREATE TRIGGER TRG_COST_GUARD_I BEFORE INSERT ON OTHER_COST
+FOR EACH ROW
+main: BEGIN
+    
+    
+    IF 0 THEN
+        SET @err_msg = IFNULL(SUBSTRING('-20608 ' || ('TRG_COST_GUARD 삭제 금지: 기타비용은 지우지 않음 (PR_COST_CANCEL로 취소)'), 1, 128), '-20608 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+    END IF;
+    IF (IFNULL(@g_cost_in_call, 0) = 0) THEN
+        SET @err_msg = IFNULL(SUBSTRING('-20609 ' || ('TRG_COST_GUARD 직접 변경 금지: PR_COST_ADD / UPDATE_COST / CANCEL_COST로만'), 1, 128), '-20609 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+    END IF;
+    IF 0 AND NULL = '취소' THEN
+        SET @err_msg = IFNULL(SUBSTRING('-20604 ' || ('TRG_COST_GUARD 취소된 비용은 고치지 않음 (새로 등록)'), 1, 128), '-20604 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+    END IF;
+
+END//
+
+-- ── 통계 규칙
+DROP TRIGGER IF EXISTS TRG_COST_GUARD_U//
+CREATE TRIGGER TRG_COST_GUARD_U BEFORE UPDATE ON OTHER_COST
+FOR EACH ROW
+main: BEGIN
+    
+    
+    IF 0 THEN
+        SET @err_msg = IFNULL(SUBSTRING('-20608 ' || ('TRG_COST_GUARD 삭제 금지: 기타비용은 지우지 않음 (PR_COST_CANCEL로 취소)'), 1, 128), '-20608 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+    END IF;
+    IF (IFNULL(@g_cost_in_call, 0) = 0) THEN
+        SET @err_msg = IFNULL(SUBSTRING('-20609 ' || ('TRG_COST_GUARD 직접 변경 금지: PR_COST_ADD / UPDATE_COST / CANCEL_COST로만'), 1, 128), '-20609 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+    END IF;
+    IF 1 AND OLD.COST_STATUS = '취소' THEN
+        SET @err_msg = IFNULL(SUBSTRING('-20604 ' || ('TRG_COST_GUARD 취소된 비용은 고치지 않음 (새로 등록)'), 1, 128), '-20604 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+    END IF;
+
+END//
+
+-- ── 통계 규칙
+DROP TRIGGER IF EXISTS TRG_COST_GUARD_D//
+CREATE TRIGGER TRG_COST_GUARD_D BEFORE DELETE ON OTHER_COST
+FOR EACH ROW
+main: BEGIN
+    
+    
+    IF 1 THEN
+        SET @err_msg = IFNULL(SUBSTRING('-20608 ' || ('TRG_COST_GUARD 삭제 금지: 기타비용은 지우지 않음 (PR_COST_CANCEL로 취소)'), 1, 128), '-20608 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+    END IF;
+    IF (IFNULL(@g_cost_in_call, 0) = 0) THEN
+        SET @err_msg = IFNULL(SUBSTRING('-20609 ' || ('TRG_COST_GUARD 직접 변경 금지: PR_COST_ADD / UPDATE_COST / CANCEL_COST로만'), 1, 128), '-20609 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+    END IF;
+    IF 0 AND OLD.COST_STATUS = '취소' THEN
+        SET @err_msg = IFNULL(SUBSTRING('-20604 ' || ('TRG_COST_GUARD 취소된 비용은 고치지 않음 (새로 등록)'), 1, 128), '-20604 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+    END IF;
+
+END//
+
+-- ── 통계 규칙
+DROP TRIGGER IF EXISTS TRG_SRL_GUARD//
+CREATE TRIGGER TRG_SRL_GUARD BEFORE UPDATE ON STATS_REFRESH_LOG
+FOR EACH ROW
+main: BEGIN
+    
+    
+    IF OLD.RUN_STATUS <> '실행중' OR NEW.RUN_STATUS = '실행중'
+       OR NEW.REFRESH_LOG_ID <> OLD.REFRESH_LOG_ID OR NEW.JOB_NAME <> OLD.JOB_NAME
+       OR NEW.MVIEW_NAME <> OLD.MVIEW_NAME OR NEW.STARTED_AT <> OLD.STARTED_AT THEN
+        SET @err_msg = IFNULL(SUBSTRING('-20610 ' || ('TRG_SRL_GUARD 갱신 이력은 실행중 → 성공·실패로 한 번만 바꿈 (실행 정보는 그대로)'), 1, 128), '-20610 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+    END IF;
+
+END//
+
+DELIMITER ;

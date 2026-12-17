@@ -1,0 +1,79 @@
+-- ============================================================================
+-- 프로모션 (PROMOTION) · 상품 영역
+--   1+1·사은품·특가 행사 하나
+-- 가리키는 표 (FK):
+--   GIFT_PRODUCT_ID,GIFT_OPTION_SEQ → 상품옵션(PRODUCT_OPTION).PRODUCT_ID,OPTION_SEQ   [FKP_PROMO_GIFT]
+--   TARGET_PRODUCT_ID → 상품(PRODUCT).PRODUCT_ID   [FKP_PROMO_TARGET]
+-- 이 표를 가리키는 표:
+--   주문상세(ORDER_DETAIL).PROMOTION_ID → PROMOTION_ID   [FKX_ODETAIL_PROMO]
+--   주문상세(ORDER_DETAIL).SPECIAL_PROMOTION_ID → PROMOTION_ID   [FKX_ODETAIL_SPECIAL]
+-- 칸 설명은 각 칸 COMMENT (이름 · 왜 있는지), 규칙은 CHECK·UNIQUE·FK와 아래 트리거. 원본: mmd/상품.mmd
+-- ============================================================================
+SET NAMES utf8mb4 COLLATE utf8mb4_0900_as_cs;
+SET FOREIGN_KEY_CHECKS = 0;
+SET SESSION sql_mode = CONCAT(@@SESSION.sql_mode, ',PIPES_AS_CONCAT');
+
+DROP TABLE IF EXISTS `PROMOTION`;
+CREATE TABLE `PROMOTION` (
+  `PROMOTION_ID` bigint NOT NULL AUTO_INCREMENT COMMENT '행사ID · 1+1·사은품·특가 행사 하나',
+  `PROMOTION_NAME` varchar(100) COLLATE utf8mb4_0900_as_cs NOT NULL COMMENT '행사이름 · 화면에 보이는 행사 이름',
+  `PROMOTION_TYPE` varchar(30) COLLATE utf8mb4_0900_as_cs NOT NULL COMMENT '행사종류 · 1+1인지 사은품인지 특가인지',
+  `USE_YN` char(1) COLLATE utf8mb4_0900_as_cs NOT NULL COMMENT '사용여부 · 기간 중이어도 행사를 멈추려고',
+  `TARGET_PRODUCT_ID` bigint DEFAULT NULL COMMENT '대상상품ID · 1+1·특가를 하는 상품',
+  `SPECIAL_PRICE` bigint DEFAULT NULL COMMENT '특가 · 특가 기간에 받는 가격 (판매가보다 낮아야 함)',
+  `GIFT_PRODUCT_ID` bigint DEFAULT NULL COMMENT '사은품상품ID · 사은품으로 줄 상품 (비매품만)',
+  `GIFT_OPTION_SEQ` int DEFAULT NULL COMMENT '사은품옵션번호 · 사은품의 옵션',
+  `MIN_ORDER_AMOUNT` bigint DEFAULT NULL COMMENT '사은품최소금액 · 이 금액 이상 사면 사은품을 줌',
+  `START_AT` datetime NOT NULL COMMENT '시작일시 · 이때부터 주문에 적용',
+  `END_AT` datetime NOT NULL COMMENT '종료일시 · 이때까지 주문에 적용',
+  `CREATED_BY` varchar(50) COLLATE utf8mb4_0900_as_cs NOT NULL DEFAULT 'SYSTEM' COMMENT '만든사람 · 이 행을 누가 만들었는지 (문제가 생기면 따라가 보려고)',
+  `CREATED_AT` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '만든일시 · 이 행을 언제 만들었는지',
+  `UPDATED_BY` varchar(50) COLLATE utf8mb4_0900_as_cs NOT NULL DEFAULT 'SYSTEM' COMMENT '고친사람 · 이 행을 마지막으로 누가 고쳤는지',
+  `UPDATED_AT` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '고친일시 · 이 행을 마지막으로 언제 고쳤는지',
+  PRIMARY KEY (`PROMOTION_ID`),
+  KEY `FKP_PROMO_TARGET` (`TARGET_PRODUCT_ID`),
+  KEY `FKP_PROMO_GIFT` (`GIFT_PRODUCT_ID`,`GIFT_OPTION_SEQ`),
+  CONSTRAINT `FKP_PROMO_GIFT` FOREIGN KEY (`GIFT_PRODUCT_ID`, `GIFT_OPTION_SEQ`) REFERENCES `PRODUCT_OPTION` (`PRODUCT_ID`, `OPTION_SEQ`),
+  CONSTRAINT `FKP_PROMO_TARGET` FOREIGN KEY (`TARGET_PRODUCT_ID`) REFERENCES `PRODUCT` (`PRODUCT_ID`),
+  CONSTRAINT `CK_PROMO_PERIOD` CHECK (((`END_AT` > `START_AT`) and (`USE_YN` in (_utf8mb4'Y',_utf8mb4'N')))),
+  CONSTRAINT `CK_PROMO_SHAPE` CHECK ((((`PROMOTION_TYPE` = _utf8mb4'1+1') and (`TARGET_PRODUCT_ID` is not null) and (`GIFT_PRODUCT_ID` is null) and (`GIFT_OPTION_SEQ` is null) and (`SPECIAL_PRICE` is null)) or ((`PROMOTION_TYPE` = _utf8mb4'특가') and (`TARGET_PRODUCT_ID` is not null) and (`GIFT_PRODUCT_ID` is null) and (`GIFT_OPTION_SEQ` is null) and (`SPECIAL_PRICE` is not null) and (`SPECIAL_PRICE` >= 0)) or ((`PROMOTION_TYPE` = _utf8mb4'사은품') and (`TARGET_PRODUCT_ID` is null) and (`GIFT_PRODUCT_ID` is not null) and (`GIFT_OPTION_SEQ` is not null) and (`MIN_ORDER_AMOUNT` is not null) and (`MIN_ORDER_AMOUNT` >= 0) and (`SPECIAL_PRICE` is null))))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_as_cs COMMENT='프로모션';
+
+-- 트리거 2개
+DELIMITER //
+DROP TRIGGER IF EXISTS `TRG_PROMO_RULES_I`//
+CREATE TRIGGER `TRG_PROMO_RULES_I` BEFORE INSERT ON `PROMOTION` FOR EACH ROW main: BEGIN
+    DECLARE v_type VARCHAR(30);
+    DECLARE v_price DECIMAL(20,4);
+    
+    IF NEW.GIFT_PRODUCT_ID IS NOT NULL THEN
+        SELECT SALE_TYPE INTO v_type FROM PRODUCT WHERE PRODUCT_ID = NEW.GIFT_PRODUCT_ID;
+        IF v_type <> '비매품' THEN SET @err_msg = IFNULL(SUBSTRING('-20402 ' || ('TRG_PROMO_RULES 사은품은 판매구분 = 비매품 상품만'), 1, 128), '-20402 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg; END IF;
+    END IF;
+    IF NEW.PROMOTION_TYPE = '특가' THEN
+        SELECT SALE_PRICE INTO v_price FROM PRODUCT WHERE PRODUCT_ID = NEW.TARGET_PRODUCT_ID;
+        IF NEW.SPECIAL_PRICE >= v_price THEN SET @err_msg = IFNULL(SUBSTRING('-20403 ' || ('TRG_PROMO_RULES 특가는 상품 실제판매가보다 낮아야 함'), 1, 128), '-20403 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg; END IF;
+    END IF;
+
+END//
+
+DROP TRIGGER IF EXISTS `TRG_PROMO_RULES_U`//
+CREATE TRIGGER `TRG_PROMO_RULES_U` BEFORE UPDATE ON `PROMOTION` FOR EACH ROW main: BEGIN
+    DECLARE v_type VARCHAR(30);
+    DECLARE v_price DECIMAL(20,4);
+    IF (NOT (NEW.PROMOTION_TYPE <=> OLD.PROMOTION_TYPE) OR NOT (NEW.GIFT_PRODUCT_ID <=> OLD.GIFT_PRODUCT_ID) OR NOT (NEW.TARGET_PRODUCT_ID <=> OLD.TARGET_PRODUCT_ID) OR NOT (NEW.SPECIAL_PRICE <=> OLD.SPECIAL_PRICE)) THEN
+
+    IF NEW.GIFT_PRODUCT_ID IS NOT NULL THEN
+        SELECT SALE_TYPE INTO v_type FROM PRODUCT WHERE PRODUCT_ID = NEW.GIFT_PRODUCT_ID;
+        IF v_type <> '비매품' THEN SET @err_msg = IFNULL(SUBSTRING('-20402 ' || ('TRG_PROMO_RULES 사은품은 판매구분 = 비매품 상품만'), 1, 128), '-20402 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg; END IF;
+    END IF;
+    IF NEW.PROMOTION_TYPE = '특가' THEN
+        SELECT SALE_PRICE INTO v_price FROM PRODUCT WHERE PRODUCT_ID = NEW.TARGET_PRODUCT_ID;
+        IF NEW.SPECIAL_PRICE >= v_price THEN SET @err_msg = IFNULL(SUBSTRING('-20403 ' || ('TRG_PROMO_RULES 특가는 상품 실제판매가보다 낮아야 함'), 1, 128), '-20403 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg; END IF;
+    END IF;
+
+    END IF;
+END//
+
+DELIMITER ;
+SET FOREIGN_KEY_CHECKS = 1;

@@ -1,0 +1,237 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!--
+  반품·교환. 규칙은 DB가 다시 확인: 신청수량 합계 -20039, 상태 순서 -20042, 철회 -20014, 회수·재발송 상자 -20113·-20124·-20133·-20134,
+  검수 수량 -20538, 반품복원 -20539, 교환 재고 -20540, 반품불량 격리 -20541, 입고 전 환불 -20027
+-->
+<mapper namespace="com.shop.order.ReturnMapper">
+
+    <select id="findReturnHead" resultType="com.shop.order.ReturnMapper$ReturnHead">
+        SELECT O.ORDER_NO, O.MEMBER_ID, O.GUEST_ID, O.ORDER_STATUS, P.PAY_STATUS, O.DELIVERY_FEE, O.REMOTE_AREA_FEE, O.FREE_SHIPPING_REASON,
+               O.ORDER_COUPON_ID,
+               (SELECT IFNULL(SUM(C.SHIPPING_REFUND), 0) FROM CLAIM C WHERE C.ORDER_NO = O.ORDER_NO AND C.CLAIM_STATUS = '완료') AS PRIOR_SHIPPING_REFUND,
+               (SELECT IFNULL(SUM(C.SHIPPING_DEDUCTION), 0) FROM CLAIM C WHERE C.ORDER_NO = O.ORDER_NO AND C.CLAIM_STATUS = '완료') AS PRIOR_SHIPPING_DEDUCTION,
+               S.SHIPMENT_ID, S.RECEIVER_NAME, S.RECEIVER_PHONE, S.ZIPCODE, S.ROAD_ADDRESS, S.ADDRESS_DETAIL,
+               <!-- 제주·도서산간 회수 추가비 (FN_REMOTE_FEE와 같은 기준, 반품 칸) -->
+               (SELECT IFNULL(MAX(X.EXTRA_RETURN_FEE), 0) FROM SHIPPING_POLICY X
+                 WHERE X.POLICY_TYPE IN ('제주', '도서산간') AND S.ZIPCODE BETWEEN X.ZIPCODE_FROM AND X.ZIPCODE_TO AND X.APPLIED_AT &lt;= NOW()
+                   AND X.APPLIED_AT = (SELECT MAX(Q.APPLIED_AT) FROM SHIPPING_POLICY Q WHERE Q.POLICY_TYPE = X.POLICY_TYPE
+                                          AND Q.ZIPCODE_FROM = X.ZIPCODE_FROM AND Q.APPLIED_AT &lt;= NOW())) AS EXTRA_RETURN_FEE
+          FROM ORDERS O JOIN PAYMENT P ON P.ORDER_NO = O.ORDER_NO
+          LEFT JOIN SHIPMENT S ON S.ORDER_NO = O.ORDER_NO
+         WHERE O.ORDER_NO = #{orderNo}
+    </select>
+
+    <select id="findReturnLines" resultType="com.shop.order.ReturnMapper$ReturnLine">
+        SELECT D.ORDER_CODE, D.PRODUCT_ID, D.OPTION_SEQ, D.PRODUCT_NAME, D.OPTION_NAME, D.QUANTITY,
+               IFNULL(D.CANCELED_QTY, 0) AS CANCELED_QTY, IFNULL(D.RETURNED_QTY, 0) AS RETURNED_QTY,
+               D.SALE_PRICE, D.ITEM_PAY_AMOUNT, IFNULL(D.ITEM_USED_POINT, 0) AS ITEM_USED_POINT, D.MEMBER_COUPON_ID, D.ITEM_STATUS,
+               (SELECT IFNULL(SUM(I.QUANTITY), 0) FROM DISPATCH_ITEM I JOIN DISPATCH S ON S.DISPATCH_ID = I.DISPATCH_ID
+                 WHERE I.ORDER_NO = D.ORDER_NO AND I.ORDER_CODE = D.ORDER_CODE AND S.SHIPMENT_TYPE = '출고' AND S.SHIPMENT_STATUS = '배송완료') AS DELIVERED_QTY,
+               (SELECT IFNULL(SUM(C.CLAIM_QTY), 0) FROM CLAIM C WHERE C.ORDER_NO = D.ORDER_NO AND C.ORDER_CODE = D.ORDER_CODE
+                   AND C.CLAIM_TYPE IN ('반품', '교환') AND IFNULL(C.CLAIM_STATUS, '접수') NOT IN ('철회', '거절')) AS CLAIMED_QTY,
+               (SELECT MAX(S.DELIVERED_AT) FROM DISPATCH_ITEM I JOIN DISPATCH S ON S.DISPATCH_ID = I.DISPATCH_ID
+                 WHERE I.ORDER_NO = D.ORDER_NO AND I.ORDER_CODE = D.ORDER_CODE AND S.SHIPMENT_TYPE = '출고' AND S.SHIPMENT_STATUS = '배송완료') AS LAST_DELIVERED_AT,
+               D.BONUS_YN = 'Y' AS BONUS, D.PARENT_ORDER_CODE
+          FROM ORDER_DETAIL D
+         WHERE D.ORDER_NO = #{orderNo}
+         ORDER BY D.ORDER_CODE
+        <if test="lock">FOR UPDATE OF D</if>
+    </select>
+
+    <select id="findExchangeOptions" resultType="com.shop.order.ReturnMapper$ExchangeOption">
+        SELECT X.PRODUCT_ID, X.OPTION_SEQ, CONCAT_WS(' / ', X.COLOR_NAME, X.SIZE_NAME) AS OPTION_NAME, X.STOCK_QTY
+          FROM ORDER_DETAIL D
+          JOIN PRODUCT_OPTION O ON O.PRODUCT_ID = D.PRODUCT_ID AND O.OPTION_SEQ = D.OPTION_SEQ
+          JOIN PRODUCT_OPTION X ON X.PRODUCT_ID = D.PRODUCT_ID AND IFNULL(X.ADD_PRICE, 0) = IFNULL(O.ADD_PRICE, 0)
+         WHERE D.ORDER_NO = #{orderNo} AND D.ORDER_CODE = #{orderCode} AND X.OPTION_STATUS = '판매중' AND X.STOCK_QTY &gt;= #{qty}
+         ORDER BY X.SORT_ORDER, X.OPTION_SEQ
+    </select>
+
+    <insert id="insertReturn" useGeneratedKeys="true" keyProperty="claimId" keyColumn="CLAIM_ID">
+        INSERT INTO CLAIM (ORDER_NO, ORDER_CODE, CLAIM_STATUS, REQUESTED_AT, CLAIM_TYPE, CLAIM_QTY, REASON_TYPE, REASON_DETAIL,
+                           REQUESTED_BY, FAULT_PARTY, RETURN_FEE, REMOTE_RETURN_FEE, RETURN_FEE_METHOD, SHIPPING_REFUND, SHIPPING_DEDUCTION,
+                           REFUND_AMOUNT, RESTORED_POINT, COUPON_RESTORE_YN, EXCHANGE_PRODUCT_ID, EXCHANGE_OPTION_SEQ, CREATED_BY, UPDATED_BY)
+        VALUES (#{orderNo}, #{orderCode}, '접수', NOW(), #{type}, #{qty}, #{reasonType}, #{reasonDetail},
+                '고객', #{faultParty}, #{returnFee}, #{remoteReturnFee}, #{feeMethod}, #{shippingRefund}, #{shippingDeduction},
+                #{refundAmount}, #{restoredPoint}, 'N', #{exchangeProductId}, #{exchangeOptionSeq}, #{createdBy}, #{createdBy})
+    </insert>
+
+    <select id="findOrderNo" resultType="string">
+        SELECT ORDER_NO FROM CLAIM WHERE CLAIM_ID = #{claimId}
+    </select>
+
+    <select id="sumInspected" resultType="int">
+        SELECT IFNULL(SUM(INSPECTED_QTY), 0) FROM CLAIM_INSPECTION WHERE CLAIM_ID = #{claimId}
+    </select>
+
+    <select id="lockClaim" resultType="com.shop.order.ReturnMapper$ClaimRow">
+        SELECT C.CLAIM_ID, C.ORDER_NO, C.ORDER_CODE, C.CLAIM_TYPE, C.CLAIM_STATUS, C.CLAIM_QTY, C.REASON_TYPE, C.FAULT_PARTY,
+               C.RETURN_FEE_METHOD AS FEE_METHOD, C.EXCHANGE_PRODUCT_ID, C.EXCHANGE_OPTION_SEQ, C.RECEIVED_AT,
+               O.MEMBER_ID, O.GUEST_ID, D.PRODUCT_ID, D.OPTION_SEQ
+          FROM CLAIM C
+          JOIN ORDERS O ON O.ORDER_NO = C.ORDER_NO
+          JOIN ORDER_DETAIL D ON D.ORDER_NO = C.ORDER_NO AND D.ORDER_CODE = C.ORDER_CODE
+         WHERE C.CLAIM_ID = #{claimId}
+           FOR UPDATE OF C
+    </select>
+
+    <update id="approve">
+        UPDATE CLAIM SET CLAIM_STATUS = '승인', RETURN_DUE_DATE = CURDATE() + INTERVAL #{dueDays} DAY, UPDATED_BY = #{by}
+         WHERE CLAIM_ID = #{claimId} AND CLAIM_STATUS = '접수'
+    </update>
+
+    <update id="reject">
+        UPDATE CLAIM SET CLAIM_STATUS = '거절', REJECT_REASON = #{reason}, COMPLETED_AT = NOW(), UPDATED_BY = #{by}
+         WHERE CLAIM_ID = #{claimId} AND CLAIM_STATUS IN ('접수', '승인')
+    </update>
+
+    <update id="withdraw">
+        UPDATE CLAIM SET CLAIM_STATUS = '철회', WITHDRAWN_AT = NOW(), UPDATED_BY = #{by}
+         WHERE CLAIM_ID = #{claimId} AND CLAIM_STATUS IN ('접수', '승인')
+    </update>
+
+    <update id="markCollecting">
+        UPDATE CLAIM SET CLAIM_STATUS = '회수중', UPDATED_BY = #{by} WHERE CLAIM_ID = #{claimId} AND CLAIM_STATUS = '승인'
+    </update>
+
+    <!-- 입고일시 = 회수 상자 배송완료일시 (점검 C24: 같은 사실 두 곳) -->
+    <update id="setReceived">
+        UPDATE CLAIM SET RECEIVED_AT = #{at}, UPDATED_BY = #{by} WHERE CLAIM_ID = #{claimId}
+    </update>
+
+    <update id="setFault">
+        UPDATE CLAIM SET FAULT_PARTY = #{faultParty},
+               RETURN_FEE = IF(#{faultParty} LIKE '판매자%', 0, RETURN_FEE), REMOTE_RETURN_FEE = IF(#{faultParty} LIKE '판매자%', 0, REMOTE_RETURN_FEE), UPDATED_BY = #{by} WHERE CLAIM_ID = #{claimId} AND CLAIM_STATUS IN ('승인', '회수중')
+    </update>
+
+    <update id="completeReturn">
+        UPDATE CLAIM SET CLAIM_STATUS = '완료', COMPLETED_AT = NOW(), RETURN_FEE = #{r.returnFee}, REMOTE_RETURN_FEE = #{r.remoteReturnFee},
+               RETURN_FEE_METHOD = #{r.feeMethod}, SHIPPING_REFUND = #{r.shippingRefund}, SHIPPING_DEDUCTION = #{r.shippingDeduction},
+               REFUND_AMOUNT = #{r.refundAmount}, RESTORED_POINT = #{r.point}, COUPON_RESTORE_YN = IF(#{couponRestored}, 'Y', 'N'), UPDATED_BY = #{by}
+         WHERE CLAIM_ID = #{claimId} AND CLAIM_STATUS = '회수중'
+    </update>
+
+    <update id="completeExchange">
+        UPDATE CLAIM SET CLAIM_STATUS = '완료', COMPLETED_AT = NOW(), UPDATED_BY = #{by}
+         WHERE CLAIM_ID = #{claimId} AND CLAIM_STATUS = '회수중'
+    </update>
+
+    <!-- MySQL은 SET을 왼쪽부터 계산 → 줄상태를 먼저 (바꾸기 전 수량 기준) -->
+    <update id="returnLine">
+        UPDATE ORDER_DETAIL
+           SET ITEM_STATUS = IF(IFNULL(CANCELED_QTY, 0) + IFNULL(RETURNED_QTY, 0) + #{qty} &gt;= QUANTITY AND IFNULL(CANCELED_QTY, 0) = 0, '반품', '부분반품'),
+               ITEM_STATUS_CHANGED_AT = NOW(),
+               RETURNED_QTY = IFNULL(RETURNED_QTY, 0) + #{qty},
+               UPDATED_BY = #{by}
+         WHERE ORDER_NO = #{orderNo} AND ORDER_CODE = #{orderCode}
+    </update>
+
+    <update id="exchangeLine">
+        UPDATE ORDER_DETAIL
+           SET ITEM_STATUS = IF(ITEM_STATUS IN ('부분반품', '부분취소'), ITEM_STATUS, '교환'),
+               ITEM_STATUS_CHANGED_AT = NOW(),
+               EXCHANGED_QTY = IFNULL(EXCHANGED_QTY, 0) + #{qty},
+               UPDATED_BY = #{by}
+         WHERE ORDER_NO = #{orderNo} AND ORDER_CODE = #{orderCode}
+    </update>
+
+    <!-- 받은 출고 상자의 이 줄 상품 (회수·재발송에 쓴 수량은 배송취소·배송실패 상자 빼고) -->
+    <select id="findOriginals" resultType="com.shop.order.ReturnMapper$Original">
+        SELECT I.DISPATCH_ITEM_ID, I.QUANTITY,
+               (SELECT IFNULL(SUM(C.QUANTITY), 0) FROM DISPATCH_ITEM C JOIN DISPATCH CD ON CD.DISPATCH_ID = C.DISPATCH_ID
+                 WHERE C.ORIGINAL_DISPATCH_ITEM_ID = I.DISPATCH_ITEM_ID AND CD.SHIPMENT_TYPE = #{shipmentType}
+                   AND CD.SHIPMENT_STATUS NOT IN ('배송취소', '배송실패')) AS USED
+          FROM DISPATCH_ITEM I JOIN DISPATCH D ON D.DISPATCH_ID = I.DISPATCH_ID
+         WHERE I.ORDER_NO = #{orderNo} AND I.ORDER_CODE = #{orderCode} AND D.SHIPMENT_TYPE = '출고' AND D.SHIPMENT_STATUS = '배송완료'
+         ORDER BY D.DELIVERED_AT DESC, I.DISPATCH_ITEM_ID
+    </select>
+
+    <insert id="insertBox" useGeneratedKeys="true" keyProperty="dispatchId" keyColumn="DISPATCH_ID">
+        INSERT INTO DISPATCH (SHIPMENT_ID, SHIPMENT_TYPE, DELIVERY_METHOD, SHIPMENT_STATUS, CREATED_BY, UPDATED_BY)
+        VALUES (#{shipmentId}, #{shipmentType}, '계약택배', '배송준비중', #{by}, #{by})
+    </insert>
+
+    <insert id="insertBoxItem">
+        INSERT INTO DISPATCH_ITEM (DISPATCH_ID, ORDER_NO, ORDER_CODE, ORIGINAL_DISPATCH_ITEM_ID, CLAIM_ID, QUANTITY, CREATED_BY, UPDATED_BY)
+        VALUES (#{dispatchId}, #{orderNo}, #{orderCode}, #{original}, #{claimId}, #{qty}, #{by}, #{by})
+    </insert>
+
+    <select id="findClaimBoxes" resultType="com.shop.order.ReturnMapper$ClaimBox">
+        SELECT D.DISPATCH_ID, I.DISPATCH_ITEM_ID, D.SHIPMENT_TYPE, D.SHIPMENT_STATUS, I.QUANTITY, I.ORIGINAL_DISPATCH_ITEM_ID, D.DELIVERED_AT
+          FROM DISPATCH_ITEM I JOIN DISPATCH D ON D.DISPATCH_ID = I.DISPATCH_ID
+         WHERE I.CLAIM_ID = #{claimId} AND D.SHIPMENT_STATUS &lt;&gt; '배송취소'
+         ORDER BY D.DISPATCH_ID, I.DISPATCH_ITEM_ID
+    </select>
+
+    <!-- 철회·거절 때 아직 안 보낸 회수 상자 취소 (보낸 상자는 남음 → 호출 쪽이 막음) -->
+    <update id="cancelOpenBoxes">
+        UPDATE DISPATCH D SET D.SHIPMENT_STATUS = '배송취소', D.TRACKING_NO = NULL, D.CARRIER_CODE = NULL, D.LABEL_PRINTED_AT = NULL,
+               D.LABEL_PRINT_COUNT = 0, D.UPDATED_BY = #{by}
+         WHERE D.SHIPMENT_STATUS IN ('배송준비중', '배송대기', '배송보류')
+           AND D.DISPATCH_ID IN (SELECT X.DISPATCH_ID FROM (SELECT DISTINCT I.DISPATCH_ID FROM DISPATCH_ITEM I WHERE I.CLAIM_ID = #{claimId}) X)
+    </update>
+
+    <select id="nextInspectionNo" resultType="int">
+        SELECT IFNULL(MAX(INSPECTION_NO), 0) + 1 FROM CLAIM_INSPECTION WHERE CLAIM_ID = #{claimId}
+    </select>
+
+    <insert id="insertInspection">
+        INSERT INTO CLAIM_INSPECTION (CLAIM_ID, INSPECTION_NO, DISPATCH_ITEM_ID, INSPECTED_QTY, INSPECTION_RESULT, INSPECTION_GRADE,
+                                      RESTOCK_QTY, QUARANTINE_QTY, HOLD_QTY, INSPECTION_STATUS, INSPECTION_MEMO, ADMIN_ID, INSPECTED_AT, CREATED_BY, UPDATED_BY)
+        VALUES (#{claimId}, #{no}, #{dispatchItemId}, #{qty}, #{result}, #{grade}, #{restock}, #{quarantine}, 0, '검수완료', #{memo},
+                #{by}, NOW(), #{by}, #{by})
+    </insert>
+
+    <select id="findGradeRestock" resultType="string">
+        SELECT RESTOCK_YN FROM RETURN_GRADE WHERE GRADE_CODE = #{grade} AND USE_YN = 'Y'
+    </select>
+
+    <!-- 이력만 넣으면 DB(TRG_PHIST_STOCK_SYNC)가 상품옵션 재고를 바꿈. 반품복원 = 검수의 다시팔수량 (TRG_PHIST_CLAIM_SOURCE) -->
+    <insert id="insertRestock">
+        INSERT INTO PRODUCT_HISTORY (PRODUCT_ID, OPTION_SEQ, HISTORY_TYPE, CHANGE_TYPE, CHANGE_QTY, STOCK_AFTER, ORDER_NO, ORDER_CODE,
+                                     CLAIM_ID, INSPECTION_NO, ACTOR, ADMIN_ID, OCCURRED_AT, CREATED_BY, UPDATED_BY)
+        VALUES (#{productId}, #{optionSeq}, '재고', '반품복원', #{qty}, #{stockAfter}, #{orderNo}, #{orderCode},
+                #{claimId}, #{no}, '관리자', #{by}, NOW(), #{by}, #{by})
+    </insert>
+
+    <insert id="insertNonsale" useGeneratedKeys="true" keyProperty="nonsaleStockId" keyColumn="NONSALE_STOCK_ID">
+        INSERT INTO NONSALE_STOCK (PRODUCT_ID, OPTION_SEQ, SOURCE_TYPE, CLAIM_ID, INSPECTION_NO, REASON, QUARANTINED_AT, ADMIN_ID, CREATED_BY, UPDATED_BY)
+        VALUES (#{productId}, #{optionSeq}, '반품불량', #{claimId}, #{inspectionNo}, #{reason}, NOW(), #{by}, #{by}, #{by})
+    </insert>
+
+    <insert id="insertNonsaleHistory">
+        INSERT INTO NONSALE_STOCK_HISTORY (NONSALE_STOCK_ID, CHANGE_TYPE, CHANGE_QTY, REMAIN_AFTER, REASON, ADMIN_ID, OCCURRED_AT, CREATED_BY)
+        VALUES (#{id}, '격리', #{qty}, #{qty}, #{reason}, #{by}, NOW(), #{by})
+    </insert>
+
+    <!-- 교환차감 (승인 때, −수량) / 교환취소복원 (거절·철회 때, +수량) -->
+    <insert id="insertExchangeStock">
+        INSERT INTO PRODUCT_HISTORY (PRODUCT_ID, OPTION_SEQ, HISTORY_TYPE, CHANGE_TYPE, CHANGE_QTY, STOCK_AFTER, ORDER_NO, ORDER_CODE,
+                                     CLAIM_ID, ACTOR, ADMIN_ID, OCCURRED_AT, CREATED_BY, UPDATED_BY)
+        VALUES (#{productId}, #{optionSeq}, '재고', #{type}, #{change}, #{stockAfter}, #{orderNo}, #{orderCode},
+                #{claimId}, #{actor}, IF(#{actor} = '관리자', #{by}, NULL), NOW(), #{by}, #{by})
+    </insert>
+
+    <select id="countExchangeTaken" resultType="int">
+        SELECT IFNULL(SUM(CHANGE_TYPE = '교환차감') - SUM(CHANGE_TYPE = '교환취소복원'), 0) FROM PRODUCT_HISTORY
+         WHERE CLAIM_ID = #{claimId} AND CHANGE_TYPE IN ('교환차감', '교환취소복원')
+    </select>
+
+    <select id="findInspections" resultType="com.shop.order.ReturnMapper$InspectionRow">
+        SELECT I.CLAIM_ID, I.INSPECTION_NO, I.DISPATCH_ITEM_ID, I.INSPECTED_QTY, I.INSPECTION_RESULT AS RESULT, I.INSPECTION_GRADE AS GRADE,
+               I.RESTOCK_QTY, I.QUARANTINE_QTY, I.INSPECTION_MEMO AS MEMO, I.ADMIN_ID, I.INSPECTED_AT
+          FROM CLAIM_INSPECTION I JOIN CLAIM C ON C.CLAIM_ID = I.CLAIM_ID
+         WHERE C.ORDER_NO = #{orderNo}
+         ORDER BY I.CLAIM_ID, I.INSPECTION_NO
+    </select>
+
+    <select id="findGrades" resultType="com.shop.order.ReturnMapper$Grade">
+        SELECT GRADE_CODE, GRADE_NAME, RESTOCK_YN FROM RETURN_GRADE WHERE USE_YN = 'Y' ORDER BY SORT_ORDER
+    </select>
+
+    <insert id="insertAdminHistory">
+        INSERT INTO ORDER_HISTORY (ORDER_HISTORY_ID, ORDER_NO, ORDER_CODE, CLAIM_ID, HISTORY_TYPE, BEFORE_VALUE, AFTER_VALUE, ACTOR, ADMIN_ID, REASON, ACCESS_IP, OCCURRED_AT)
+        VALUES (NEXTVAL('SEQ_ORDER_HISTORY'), #{orderNo}, #{orderCode}, #{claimId}, #{type}, #{before}, #{after}, '관리자', #{adminId}, #{reason}, #{ip}, NOW())
+    </insert>
+</mapper>

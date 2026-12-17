@@ -1,0 +1,183 @@
+-- ============================================================================
+-- 발송상품 (DISPATCH_ITEM) · 배송 영역
+--   상자 하나에 든 상품 줄 하나 (어느 상품이 어느 상자로 갔는지)
+-- 가리키는 표 (FK):
+--   CLAIM_ID → 취소교환반품(CLAIM).CLAIM_ID   [FK_DPI_CLAIM]
+--   ORDER_NO,ORDER_CODE → 주문상세(ORDER_DETAIL).ORDER_NO,ORDER_CODE   [FK_DPI_DETAIL]
+--   DISPATCH_ID → 발송(DISPATCH).DISPATCH_ID   [FK_DPI_DISPATCH]
+--   ORIGINAL_DISPATCH_ITEM_ID,ORDER_NO,ORDER_CODE → 발송상품(DISPATCH_ITEM).DISPATCH_ITEM_ID,ORDER_NO,ORDER_CODE   [FK_DPI_ORIGINAL]
+-- 이 표를 가리키는 표:
+--   반품검수(CLAIM_INSPECTION).DISPATCH_ITEM_ID → DISPATCH_ITEM_ID   [FKX_CINSP_DITEM]
+--   배송문제(DELIVERY_PROBLEM).DISPATCH_ITEM_ID → DISPATCH_ITEM_ID   [FK_DP_ITEM]
+--   발송상품(DISPATCH_ITEM).ORIGINAL_DISPATCH_ITEM_ID,ORDER_NO,ORDER_CODE → DISPATCH_ITEM_ID,ORDER_NO,ORDER_CODE   [FK_DPI_ORIGINAL]
+-- 칸 설명은 각 칸 COMMENT (이름 · 왜 있는지), 규칙은 CHECK·UNIQUE·FK와 아래 트리거. 원본: mmd/배송.mmd
+-- ============================================================================
+SET NAMES utf8mb4 COLLATE utf8mb4_0900_as_cs;
+SET FOREIGN_KEY_CHECKS = 0;
+SET SESSION sql_mode = CONCAT(@@SESSION.sql_mode, ',PIPES_AS_CONCAT');
+
+DROP TABLE IF EXISTS `DISPATCH_ITEM`;
+CREATE TABLE `DISPATCH_ITEM` (
+  `DISPATCH_ITEM_ID` bigint NOT NULL AUTO_INCREMENT COMMENT '발송상품ID · 상자 하나에 든 상품 줄 하나 (어느 상품이 어느 상자로 갔는지)',
+  `DISPATCH_ID` bigint NOT NULL COMMENT '발송ID · 어느 상자에 들었는지',
+  `ORDER_NO` varchar(20) COLLATE utf8mb4_0900_as_cs NOT NULL COMMENT '주문번호 · 그 상품의 주문 (상자에는 그 배송 주문의 상품만)',
+  `ORDER_CODE` int NOT NULL COMMENT '줄번호 · 그 주문의 상품 줄',
+  `ORIGINAL_DISPATCH_ITEM_ID` bigint DEFAULT NULL COMMENT '원래보낸상품ID · 다시 보내거나 가져오는 것이면 처음 보낸 상품 (같은 상품 줄인지 확인하려고)',
+  `CLAIM_ID` bigint DEFAULT NULL COMMENT '취소교환반품ID · 교환·반품 때문에 다시 보내거나 가져오는 것이면 그 신청',
+  `QUANTITY` int NOT NULL COMMENT '수량 · 이 상자에 넣은(가져온) 개수',
+  `CREATED_BY` varchar(50) COLLATE utf8mb4_0900_as_cs NOT NULL DEFAULT 'SYSTEM' COMMENT '만든사람 · 이 행을 누가 만들었는지 (문제가 생기면 따라가 보려고)',
+  `CREATED_AT` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '만든일시 · 이 행을 언제 만들었는지',
+  `UPDATED_BY` varchar(50) COLLATE utf8mb4_0900_as_cs NOT NULL DEFAULT 'SYSTEM' COMMENT '고친사람 · 이 행을 마지막으로 누가 고쳤는지',
+  `UPDATED_AT` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '고친일시 · 이 행을 마지막으로 언제 고쳤는지',
+  PRIMARY KEY (`DISPATCH_ITEM_ID`),
+  UNIQUE KEY `UQ_DPI_LINEAGE` (`DISPATCH_ITEM_ID`,`ORDER_NO`,`ORDER_CODE`),
+  UNIQUE KEY `UQ_DPI_LINE` (`DISPATCH_ID`,`ORDER_NO`,`ORDER_CODE`),
+  KEY `FK_DPI_DETAIL` (`ORDER_NO`,`ORDER_CODE`),
+  KEY `FK_DPI_ORIGINAL` (`ORIGINAL_DISPATCH_ITEM_ID`,`ORDER_NO`,`ORDER_CODE`),
+  KEY `FK_DPI_CLAIM` (`CLAIM_ID`),
+  CONSTRAINT `FK_DPI_CLAIM` FOREIGN KEY (`CLAIM_ID`) REFERENCES `CLAIM` (`CLAIM_ID`),
+  CONSTRAINT `FK_DPI_DETAIL` FOREIGN KEY (`ORDER_NO`, `ORDER_CODE`) REFERENCES `ORDER_DETAIL` (`ORDER_NO`, `ORDER_CODE`),
+  CONSTRAINT `FK_DPI_DISPATCH` FOREIGN KEY (`DISPATCH_ID`) REFERENCES `DISPATCH` (`DISPATCH_ID`),
+  CONSTRAINT `FK_DPI_ORIGINAL` FOREIGN KEY (`ORIGINAL_DISPATCH_ITEM_ID`, `ORDER_NO`, `ORDER_CODE`) REFERENCES `DISPATCH_ITEM` (`DISPATCH_ITEM_ID`, `ORDER_NO`, `ORDER_CODE`),
+  CONSTRAINT `CK_DPI_QTY` CHECK ((`QUANTITY` >= 1))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_as_cs COMMENT='발송상품';
+
+-- 트리거 8개
+DELIMITER //
+DROP TRIGGER IF EXISTS `TRG_DPI_ROW_I`//
+CREATE TRIGGER `TRG_DPI_ROW_I` BEFORE INSERT ON `DISPATCH_ITEM` FOR EACH ROW main: BEGIN
+    DECLARE v_cnt DECIMAL(20,4);
+    DECLARE v_st VARCHAR(20);
+    DECLARE v_lock DECIMAL(20,4);
+    
+    IF (IFNULL(@delivery_load, 0) = 0) THEN
+        
+        IF 0 OR 0 THEN
+            SELECT SHIPMENT_STATUS INTO v_st FROM DISPATCH WHERE DISPATCH_ID = NULL;
+            IF v_st NOT IN ('배송준비중', '배송보류', '배송대기') THEN
+                SET @err_msg = IFNULL(SUBSTRING('-20123 ' || ('TRG_DPI_ROW 상자 잠금: 보낸 상자(' || IFNULL(v_st, '') || ')의 상품 줄은 못 바꿈'), 1, 128), '-20123 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+            END IF;
+        END IF;
+        IF 1 OR 0 THEN
+            SELECT SHIPMENT_STATUS INTO v_st FROM DISPATCH WHERE DISPATCH_ID = NEW.DISPATCH_ID;
+            IF v_st NOT IN ('배송준비중', '배송보류', '배송대기') THEN
+                SET @err_msg = IFNULL(SUBSTRING('-20123 ' || ('TRG_DPI_ROW 상자 잠금: 보낸 상자(' || IFNULL(v_st, '') || ')에는 상품 줄을 못 넣음'), 1, 128), '-20123 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+            END IF;
+        END IF;
+    END IF;
+    IF 1 OR 0 THEN
+        
+        BEGIN  DECLARE EXIT HANDLER FOR NOT FOUND BEGIN  END;
+    
+            SELECT 1 INTO v_lock FROM ORDER_DETAIL WHERE ORDER_NO = NEW.ORDER_NO AND ORDER_CODE = NEW.ORDER_CODE FOR UPDATE;
+         END;
+        IF NEW.CLAIM_ID IS NOT NULL THEN
+            SELECT COUNT(*) INTO v_cnt FROM CLAIM WHERE CLAIM_ID = NEW.CLAIM_ID AND ORDER_NO = NEW.ORDER_NO AND ORDER_CODE = NEW.ORDER_CODE;
+            IF v_cnt = 0 THEN
+                SET @err_msg = IFNULL(SUBSTRING('-20109 ' || ('TRG_DPI_ROW 신청 상품줄 불일치: 취소교환반품 신청과 다른 상품 줄'), 1, 128), '-20109 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+            END IF;
+        END IF;
+    END IF;
+
+END//
+
+DROP TRIGGER IF EXISTS `TRG_DPI_SET_I`//
+CREATE TRIGGER `TRG_DPI_SET_I` AFTER INSERT ON `DISPATCH_ITEM` FOR EACH ROW main: BEGIN
+    
+     CALL CHK_DISPATCH_SET; 
+END//
+
+DROP TRIGGER IF EXISTS `TRG_DPI_ORDER_STATUS_I`//
+CREATE TRIGGER `TRG_DPI_ORDER_STATUS_I` AFTER INSERT ON `DISPATCH_ITEM` FOR EACH ROW BEGIN CALL PR_SYNC_ORDER_STATUS(NEW.ORDER_NO); END//
+
+DROP TRIGGER IF EXISTS `TRG_DPI_ROW_U`//
+CREATE TRIGGER `TRG_DPI_ROW_U` BEFORE UPDATE ON `DISPATCH_ITEM` FOR EACH ROW main: BEGIN
+    DECLARE v_cnt DECIMAL(20,4);
+    DECLARE v_st VARCHAR(20);
+    DECLARE v_lock DECIMAL(20,4);
+    
+    IF (IFNULL(@delivery_load, 0) = 0) THEN
+        
+        IF 1 OR 0 THEN
+            SELECT SHIPMENT_STATUS INTO v_st FROM DISPATCH WHERE DISPATCH_ID = OLD.DISPATCH_ID;
+            IF v_st NOT IN ('배송준비중', '배송보류', '배송대기') THEN
+                SET @err_msg = IFNULL(SUBSTRING('-20123 ' || ('TRG_DPI_ROW 상자 잠금: 보낸 상자(' || IFNULL(v_st, '') || ')의 상품 줄은 못 바꿈'), 1, 128), '-20123 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+            END IF;
+        END IF;
+        IF 0 OR 1 THEN
+            SELECT SHIPMENT_STATUS INTO v_st FROM DISPATCH WHERE DISPATCH_ID = NEW.DISPATCH_ID;
+            IF v_st NOT IN ('배송준비중', '배송보류', '배송대기') THEN
+                SET @err_msg = IFNULL(SUBSTRING('-20123 ' || ('TRG_DPI_ROW 상자 잠금: 보낸 상자(' || IFNULL(v_st, '') || ')에는 상품 줄을 못 넣음'), 1, 128), '-20123 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+            END IF;
+        END IF;
+    END IF;
+    IF 0 OR 1 THEN
+        
+        BEGIN  DECLARE EXIT HANDLER FOR NOT FOUND BEGIN  END;
+    
+            SELECT 1 INTO v_lock FROM ORDER_DETAIL WHERE ORDER_NO = NEW.ORDER_NO AND ORDER_CODE = NEW.ORDER_CODE FOR UPDATE;
+         END;
+        IF NEW.CLAIM_ID IS NOT NULL THEN
+            SELECT COUNT(*) INTO v_cnt FROM CLAIM WHERE CLAIM_ID = NEW.CLAIM_ID AND ORDER_NO = NEW.ORDER_NO AND ORDER_CODE = NEW.ORDER_CODE;
+            IF v_cnt = 0 THEN
+                SET @err_msg = IFNULL(SUBSTRING('-20109 ' || ('TRG_DPI_ROW 신청 상품줄 불일치: 취소교환반품 신청과 다른 상품 줄'), 1, 128), '-20109 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+            END IF;
+        END IF;
+    END IF;
+
+END//
+
+DROP TRIGGER IF EXISTS `TRG_DPI_SET_U`//
+CREATE TRIGGER `TRG_DPI_SET_U` AFTER UPDATE ON `DISPATCH_ITEM` FOR EACH ROW main: BEGIN
+    
+     CALL CHK_DISPATCH_SET; 
+END//
+
+DROP TRIGGER IF EXISTS `TRG_DPI_ORDER_STATUS_U`//
+CREATE TRIGGER `TRG_DPI_ORDER_STATUS_U` AFTER UPDATE ON `DISPATCH_ITEM` FOR EACH ROW BEGIN IF NOT (OLD.QUANTITY <=> NEW.QUANTITY) THEN CALL PR_SYNC_ORDER_STATUS(NEW.ORDER_NO); END IF; END//
+
+DROP TRIGGER IF EXISTS `TRG_DPI_ROW_D`//
+CREATE TRIGGER `TRG_DPI_ROW_D` BEFORE DELETE ON `DISPATCH_ITEM` FOR EACH ROW main: BEGIN
+    DECLARE v_cnt DECIMAL(20,4);
+    DECLARE v_st VARCHAR(20);
+    DECLARE v_lock DECIMAL(20,4);
+    
+    IF (IFNULL(@delivery_load, 0) = 0) THEN
+        
+        IF 0 OR 1 THEN
+            SELECT SHIPMENT_STATUS INTO v_st FROM DISPATCH WHERE DISPATCH_ID = OLD.DISPATCH_ID;
+            IF v_st NOT IN ('배송준비중', '배송보류', '배송대기') THEN
+                SET @err_msg = IFNULL(SUBSTRING('-20123 ' || ('TRG_DPI_ROW 상자 잠금: 보낸 상자(' || IFNULL(v_st, '') || ')의 상품 줄은 못 바꿈'), 1, 128), '-20123 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+            END IF;
+        END IF;
+        IF 0 OR 0 THEN
+            SELECT SHIPMENT_STATUS INTO v_st FROM DISPATCH WHERE DISPATCH_ID = NULL;
+            IF v_st NOT IN ('배송준비중', '배송보류', '배송대기') THEN
+                SET @err_msg = IFNULL(SUBSTRING('-20123 ' || ('TRG_DPI_ROW 상자 잠금: 보낸 상자(' || IFNULL(v_st, '') || ')에는 상품 줄을 못 넣음'), 1, 128), '-20123 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+            END IF;
+        END IF;
+    END IF;
+    IF 0 OR 0 THEN
+        
+        BEGIN  DECLARE EXIT HANDLER FOR NOT FOUND BEGIN  END;
+    
+            SELECT 1 INTO v_lock FROM ORDER_DETAIL WHERE ORDER_NO = NULL AND ORDER_CODE = NULL FOR UPDATE;
+         END;
+        IF NULL IS NOT NULL THEN
+            SELECT COUNT(*) INTO v_cnt FROM CLAIM WHERE CLAIM_ID = NULL AND ORDER_NO = NULL AND ORDER_CODE = NULL;
+            IF v_cnt = 0 THEN
+                SET @err_msg = IFNULL(SUBSTRING('-20109 ' || ('TRG_DPI_ROW 신청 상품줄 불일치: 취소교환반품 신청과 다른 상품 줄'), 1, 128), '-20109 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+            END IF;
+        END IF;
+    END IF;
+
+END//
+
+DROP TRIGGER IF EXISTS `TRG_DPI_SET_D`//
+CREATE TRIGGER `TRG_DPI_SET_D` AFTER DELETE ON `DISPATCH_ITEM` FOR EACH ROW main: BEGIN
+    
+     CALL CHK_DISPATCH_SET; 
+END//
+
+DELIMITER ;
+SET FOREIGN_KEY_CHECKS = 1;

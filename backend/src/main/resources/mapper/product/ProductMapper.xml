@@ -1,0 +1,185 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.shop.product.ProductMapper">
+
+    <!-- 살 수 있는 옵션: 옵션 판매중 + 재고 1개 이상 (상품 판매중은 따로) -->
+    <sql id="buyableOption">O.OPTION_STATUS = '판매중' AND O.STOCK_QTY &gt; 0</sql>
+    <!-- 프로모션: 진행 중(사용 Y, 시작 ≤ 지금 < 종료)인 특가가 있으면 그 값이 판매가. 1+1은 표시만 (증정 줄은 주문할 때) -->
+    <sql id="active">X.USE_YN = 'Y' AND X.START_AT &lt;= NOW() AND X.END_AT &gt; NOW()</sql>
+    <sql id="specialPrice">(SELECT MIN(X.SPECIAL_PRICE) FROM PROMOTION X WHERE X.TARGET_PRODUCT_ID = P.PRODUCT_ID AND X.PROMOTION_TYPE = '특가' AND <include refid="active"/>)</sql>
+    <sql id="price">IFNULL(<include refid="specialPrice"/>, P.SALE_PRICE)</sql>
+    <sql id="promoLabel">CASE WHEN EXISTS (SELECT 1 FROM PROMOTION X WHERE X.TARGET_PRODUCT_ID = P.PRODUCT_ID AND X.PROMOTION_TYPE = '1+1' AND <include refid="active"/>) THEN '1+1'
+                                 WHEN <include refid="specialPrice"/> IS NOT NULL THEN '특가' END</sql>
+    <sql id="discountRate">CASE WHEN P.ORIGINAL_PRICE &gt; <include refid="price"/> THEN FLOOR((P.ORIGINAL_PRICE - <include refid="price"/>) * 100 / P.ORIGINAL_PRICE) ELSE 0 END</sql>
+
+    <!-- 목록 카드 한 칸 (ProductSummary 순서와 같게). 후기는 노출만 -->
+    <sql id="summaryCols">
+        SELECT P.PRODUCT_ID, P.PRODUCT_NAME, P.SUMMARY, P.ORIGINAL_PRICE, <include refid="price"/> AS SALE_PRICE,
+               <include refid="discountRate"/> AS DISCOUNT_RATE,
+               P.PRODUCT_STATUS,
+               (P.PRODUCT_STATUS = '품절' OR NOT EXISTS (SELECT 1 FROM PRODUCT_OPTION O WHERE O.PRODUCT_ID = P.PRODUCT_ID AND <include refid="buyableOption"/>)) AS SOLD_OUT,
+               (SELECT COUNT(DISTINCT O.COLOR_NAME) FROM PRODUCT_OPTION O WHERE O.PRODUCT_ID = P.PRODUCT_ID AND O.OPTION_STATUS &lt;&gt; '숨김') AS COLOR_COUNT,
+               P.FREE_SHIPPING_YN,
+               IFNULL(R.CNT, 0) AS REVIEW_COUNT, R.AVG_RATING AS RATING,
+               (SELECT I.IMAGE_URL FROM PRODUCT_IMAGE I
+                 WHERE I.PRODUCT_ID = P.PRODUCT_ID AND I.IMAGE_TYPE = '대표' AND I.DISPLAY_YN = 'Y'
+                 ORDER BY I.SORT_ORDER LIMIT 1) AS MAIN_IMAGE_URL,
+               <!-- 마우스를 올리면 바뀌는 사진: 대표와 다른 첫 추가 사진 (색 공통 사진 먼저, 없으면 첫 색의 사진) -->
+               (SELECT I.IMAGE_URL FROM PRODUCT_IMAGE I
+                 WHERE I.PRODUCT_ID = P.PRODUCT_ID AND I.IMAGE_TYPE = '추가' AND I.DISPLAY_YN = 'Y'
+                   AND (I.COLOR_NAME IS NULL
+                        OR I.COLOR_NAME = (SELECT O.COLOR_NAME FROM PRODUCT_OPTION O WHERE O.PRODUCT_ID = P.PRODUCT_ID AND O.OPTION_STATUS &lt;&gt; '숨김'
+                                            ORDER BY O.SORT_ORDER, O.OPTION_SEQ LIMIT 1))
+                   AND I.IMAGE_URL &lt;&gt; IFNULL((SELECT M.IMAGE_URL FROM PRODUCT_IMAGE M WHERE M.PRODUCT_ID = P.PRODUCT_ID AND M.IMAGE_TYPE = '대표'
+                                                AND M.DISPLAY_YN = 'Y' ORDER BY M.SORT_ORDER LIMIT 1), '')
+                 ORDER BY I.COLOR_NAME IS NOT NULL, I.SORT_ORDER, I.IMAGE_SEQ LIMIT 1) AS HOVER_IMAGE_URL,
+               <!-- 카드 아래 색 점: 옵션 순서대로 색 이름 -->
+               (SELECT GROUP_CONCAT(C.COLOR_NAME ORDER BY C.S SEPARATOR ',')
+                  FROM (SELECT O.COLOR_NAME, MIN(O.SORT_ORDER) AS S FROM PRODUCT_OPTION O
+                         WHERE O.PRODUCT_ID = P.PRODUCT_ID AND O.OPTION_STATUS &lt;&gt; '숨김' GROUP BY O.COLOR_NAME) C) AS COLORS,
+               (P.CREATED_AT &gt;= NOW() - INTERVAL 21 DAY) AS IS_NEW,
+               <include refid="promoLabel"/> AS PROMO_LABEL
+          FROM PRODUCT P
+          LEFT JOIN (SELECT PRODUCT_ID, COUNT(*) AS CNT, ROUND(AVG(RATING), 1) AS AVG_RATING
+                       FROM REVIEW WHERE DISPLAY_STATUS = '노출' GROUP BY PRODUCT_ID) R ON R.PRODUCT_ID = P.PRODUCT_ID
+    </sql>
+
+    <!-- 비매품은 목록·검색에 안 보임 (mmd 상품.SALE_TYPE), 판매중지도 안 보임 -->
+    <select id="findForSale" resultType="com.shop.product.ProductSummary">
+        <include refid="summaryCols"/>
+          <if test="sort == 'best'">
+          <!-- 최근 30일 결제된(주문접수·주문취소 아님) 판매 수량 = 주문 - 취소 - 반품 -->
+          LEFT JOIN (SELECT D.PRODUCT_ID, SUM(D.QUANTITY - D.CANCELED_QTY - D.RETURNED_QTY) AS SOLD
+                       FROM ORDER_DETAIL D JOIN ORDERS OD ON OD.ORDER_NO = D.ORDER_NO
+                      WHERE OD.ORDER_STATUS NOT IN ('주문접수', '주문취소') AND OD.ORDERED_AT &gt;= NOW() - INTERVAL 30 DAY
+                      GROUP BY D.PRODUCT_ID) S ON S.PRODUCT_ID = P.PRODUCT_ID
+          </if>
+         WHERE P.SALE_TYPE = '판매' AND P.PRODUCT_STATUS IN ('판매중', '품절')
+         <if test="categoryId != null">
+           AND P.CATEGORY_ID IN (SELECT CATEGORY_ID FROM CATEGORY WHERE CATEGORY_ID = #{categoryId} OR PARENT_CATEGORY_ID = #{categoryId})
+         </if>
+         <!-- 검색: 낱말마다 상품명·한줄설명·카테고리 이름 중 하나에 들어 있어야 함 -->
+         <if test="words != null">
+           <foreach collection="words" item="w">
+           AND (P.PRODUCT_NAME LIKE CONCAT('%', #{w}, '%') OR P.SUMMARY LIKE CONCAT('%', #{w}, '%')
+                OR EXISTS (SELECT 1 FROM CATEGORY C WHERE C.CATEGORY_ID = P.CATEGORY_ID AND C.CATEGORY_NAME LIKE CONCAT('%', #{w}, '%')))
+           </foreach>
+         </if>
+         ORDER BY
+         <choose>
+           <!-- 팔린 수량이 같으면(판매 기록이 없는 상품) 후기 많은 순 → 최근 상품 -->
+           <when test="sort == 'best'">IFNULL(S.SOLD, 0) DESC, IFNULL(R.CNT, 0) DESC, P.PRODUCT_ID DESC</when>
+           <when test="sort == 'price_asc'"><include refid="price"/>, P.PRODUCT_ID DESC</when>
+           <when test="sort == 'price_desc'"><include refid="price"/> DESC, P.PRODUCT_ID DESC</when>
+           <when test="sort == 'review'">IFNULL(R.CNT, 0) DESC, P.PRODUCT_ID DESC</when>
+           <when test="sort == 'sale'"><include refid="discountRate"/> DESC, P.PRODUCT_ID DESC</when>
+           <otherwise>P.CREATED_AT DESC, P.PRODUCT_ID DESC</otherwise>
+         </choose>
+         <if test="limit != null">LIMIT #{limit}</if>
+    </select>
+
+    <!-- 상세 화면 아래: 관리자가 고른 연관 상품 (판매 중인 것만) -->
+    <select id="findRelated" resultType="com.shop.product.ProductSummary">
+        <include refid="summaryCols"/>
+          JOIN RELATED_PRODUCT RP ON RP.RELATED_PRODUCT_ID = P.PRODUCT_ID
+         WHERE RP.PRODUCT_ID = #{productId} AND RP.RELATION_TYPE = #{type}
+           AND P.SALE_TYPE = '판매' AND P.PRODUCT_STATUS IN ('판매중', '품절')
+         ORDER BY RP.SORT_ORDER, P.PRODUCT_ID
+    </select>
+
+    <!-- ── 찜: 판매중지·비매품이 된 상품은 목록에서 빠짐 (행은 남김 → 다시 팔면 보임). 같은 상품 두 번은 UX_INTEREST_WISH가 막음 -->
+    <select id="findWishes" resultType="com.shop.product.ProductSummary">
+        <include refid="summaryCols"/>
+          JOIN INTEREST W ON W.PRODUCT_ID = P.PRODUCT_ID AND W.INTEREST_TYPE = '찜' AND W.MEMBER_ID = #{memberId}
+         WHERE P.SALE_TYPE = '판매' AND P.PRODUCT_STATUS IN ('판매중', '품절')
+         ORDER BY W.CREATED_AT DESC, W.INTEREST_ID DESC
+    </select>
+
+    <select id="findWishIds" resultType="long">
+        SELECT PRODUCT_ID FROM INTEREST WHERE MEMBER_ID = #{memberId} AND INTEREST_TYPE = '찜'
+    </select>
+
+    <select id="countWishes" resultType="int">
+        SELECT COUNT(*) FROM INTEREST WHERE MEMBER_ID = #{memberId} AND INTEREST_TYPE = '찜'
+    </select>
+
+    <insert id="insertWish">
+        INSERT INTO INTEREST (MEMBER_ID, PRODUCT_ID, INTEREST_TYPE, CREATED_BY, UPDATED_BY)
+        SELECT #{memberId}, P.PRODUCT_ID, '찜', #{by}, #{by} FROM PRODUCT P
+         WHERE P.PRODUCT_ID = #{productId} AND P.SALE_TYPE = '판매' AND P.PRODUCT_STATUS IN ('판매중', '품절')
+           AND NOT EXISTS (SELECT 1 FROM INTEREST W WHERE W.MEMBER_ID = #{memberId} AND W.PRODUCT_ID = #{productId} AND W.INTEREST_TYPE = '찜')
+    </insert>
+
+    <delete id="deleteWish">
+        DELETE FROM INTEREST WHERE MEMBER_ID = #{memberId} AND PRODUCT_ID = #{productId} AND INTEREST_TYPE = '찜'
+    </delete>
+
+    <!-- 실측: 옵션 사이즈 순서대로 (S, M, L ...) -->
+    <select id="findSizeSpecs" resultType="com.shop.product.ProductDetail$SizeSpec">
+        SELECT S.SIZE_NAME, S.TOTAL_LENGTH, S.CHEST, S.SHOULDER, S.SLEEVE, S.WAIST, S.THIGH, S.RISE, S.HEM
+          FROM SIZE_SPEC S
+         WHERE S.PRODUCT_ID = #{productId}
+         ORDER BY (SELECT MIN(O.SORT_ORDER) FROM PRODUCT_OPTION O WHERE O.PRODUCT_ID = S.PRODUCT_ID AND O.SIZE_NAME = S.SIZE_NAME), S.SIZE_NAME
+    </select>
+
+    <select id="findCategories" resultType="com.shop.product.Category">
+        SELECT CATEGORY_ID, PARENT_CATEGORY_ID, DEPTH, CATEGORY_CODE, CATEGORY_NAME
+          FROM CATEGORY WHERE USE_YN = 'Y'
+         ORDER BY DEPTH, SORT_ORDER, CATEGORY_ID
+    </select>
+
+    <select id="findDetail" resultType="com.shop.product.ProductDetail$Product">
+        SELECT P.PRODUCT_ID, P.CATEGORY_ID, C.CATEGORY_NAME, P.PRODUCT_NAME, P.SUMMARY, P.PRODUCT_DESC,
+               P.ORIGINAL_PRICE, <include refid="price"/> AS SALE_PRICE, <include refid="discountRate"/> AS DISCOUNT_RATE,
+               P.PRODUCT_STATUS, P.FREE_SHIPPING_YN,
+               P.MATERIAL, P.MADE_IN, P.MANUFACTURER, P.MADE_YM, P.CARE_INSTRUCTION, P.QUALITY_GUARANTEE, P.AS_PHONE,
+               P.MODEL_HEIGHT, P.MODEL_WEIGHT, P.MODEL_TOP_SIZE, P.MODEL_BOTTOM_SIZE, P.MODEL_WEAR_SIZE,
+               (SELECT COUNT(*) FROM REVIEW R WHERE R.PRODUCT_ID = P.PRODUCT_ID AND R.DISPLAY_STATUS = '노출') AS REVIEW_COUNT,
+               (SELECT ROUND(AVG(RATING), 1) FROM REVIEW R WHERE R.PRODUCT_ID = P.PRODUCT_ID AND R.DISPLAY_STATUS = '노출') AS RATING,
+               P.PRODUCT_CODE, P.MODEL_SHOE_SIZE, C.PARENT_CATEGORY_ID, PC.CATEGORY_NAME AS PARENT_CATEGORY_NAME, P.SEASON_CODE,
+               P.SALE_PRICE AS NORMAL_PRICE
+          FROM PRODUCT P JOIN CATEGORY C ON C.CATEGORY_ID = P.CATEGORY_ID
+          LEFT JOIN CATEGORY PC ON PC.CATEGORY_ID = C.PARENT_CATEGORY_ID
+         WHERE P.PRODUCT_ID = #{productId} AND P.SALE_TYPE = '판매' AND P.PRODUCT_STATUS IN ('판매중', '품절')
+    </select>
+
+    <!-- 상세에 보여 줄 진행 중 행사: 이 상품의 1+1·특가 + 모든 사은품 행사 (사은품 재고 있는 것만) -->
+    <select id="findPromotions" resultType="com.shop.product.ProductDetail$Promo">
+        SELECT X.PROMOTION_ID, X.PROMOTION_NAME, X.PROMOTION_TYPE, X.SPECIAL_PRICE, X.MIN_ORDER_AMOUNT,
+               GP.PRODUCT_NAME AS GIFT_NAME, X.END_AT
+          FROM PROMOTION X
+          LEFT JOIN PRODUCT GP ON GP.PRODUCT_ID = X.GIFT_PRODUCT_ID
+          LEFT JOIN PRODUCT_OPTION GO ON GO.PRODUCT_ID = X.GIFT_PRODUCT_ID AND GO.OPTION_SEQ = X.GIFT_OPTION_SEQ
+         WHERE <include refid="active"/>
+           AND ((X.PROMOTION_TYPE IN ('1+1', '특가') AND X.TARGET_PRODUCT_ID = #{productId})
+                OR (X.PROMOTION_TYPE = '사은품' AND GO.STOCK_QTY &gt; 0))
+         ORDER BY FIELD(X.PROMOTION_TYPE, '1+1', '특가', '사은품'), X.MIN_ORDER_AMOUNT, X.PROMOTION_ID
+    </select>
+
+    <select id="findImages" resultType="com.shop.product.ProductDetail$Image">
+        SELECT IMAGE_SEQ, IMAGE_TYPE, COLOR_NAME, IMAGE_URL, ALT_TEXT
+          FROM PRODUCT_IMAGE WHERE PRODUCT_ID = #{productId} AND DISPLAY_YN = 'Y'
+         ORDER BY IMAGE_TYPE = '대표' DESC, SORT_ORDER, IMAGE_SEQ
+    </select>
+
+    <!-- 숨김 옵션은 안 보임. 남은 수량은 10개 이하일 때만 알려 줌 (품절 임박 안내) -->
+    <select id="findOptions" resultType="com.shop.product.ProductDetail$Option">
+        SELECT O.OPTION_SEQ, O.COLOR_NAME, O.SIZE_NAME, O.ADD_PRICE, O.OPTION_STATUS,
+               (P.PRODUCT_STATUS = '판매중' AND <include refid="buyableOption"/>) AS BUYABLE,
+               CASE WHEN O.STOCK_QTY BETWEEN 1 AND 10 THEN O.STOCK_QTY END AS STOCK_LEFT,
+               O.EXPECTED_SHIP_DATE, O.DELAY_NOTICE
+          FROM PRODUCT_OPTION O JOIN PRODUCT P ON P.PRODUCT_ID = O.PRODUCT_ID
+         WHERE O.PRODUCT_ID = #{productId} AND O.OPTION_STATUS &lt;&gt; '숨김'
+         ORDER BY O.SORT_ORDER, O.OPTION_SEQ
+    </select>
+
+    <select id="findShipping" resultType="com.shop.product.ProductDetail$Shipping">
+        SELECT BASE_FEE, FREE_THRESHOLD, RETURN_FEE, EXCHANGE_FEE, CONCAT(RETURN_ADDRESS, ' ', RETURN_RECEIVER) AS RETURN_ADDRESS, RETURN_PHONE, SHIPPING_GUIDE, RETURN_GUIDE
+          FROM SHIPPING_POLICY WHERE POLICY_TYPE = '기본' AND APPLIED_AT &lt;= NOW()
+         ORDER BY APPLIED_AT DESC LIMIT 1   <!-- 지금 시행 중인 정책 (DB FN_BASE_FEE와 같은 기준) -->
+    </select>
+
+    <select id="countTables" resultType="int">
+        SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE = 'BASE TABLE'
+    </select>
+</mapper>

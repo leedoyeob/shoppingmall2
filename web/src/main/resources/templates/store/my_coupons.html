@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="ko">
+<head th:replace="~{fragments :: head('쿠폰함')}"></head>
+<body>
+<header th:replace="~{fragments :: store}"></header>
+<main class="wrap mypage">
+    <aside th:replace="~{fragments :: mynav(${tab})}"></aside>
+    <section class="mycontent">
+        <h1 class="my-title">쿠폰함</h1>
+        <div class="coupons">
+            <div class="cp" th:each="c : ${list}" th:classappend="${c.HOLD_STATUS != '사용가능'} ? 'off'">
+                <div class="v" th:text="${c.DISCOUNT_TYPE == '정률'} ? ${c.DISCOUNT_VALUE} + '%' : ${#numbers.formatInteger(c.DISCOUNT_VALUE,1,'COMMA')} + '원'"></div>
+                <div class="nm" th:text="${c.COUPON_NAME}"></div>
+                <div class="muted">
+                    <span th:text="${c.TARGET_TYPE == '전체'} ? '전 상품 (주문 쿠폰)' : ${c.TARGET} + ' (상품 쿠폰)'"></span>
+                    <span th:if="${c.MIN_ORDER_AMOUNT > 0}" th:text="' · ' + ${#numbers.formatInteger(c.MIN_ORDER_AMOUNT,1,'COMMA')} + '원 이상'"></span>
+                    <span th:if="${c.MAX_DISCOUNT_AMOUNT}" th:text="' · 최대 ' + ${#numbers.formatInteger(c.MAX_DISCOUNT_AMOUNT,1,'COMMA')} + '원'"></span>
+                    <span th:if="${c.STACKABLE_YN == 'N'}"> · 중복 불가</span>
+                </div>
+                <div class="muted" th:switch="${c.HOLD_STATUS}">
+                    <span th:case="'사용가능'" th:text="${c.EXPIRES} + '까지 (' + ${c.DAYS_LEFT} + '일 남음)'"></span>
+                    <span th:case="'예약중'" th:text="'주문 ' + ${c.RESERVED_ORDER_NO} + '에 잡혀 있어요 (결제 전)'"></span>
+                    <span th:case="'사용완료'" th:text="${c.USED} + ' 사용 · 주문 ' + (${c.ITEM_ORDER} ?: ${c.ORDER_ORDER})"></span>
+                    <span th:case="*" th:text="${c.HOLD_STATUS} + ' · ' + ${c.EXPIRES}"></span>
+                </div>
+                <span class="badge st" th:text="${c.HOLD_STATUS}"></span>
+            </div>
+        </div>
+        <div class="box" th:if="${#lists.isEmpty(list)}">받은 쿠폰이 없어요.</div>
+        <p class="muted" style="margin-top:16px">쿠폰은 주문서에서 골라 써요. 주문을 취소하면 기간이 남은 쿠폰은 돌려 드려요.</p>
+    </section>
+</main>
+<footer th:replace="~{fragments :: footer}"></footer>
+</body>
+</html>

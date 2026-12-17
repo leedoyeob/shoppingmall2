@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.shop.member.MemberJobMapper">
+
+    <!-- ── 휴면 (DB 프로시저와 같은 조건, 인덱스 IX_MEMBER_DORMANT) ── -->
+
+    <select id="countDormantTargets" resultType="int">
+        SELECT COUNT(*) FROM MEMBER
+         WHERE MEMBER_STATUS = '정상' AND IFNULL(LAST_LOGIN_AT, JOINED_AT) &lt;= NOW() - INTERVAL 6 MONTH
+    </select>
+
+    <update id="callDormant" statementType="CALLABLE">
+        { CALL PR_MEMBER_DORMANT(NOW()) }
+    </update>
+
+    <!-- ── 탈퇴 회원 파기: 이름·휴대폰은 필수 칸이라 '(파기)'로 덮고 나머지는 비움.
+         아이디·중복가입확인값·탈퇴본인확인값은 남김 (같은 아이디 재사용·혜택 재수령 막기) ── -->
+
+    <select id="memberPurgeTargets" resultType="long">
+        SELECT MEMBER_ID FROM MEMBER
+         WHERE MEMBER_STATUS = '탈퇴' AND PRIVACY_PURGE_DATE &lt;= NOW() AND MEMBER_NAME &lt;&gt; '(파기)'
+         ORDER BY MEMBER_ID LIMIT #{limit}
+    </select>
+
+    <update id="purgeMember">
+        UPDATE MEMBER SET MEMBER_NAME = '(파기)', MEMBER_PHONE = '(파기)', MEMBER_EMAIL = NULL, BIRTH_DATE = NULL, GENDER = NULL,
+               PHONE_VERIFIED_YN = 'N', PHONE_VERIFIED_AT = NULL, EMAIL_VERIFIED_YN = 'N', EMAIL_VERIFIED_AT = NULL, CI_ENC = NULL,
+               HEIGHT = NULL, WEIGHT = NULL, SHOE_SIZE = NULL, UPDATED_BY = 'SYSTEM'
+         WHERE MEMBER_ID = #{memberId} AND MEMBER_STATUS = '탈퇴' AND PRIVACY_PURGE_DATE &lt;= NOW() AND MEMBER_NAME &lt;&gt; '(파기)'
+    </update>
+
+    <insert id="insertPurgeHistory">
+        INSERT INTO MEMBER_HISTORY (MEMBER_HISTORY_ID, MEMBER_ID, HISTORY_TYPE, TARGET_ITEM, BEFORE_VALUE, AFTER_VALUE, ACTOR, OCCURRED_AT, CREATED_BY)
+        VALUES (NEXTVAL('SEQ_MEMBER_HISTORY'), #{memberId}, '파기', '개인정보', NULL,
+                '덮어쓰기: 이름·휴대폰 (파기), 이메일·생일·성별·체형·본인확인값 비움', '시스템', NOW(), 'SYSTEM')
+    </insert>
+
+    <!-- ── 비회원: 파기예정일(주문일 + 5년)이 지나면 이름·연락처를 지우고 끝 상태로 (TRG_GUEST_PURGED_END) ── -->
+
+    <update id="purgeGuests">
+        UPDATE GUEST SET GUEST_STATUS = '개인정보파기완료', GUEST_NAME = NULL, GUEST_PHONE = NULL, GUEST_EMAIL = NULL,
+               PRIVACY_PURGED_AT = NOW(), UPDATED_BY = 'SYSTEM'
+         WHERE GUEST_STATUS = '주문진행' AND PRIVACY_PURGE_DATE &lt;= NOW()
+    </update>
+
+    <!-- ── 주문: 거래가 끝나고(구매확정·주문취소) 5년 (전자상거래법 보존 기간) 지나면 주문자·받는 사람 정보를 지움.
+         금액·상품·상태는 남김 (통계). 주문에 딸린 알림 문구도 같이 (파기) ── -->
+
+    <select id="orderPurgeTargets" resultType="string">
+        SELECT ORDER_NO FROM ORDERS
+         WHERE PRIVACY_PURGED_AT IS NULL AND ORDER_STATUS IN ('구매확정', '주문취소')
+           AND IFNULL(CONFIRMED_AT, IFNULL(CANCELED_AT, STATUS_CHANGED_AT)) &lt; NOW() - INTERVAL #{years} YEAR
+         ORDER BY ORDER_NO LIMIT #{limit}
+    </select>
+
+    <update id="purgeOrder">
+        UPDATE ORDERS SET ORDERER_NAME = NULL, ORDERER_PHONE_ENC = NULL, ORDERER_PHONE_HASH = NULL,
+               ORDERER_EMAIL_ENC = NULL, ORDERER_EMAIL_HASH = NULL, RECEIVER_NAME = NULL, RECEIVER_PHONE = NULL,
+               ZIPCODE = NULL, ROAD_ADDRESS = NULL, ADDRESS_DETAIL = NULL, DELIVERY_MESSAGE = NULL, GUARDIAN_NAME = NULL,
+               ORDER_IP = '(파기)', PRIVACY_PURGED_AT = NOW(), UPDATED_BY = 'SYSTEM'
+         WHERE ORDER_NO = #{orderNo} AND PRIVACY_PURGED_AT IS NULL
+    </update>
+
+    <update id="purgeOrderNotifications">
+        UPDATE NOTIFICATION
+           SET RECEIVER_PHONE = IF(RECEIVER_PHONE IS NULL, NULL, '(파기)'), RECEIVER_EMAIL = IF(RECEIVER_EMAIL IS NULL, NULL, '(파기)'),
+               SENT_TITLE = IF(SENT_TITLE IS NULL, NULL, '(파기)'), SENT_BODY = '(파기)', UPDATED_BY = 'SYSTEM'
+         WHERE ORDER_NO = #{orderNo} AND SEND_STATUS IN ('성공', '실패') AND SENT_BODY &lt;&gt; '(파기)'
+    </update>
+
+    <!-- ── DB에 있는 파기 절차: 택배 기사 연락처(배송완료 + 90일) · 주문 없는 알림(12개월) ── -->
+
+    <update id="purgeCourier" statementType="CALLABLE">
+        { CALL PR_PURGE_COURIER(#{days}) }
+    </update>
+
+    <update id="purgeNotifications" statementType="CALLABLE">
+        { CALL PR_PURGE_NOTIFICATION(#{months}, NOW()) }
+    </update>
+    <!-- ── 적립금 소멸: 만료일이 지난 적립·복원 건의 남은 금액을 소멸 1행 + 차감 상세로 (탈퇴 소멸과 같은 방식, 잔액은 DB 트리거가 확인) ── -->
+
+    <sql id="remain">
+        H.POINT_AMOUNT - IFNULL((SELECT SUM(U.DEDUCT_AMOUNT) FROM POINT_USE_DETAIL U WHERE U.SOURCE_POINT_HISTORY_ID = H.POINT_HISTORY_ID), 0)
+    </sql>
+
+    <select id="expiredPointMembers" resultType="long">
+        SELECT DISTINCT H.MEMBER_ID FROM POINT_HISTORY H
+         WHERE H.POINT_TYPE IN ('적립', '복원') AND H.EXPIRE_DATE &lt;= NOW() AND <include refid="remain"/> &gt; 0
+         ORDER BY H.MEMBER_ID LIMIT #{limit}
+    </select>
+
+    <select id="lockTotalPoint" resultType="long">
+        SELECT TOTAL_POINT FROM MEMBER WHERE MEMBER_ID = #{memberId} FOR UPDATE
+    </select>
+
+    <select id="expiredSources" resultType="com.shop.member.MemberJobMapper$PointSource">
+        SELECT H.POINT_HISTORY_ID, <include refid="remain"/> AS REMAIN FROM POINT_HISTORY H
+         WHERE H.MEMBER_ID = #{memberId} AND H.POINT_TYPE IN ('적립', '복원') AND H.EXPIRE_DATE &lt;= NOW()
+        HAVING REMAIN &gt; 0
+         ORDER BY H.EXPIRE_DATE, H.POINT_HISTORY_ID
+    </select>
+
+    <insert id="insertPointExpire" useGeneratedKeys="true" keyProperty="pointHistoryId" keyColumn="POINT_HISTORY_ID">
+        INSERT INTO POINT_HISTORY (MEMBER_ID, POINT_TYPE, POINT_AMOUNT, BALANCE_AFTER, REASON, OCCURRED_AT)
+        VALUES (#{memberId}, '소멸', -#{amount}, #{balanceAfter}, '유효기간 만료', NOW())
+    </insert>
+
+    <insert id="insertPointUseDetail">
+        INSERT INTO POINT_USE_DETAIL (USE_POINT_HISTORY_ID, SOURCE_POINT_HISTORY_ID, DEDUCT_AMOUNT, PROCESSED_AT)
+        VALUES (#{useId}, #{sourceId}, #{amount}, NOW())
+    </insert>
+</mapper>

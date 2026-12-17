@@ -1,0 +1,372 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!--
+  주문서 → 주문 저장(주문접수) → 결제 → 결제완료 처리.
+  결제완료 처리 순서는 docs/결제완료_배송생성_트랜잭션.md 1절: 결제 잠금 → 결제완료 → 재고 차감 → (적립금 사용) → 상품준비중 → 배송 1건
+  시각은 모두 DB NOW() (DB 규칙과 같은 시계)
+-->
+<mapper namespace="com.shop.order.OrderMapper">
+
+    <!-- ── 주문서 -->
+
+    <!-- 진행 중 행사 (사용 Y, 시작 ≤ 지금 < 종료). 특가는 판매가를 바꾸고, 1+1·사은품은 주문할 때 0원 증정 줄을 더함 -->
+    <sql id="active">X.USE_YN = 'Y' AND X.START_AT &lt;= NOW() AND X.END_AT &gt; NOW()</sql>
+
+    <select id="findActiveGifts" resultType="com.shop.order.OrderMapper$GiftPromo">
+        SELECT X.PROMOTION_ID, X.PROMOTION_NAME, X.MIN_ORDER_AMOUNT, X.GIFT_PRODUCT_ID, X.GIFT_OPTION_SEQ
+          FROM PROMOTION X
+         WHERE X.PROMOTION_TYPE = '사은품' AND <include refid="active"/>
+         ORDER BY X.MIN_ORDER_AMOUNT, X.PROMOTION_ID
+    </select>
+
+    <select id="findPromotionName" resultType="string">
+        SELECT PROMOTION_NAME FROM PROMOTION WHERE PROMOTION_ID = #{id}
+    </select>
+
+    <select id="findOption" resultType="com.shop.order.OrderMapper$OptionRow">
+        SELECT O.PRODUCT_ID, O.OPTION_SEQ, P.PRODUCT_NAME, O.COLOR_NAME, O.SIZE_NAME, O.OPTION_CODE,
+               (SELECT I.IMAGE_URL FROM PRODUCT_IMAGE I
+                 WHERE I.PRODUCT_ID = O.PRODUCT_ID AND I.DISPLAY_YN = 'Y'
+                   AND (I.COLOR_NAME = O.COLOR_NAME OR (I.COLOR_NAME IS NULL AND I.IMAGE_TYPE = '대표'))
+                 ORDER BY I.COLOR_NAME IS NULL, I.IMAGE_TYPE = '대표' DESC, I.SORT_ORDER LIMIT 1) AS IMAGE_URL,
+               IFNULL(SP.SPECIAL_PRICE, P.SALE_PRICE) + O.ADD_PRICE AS UNIT_PRICE, P.ORIGINAL_PRICE + O.ADD_PRICE AS ORIGINAL_UNIT_PRICE, O.ADD_PRICE,
+               O.PURCHASE_COST AS UNIT_COST, P.FREE_SHIPPING_YN, P.PRODUCT_STATUS, P.SALE_TYPE, O.OPTION_STATUS, O.STOCK_QTY,
+               P.CATEGORY_ID, C.PARENT_CATEGORY_ID,
+               SP.PROMOTION_ID AS SPECIAL_PROMOTION_ID, IFNULL(P.SALE_PRICE - SP.SPECIAL_PRICE, 0) AS SPECIAL_UNIT_DISCOUNT,
+               (SELECT X.PROMOTION_ID FROM PROMOTION X WHERE X.TARGET_PRODUCT_ID = P.PRODUCT_ID AND X.PROMOTION_TYPE = '1+1' AND <include refid="active"/>
+                 ORDER BY X.PROMOTION_ID LIMIT 1) AS BOGO_PROMOTION_ID
+          FROM PRODUCT_OPTION O JOIN PRODUCT P ON P.PRODUCT_ID = O.PRODUCT_ID JOIN CATEGORY C ON C.CATEGORY_ID = P.CATEGORY_ID
+          LEFT JOIN PROMOTION SP ON SP.PROMOTION_ID = (SELECT X.PROMOTION_ID FROM PROMOTION X WHERE X.TARGET_PRODUCT_ID = P.PRODUCT_ID
+                                                          AND X.PROMOTION_TYPE = '특가' AND <include refid="active"/> ORDER BY X.SPECIAL_PRICE, X.PROMOTION_ID LIMIT 1)
+         WHERE O.PRODUCT_ID = #{productId} AND O.OPTION_SEQ = #{optionSeq}
+    </select>
+
+    <select id="findCartPicks" resultType="com.shop.order.OrderMapper$CartPick">
+        SELECT CART_ID, PRODUCT_ID, OPTION_SEQ, QUANTITY FROM CART
+         WHERE <choose><when test="memberId != null">MEMBER_ID = #{memberId}</when><otherwise>MEMBER_ID IS NULL AND GUEST_KEY = #{guestKey}</otherwise></choose>
+           AND CART_ID IN <foreach collection="cartIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+         ORDER BY CREATED_AT DESC, CART_ID DESC
+    </select>
+
+    <delete id="deleteGuestCartLines">
+        DELETE FROM CART WHERE MEMBER_ID IS NULL AND GUEST_KEY = #{guestKey}
+           AND CART_ID IN <foreach collection="cartIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </delete>
+
+    <select id="findBuyer" resultType="com.shop.order.OrderMapper$Buyer">
+        SELECT M.MEMBER_ID, M.MEMBER_NAME, M.MEMBER_PHONE, M.MEMBER_EMAIL, M.BIRTH_DATE, M.MEMBER_STATUS,
+               G.GRADE_NAME, G.DISCOUNT_RATE, G.POINT_RATE, G.FREE_SHIPPING_YN AS GRADE_FREE_SHIPPING_YN, M.TOTAL_POINT,
+               CURDATE() AS TODAY
+          FROM MEMBER M JOIN MEMBER_GRADE G ON G.GRADE_ID = M.GRADE_ID
+         WHERE M.MEMBER_ID = #{memberId}
+    </select>
+
+    <select id="findAddresses" resultType="com.shop.order.OrderMapper$Address">
+        SELECT ADDRESS_ID, DEFAULT_YN, ADDRESS_ALIAS, RECEIVER_NAME, ZIPCODE, BASE_ADDRESS, DETAIL_ADDRESS, RECEIVER_PHONE
+          FROM ADDRESS_BOOK WHERE MEMBER_ID = #{memberId}
+         ORDER BY DEFAULT_YN = 'Y' DESC, UPDATED_AT DESC
+    </select>
+
+    <select id="findOrderNotice" resultType="com.shop.order.OrderMapper$Notice">
+        SELECT TERMS_ID, TERMS_CONTENT FROM TERMS
+         WHERE TERMS_TYPE = '주문고지' AND TERMS_STATUS = '시행중' AND EFFECTIVE_DATE &lt;= NOW()
+         ORDER BY EFFECTIVE_DATE DESC, TERMS_VERSION DESC LIMIT 1
+    </select>
+
+    <select id="remoteFee" resultType="long">
+        SELECT CAST(FN_REMOTE_FEE(#{zipcode}) AS SIGNED)
+    </select>
+
+    <!-- ── 쿠폰 (사용 규칙은 DB PR_CHECK_COUPON_USE가 다시 확인) -->
+
+    <sql id="myCouponCols">
+        MC.MEMBER_COUPON_ID, MC.COUPON_ID, C.COUPON_NAME, MC.HOLD_STATUS, MC.EXPIRES_AT,
+        C.TARGET_TYPE, C.TARGET_CATEGORY_ID, C.TARGET_PRODUCT_ID, C.STACKABLE_YN,
+        C.DISCOUNT_TYPE, C.DISCOUNT_VALUE, C.MIN_ORDER_AMOUNT, C.MAX_DISCOUNT_AMOUNT,
+        (MC.HOLD_STATUS = '사용가능' AND MC.EXPIRES_AT &gt;= NOW()
+         AND (C.VALID_FROM IS NULL OR C.VALID_FROM &lt;= NOW()) AND (C.VALID_TO IS NULL OR C.VALID_TO &gt;= NOW())) AS USABLE
+    </sql>
+
+    <select id="findUsableCoupons" resultType="com.shop.order.OrderMapper$MyCoupon">
+        SELECT <include refid="myCouponCols"/>
+          FROM MEMBER_COUPON MC JOIN COUPON C ON C.COUPON_ID = MC.COUPON_ID
+         WHERE MC.MEMBER_ID = #{memberId} AND MC.HOLD_STATUS = '사용가능' AND MC.EXPIRES_AT &gt;= NOW()
+           AND (C.VALID_FROM IS NULL OR C.VALID_FROM &lt;= NOW()) AND (C.VALID_TO IS NULL OR C.VALID_TO &gt;= NOW())
+         ORDER BY MC.EXPIRES_AT, MC.MEMBER_COUPON_ID
+    </select>
+
+    <select id="lockCoupons" resultType="com.shop.order.OrderMapper$MyCoupon">
+        SELECT <include refid="myCouponCols"/>
+          FROM MEMBER_COUPON MC JOIN COUPON C ON C.COUPON_ID = MC.COUPON_ID
+         WHERE MC.MEMBER_ID = #{memberId} AND MC.MEMBER_COUPON_ID IN
+               <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+         ORDER BY MC.MEMBER_COUPON_ID
+           FOR UPDATE OF MC
+    </select>
+
+    <!-- 예약 이력(쿠폰이력 '예약')은 DB가 남김 (TRG_MCOUPON_STATUS_AU) -->
+    <update id="reserveCoupon">
+        UPDATE MEMBER_COUPON
+           SET HOLD_STATUS = '예약중', RESERVED_ORDER_NO = #{orderNo},
+               RESERVED_UNTIL = (SELECT PAYMENT_DUE_AT FROM ORDERS WHERE ORDER_NO = #{orderNo}), UPDATED_BY = CONCAT('member:', #{memberId})
+         WHERE MEMBER_COUPON_ID = #{id} AND MEMBER_ID = #{memberId} AND HOLD_STATUS = '사용가능'
+    </update>
+
+    <!-- 결제가 끝난 뒤에만 사용완료로 바꿀 수 있음 (TRG_MCOUPON_ORDER -20516) → markPaid 다음에 부름 -->
+    <update id="useReservedCoupons">
+        UPDATE MEMBER_COUPON
+           SET HOLD_STATUS = '사용완료', USED_AT = NOW(), RESERVED_ORDER_NO = NULL, RESERVED_UNTIL = NULL, UPDATED_BY = 'SYSTEM'
+         WHERE RESERVED_ORDER_NO = #{orderNo} AND HOLD_STATUS = '예약중'
+    </update>
+
+    <select id="countOrderCoupons" resultType="int">
+        SELECT (SELECT COUNT(*) FROM ORDERS WHERE ORDER_NO = #{orderNo} AND ORDER_COUPON_ID IS NOT NULL)
+             + (SELECT COUNT(*) FROM ORDER_DETAIL WHERE ORDER_NO = #{orderNo} AND MEMBER_COUPON_ID IS NOT NULL)
+    </select>
+
+    <!-- ── 주문 저장 -->
+
+    <!-- 번호가 백만을 넘으면 자릿수를 늘림 (LPAD가 자르지 않게) -->
+    <select id="nextOrderNo" resultType="string">
+        SELECT CONCAT(DATE_FORMAT(NOW(), '%Y%m%d'), '-', IF(N &lt; 1000000, LPAD(N, 6, '0'), N))
+          FROM (SELECT NEXTVAL('SEQ_ORDER_NO') AS N) T
+    </select>
+
+    <select id="findOrderNoByRequestKey" resultType="string">
+        SELECT ORDER_NO FROM ORDERS WHERE ORDER_REQUEST_KEY = #{requestKey} AND MEMBER_ID = #{memberId}
+    </select>
+
+    <insert id="insertOrder">
+        INSERT INTO ORDERS (ORDER_NO, ORDER_REQUEST_KEY, ORDER_STATUS, STATUS_CHANGED_AT, ORDERED_AT, PAYMENT_DUE_AT,
+                            ENTRY_PATH, ORDER_CHANNEL, ORDER_IP, MEMBER_ID, GUEST_ID,
+                            ORDERER_NAME, ORDERER_PHONE_ENC, ORDERER_PHONE_HASH, ORDERER_EMAIL_ENC, ORDERER_EMAIL_HASH,
+                            GRADE_NAME, GRADE_DISCOUNT_RATE, POINT_RATE, PRODUCT_AMOUNT, ORDER_COUPON_ID, COUPON_DISCOUNT,
+                            GRADE_DISCOUNT, USED_POINT, DELIVERY_FEE, FREE_SHIPPING_REASON, REMOTE_AREA_FEE, FINAL_AMOUNT, EXPECTED_POINT,
+                            RECEIVER_NAME, RECEIVER_PHONE, RECEIPT_METHOD, ZIPCODE, ROAD_ADDRESS, ADDRESS_DETAIL, DELIVERY_MESSAGE,
+                            ORDER_CONFIRM_AGREED_AT, TERMS_ID, MINOR_YN, ORDER_MEMO, CREATED_BY, UPDATED_BY)
+        VALUES (#{orderNo}, #{requestKey}, '주문접수', NOW(), NOW(), NOW() + INTERVAL #{paymentDueHours} HOUR,
+                #{entryPath}, #{channel}, #{ip}, #{memberId}, #{guestId},
+                #{ordererName}, #{ordererPhoneEnc}, #{ordererPhoneHash}, #{ordererEmailEnc}, #{ordererEmailHash},
+                #{gradeName}, #{gradeDiscountRate}, #{pointRate}, #{productAmount}, #{orderCouponId}, #{couponDiscount},
+                #{gradeDiscount}, #{usedPoint}, #{deliveryFee}, #{freeShippingReason}, #{remoteAreaFee}, #{finalAmount}, #{expectedPoint},
+                #{receiverName}, #{receiverPhone}, #{receiptMethod}, #{zipcode}, #{roadAddress}, #{addressDetail}, #{deliveryMessage},
+                NOW(), #{termsId}, #{minorYn}, #{orderMemo}, #{by}, #{by})
+    </insert>
+
+    <insert id="insertOrderLine">
+        INSERT INTO ORDER_DETAIL (ORDER_NO, ORDER_CODE, PRODUCT_ID, OPTION_SEQ, ITEM_STATUS, ITEM_STATUS_CHANGED_AT,
+                                  PRODUCT_NAME, OPTION_NAME, OPTION_CODE, IMAGE_URL, ORIGINAL_PRICE, OPTION_ADD_PRICE, SALE_PRICE,
+                                  UNIT_COST, QUANTITY, ITEM_AMOUNT, BONUS_YN, MEMBER_COUPON_ID, PRODUCT_COUPON_DISCOUNT, ITEM_COUPON_DISCOUNT,
+                                  ITEM_GRADE_DISCOUNT, ITEM_USED_POINT, ITEM_PAY_AMOUNT, ITEM_POINT, CANCELED_QTY, RETURNED_QTY, EXCHANGED_QTY,
+                                  PARENT_ORDER_CODE, PROMOTION_ID, SPECIAL_PROMOTION_ID, SPECIAL_DISCOUNT)
+        VALUES (#{orderNo}, #{orderCode}, #{productId}, #{optionSeq}, '정상', NOW(),
+                #{productName}, #{optionName}, #{optionCode}, #{imageUrl}, #{originalPrice}, #{optionAddPrice}, #{salePrice},
+                #{unitCost}, #{quantity}, #{itemAmount}, #{bonusYn}, #{memberCouponId}, #{productCouponDiscount}, #{itemCouponDiscount},
+                #{itemGradeDiscount}, #{itemUsedPoint}, #{itemPayAmount}, #{itemPoint}, 0, 0, 0,
+                #{parentOrderCode}, #{promotionId}, #{specialPromotionId}, #{specialDiscount})
+    </insert>
+
+    <!-- 새 결제는 미결제로 (0원 주문도 미결제로 만든 뒤 같은 결제완료 처리를 탐) -->
+    <insert id="insertPayment">
+        INSERT INTO PAYMENT (ORDER_NO, PAY_STATUS) VALUES (#{orderNo}, '미결제')
+    </insert>
+
+    <insert id="insertOrderHistory">
+        INSERT INTO ORDER_HISTORY (ORDER_HISTORY_ID, ORDER_NO, HISTORY_TYPE, BEFORE_VALUE, AFTER_VALUE, ACTOR, REASON, ACCESS_IP, OCCURRED_AT)
+        VALUES (NEXTVAL('SEQ_ORDER_HISTORY'), #{orderNo}, '주문상태', #{before}, #{after}, #{actor}, #{reason}, #{ip}, NOW())
+    </insert>
+
+    <!-- ── 결제 -->
+
+    <select id="lockPayment" resultType="com.shop.order.OrderMapper$PayState">
+        SELECT P.PAYMENT_ID, P.ORDER_NO, P.PAY_STATUS, O.ORDER_STATUS, O.MEMBER_ID, O.GUEST_ID, O.FINAL_AMOUNT, O.USED_POINT, O.ENTRY_PATH,
+               (O.PAYMENT_DUE_AT &lt; NOW()) AS EXPIRED,
+               (SELECT COUNT(*) FROM PAYMENT_DETAIL D WHERE D.PAYMENT_ID = P.PAYMENT_ID AND D.APPROVAL_STATUS = '승인요청') AS PENDING_COUNT,
+               (SELECT COUNT(*) FROM PAYMENT_DETAIL D WHERE D.PAYMENT_ID = P.PAYMENT_ID AND D.PAY_PURPOSE = '주문결제'
+                   AND D.APPROVAL_STATUS = '실패') AS FAIL_COUNT
+          FROM PAYMENT P JOIN ORDERS O ON O.ORDER_NO = P.ORDER_NO
+         WHERE P.ORDER_NO = #{orderNo}
+           FOR UPDATE
+    </select>
+
+    <select id="findDetailByKey" resultType="com.shop.order.OrderMapper$PayDetail">
+        SELECT PAYMENT_DETAIL_ID, PAYMENT_ID, APPROVAL_STATUS FROM PAYMENT_DETAIL WHERE IDEMPOTENCY_KEY = #{idempotencyKey}
+    </select>
+
+    <insert id="insertPayDetail" useGeneratedKeys="true" keyProperty="paymentDetailId" keyColumn="PAYMENT_DETAIL_ID">
+        INSERT INTO PAYMENT_DETAIL (PAYMENT_ID, IDEMPOTENCY_KEY, PAY_PURPOSE, PAY_METHOD, PAY_AMOUNT, REQUEST_IP,
+                                    APPROVAL_STATUS, PG_PROVIDER, EASY_PAY_PROVIDER, CARD_COMPANY_CODE, INSTALLMENT_MONTHS, INTEREST_FREE_YN)
+        VALUES (#{paymentId}, #{idempotencyKey}, '주문결제', #{payMethod}, #{amount}, #{ip},
+                '승인요청', #{pgProvider}, #{easyPayProvider}, #{cardCompanyCode},
+                <!-- 할부·무이자는 카드만 (간편결제는 비움) -->
+                IF(#{payMethod} = '카드', #{installmentMonths}, NULL), IF(#{payMethod} = '카드', 'N', NULL))
+    </insert>
+
+    <update id="approveDetail">
+        UPDATE PAYMENT_DETAIL
+           SET APPROVAL_STATUS = '승인', APPROVED_AT = NOW(), APPROVAL_NO = #{approvalNo}, PG_TID = #{pgTid},
+               MASKED_CARD_NO = #{maskedCardNo}, CARD_TYPE = #{cardType}, RECEIPT_URL = #{receiptUrl},
+               PG_RESULT_CODE = #{resultCode}, PARTIAL_CANCELABLE_YN = 'Y'
+         WHERE PAYMENT_DETAIL_ID = #{id} AND APPROVAL_STATUS = '승인요청'
+    </update>
+
+    <update id="failDetail">
+        UPDATE PAYMENT_DETAIL
+           SET APPROVAL_STATUS = '실패', FAIL_TYPE = #{failType}, FAIL_REASON = #{reason}, PG_TID = #{pgTid}, PG_RESULT_CODE = #{resultCode}
+         WHERE PAYMENT_DETAIL_ID = #{id} AND APPROVAL_STATUS = '승인요청'
+    </update>
+
+    <!-- ── 결제완료 처리 -->
+
+    <!-- (2) 미결제·부분결제일 때만 → 다시 불러도 한 번만 바뀜. 금액이 모자라면 TRG_PAY_GUARD가 막음 -->
+    <update id="markPaid">
+        UPDATE PAYMENT SET PAY_STATUS = '결제완료', PAID_AT = IFNULL(PAID_AT, NOW()), UPDATED_BY = 'SYSTEM'
+         WHERE ORDER_NO = #{orderNo} AND PAY_STATUS IN ('미결제', '부분결제')
+    </update>
+
+    <!-- (2-1) 잠금 순서를 같게: 상품ID, 옵션순번 순 -->
+    <select id="findStockLines" resultType="com.shop.order.OrderMapper$StockLine">
+        SELECT ORDER_CODE, PRODUCT_ID, OPTION_SEQ, QUANTITY, PRODUCT_NAME, OPTION_NAME, BONUS_YN = 'Y' AS BONUS
+          FROM ORDER_DETAIL WHERE ORDER_NO = #{orderNo} AND PRODUCT_ID IS NOT NULL
+         ORDER BY PRODUCT_ID, OPTION_SEQ, ORDER_CODE
+    </select>
+
+    <select id="lockStock" resultType="int">
+        SELECT STOCK_QTY FROM PRODUCT_OPTION WHERE PRODUCT_ID = #{productId} AND OPTION_SEQ = #{optionSeq} FOR UPDATE
+    </select>
+
+    <!-- 이력만 넣으면 DB(TRG_PHIST_STOCK_SYNC)가 상품옵션 재고를 바꿈. 주문 줄마다 1번 (UX_PHIST_SALE) -->
+    <insert id="insertStockOut">
+        INSERT INTO PRODUCT_HISTORY (PRODUCT_ID, OPTION_SEQ, HISTORY_TYPE, CHANGE_TYPE, CHANGE_QTY, STOCK_AFTER, ORDER_NO, ORDER_CODE, ACTOR, OCCURRED_AT)
+        VALUES (#{l.productId}, #{l.optionSeq}, '재고', '주문차감', -#{l.quantity}, #{stockAfter}, #{orderNo}, #{l.orderCode}, '시스템', NOW())
+    </insert>
+
+    <select id="lockPointBalance" resultType="long">
+        SELECT (SELECT IFNULL(SUM(H.POINT_AMOUNT), 0) FROM POINT_HISTORY H WHERE H.MEMBER_ID = M.MEMBER_ID AND H.POINT_TYPE &lt;&gt; '적립예정')
+          FROM MEMBER M WHERE M.MEMBER_ID = #{memberId} FOR UPDATE
+    </select>
+
+    <insert id="insertPointPending">
+        INSERT INTO POINT_HISTORY (MEMBER_ID, ORDER_NO, POINT_TYPE, POINT_AMOUNT, BALANCE_AFTER, REASON, OCCURRED_AT, PAY_SCHEDULED_DATE)
+        SELECT O.MEMBER_ID, O.ORDER_NO, '적립예정', O.EXPECTED_POINT, #{balance}, '구매 적립 예정', NOW(), CURDATE() + INTERVAL #{payDays} DAY
+          FROM ORDERS O
+         WHERE O.ORDER_NO = #{orderNo} AND O.MEMBER_ID IS NOT NULL AND O.EXPECTED_POINT &gt; 0
+           AND NOT EXISTS (SELECT 1 FROM POINT_HISTORY H WHERE H.ORDER_NO = O.ORDER_NO AND H.POINT_TYPE = '적립예정')
+    </insert>
+
+    <insert id="insertPointUse" useGeneratedKeys="true" keyProperty="pointHistoryId" keyColumn="POINT_HISTORY_ID">
+        INSERT INTO POINT_HISTORY (MEMBER_ID, ORDER_NO, POINT_TYPE, POINT_AMOUNT, BALANCE_AFTER, REASON, OCCURRED_AT)
+        VALUES (#{memberId}, #{orderNo}, '사용', -#{amount}, #{balanceAfter}, '주문 사용', NOW())
+    </insert>
+
+    <!-- 만료일이 빠른 것부터 (만료일 없는 것은 맨 뒤) -->
+    <select id="findPointSources" resultType="com.shop.order.OrderMapper$PointSource">
+        SELECT H.POINT_HISTORY_ID,
+               H.POINT_AMOUNT - IFNULL((SELECT SUM(U.DEDUCT_AMOUNT) FROM POINT_USE_DETAIL U WHERE U.SOURCE_POINT_HISTORY_ID = H.POINT_HISTORY_ID), 0) AS REMAIN
+          FROM POINT_HISTORY H
+         WHERE H.MEMBER_ID = #{memberId} AND H.POINT_TYPE IN ('적립', '복원')
+        HAVING REMAIN &gt; 0
+         ORDER BY H.EXPIRE_DATE IS NULL, H.EXPIRE_DATE, H.OCCURRED_AT, H.POINT_HISTORY_ID
+    </select>
+
+    <insert id="insertPointUseDetail">
+        INSERT INTO POINT_USE_DETAIL (USE_POINT_HISTORY_ID, SOURCE_POINT_HISTORY_ID, DEDUCT_AMOUNT, PROCESSED_AT)
+        VALUES (#{useId}, #{sourceId}, #{amount}, NOW())
+    </insert>
+
+    <!-- (3) 주문이력(주문접수 → 상품준비중)은 DB가 같이 넣음 (TRG_ORDERS_PAID_HISTORY) → 앱은 넣지 않음 -->
+    <update id="markPreparing">
+        UPDATE ORDERS SET ORDER_STATUS = '상품준비중', STATUS_CHANGED_AT = NOW(), UPDATED_BY = 'SYSTEM'
+         WHERE ORDER_NO = #{orderNo} AND ORDER_STATUS = '주문접수'
+    </update>
+
+    <!-- (4) 없을 때만 1건, 받는 곳은 주문 값 그대로. 약속한발송일 = 오늘 + N일, 출고예정일이 더 늦은 옵션이 있으면 그날 -->
+    <insert id="insertShipment">
+        INSERT INTO SHIPMENT (ORDER_NO, RECEIVER_NAME, RECEIVER_PHONE, RECEIPT_METHOD, ZIPCODE, ROAD_ADDRESS, ADDRESS_DETAIL,
+                              DELIVERY_MESSAGE, PROMISED_SHIP_DATE, CREATED_BY, UPDATED_BY)
+        SELECT O.ORDER_NO, O.RECEIVER_NAME, O.RECEIVER_PHONE, O.RECEIPT_METHOD, O.ZIPCODE, O.ROAD_ADDRESS, O.ADDRESS_DETAIL,
+               O.DELIVERY_MESSAGE,
+               GREATEST(CURDATE() + INTERVAL #{withinDays} DAY,
+                        IFNULL((SELECT MAX(DATE(PO.EXPECTED_SHIP_DATE)) FROM ORDER_DETAIL D
+                                  JOIN PRODUCT_OPTION PO ON PO.PRODUCT_ID = D.PRODUCT_ID AND PO.OPTION_SEQ = D.OPTION_SEQ
+                                 WHERE D.ORDER_NO = O.ORDER_NO), CURDATE())),
+               'SYSTEM', 'SYSTEM'
+          FROM ORDERS O
+         WHERE O.ORDER_NO = #{orderNo}
+           AND NOT EXISTS (SELECT 1 FROM SHIPMENT S WHERE S.ORDER_NO = O.ORDER_NO)
+    </insert>
+
+    <!-- 장바구니에서 주문했으면 산 옵션 줄을 장바구니에서 뺌 -->
+    <delete id="deleteOrderedCartLines">
+        DELETE C FROM CART C
+          JOIN ORDERS O ON O.MEMBER_ID = C.MEMBER_ID
+          JOIN ORDER_DETAIL D ON D.ORDER_NO = O.ORDER_NO AND D.PRODUCT_ID = C.PRODUCT_ID AND D.OPTION_SEQ = C.OPTION_SEQ
+         WHERE O.ORDER_NO = #{orderNo} AND O.ENTRY_PATH = '장바구니'
+    </delete>
+
+    <update id="cancelOrder">
+        UPDATE ORDERS SET ORDER_STATUS = '주문취소', CANCEL_TYPE = #{cancelType}, CANCELED_AT = NOW(), STATUS_CHANGED_AT = NOW()
+         WHERE ORDER_NO = #{orderNo} AND ORDER_STATUS = '주문접수'
+    </update>
+
+    <!-- ── 배치 -->
+
+    <select id="autoCancelUnpaid" statementType="CALLABLE">
+        {CALL PR_AUTO_CANCEL_UNPAID(NULL, 1, #{count, mode=OUT, jdbcType=INTEGER})}
+    </select>
+
+    <select id="releaseExpiredCoupons" statementType="CALLABLE">
+        {CALL PR_RELEASE_EXPIRED_COUPON(NULL, #{count, mode=OUT, jdbcType=INTEGER})}
+    </select>
+
+    <select id="cardCompanies" resultType="com.shop.order.OrderMapper$CardCompany">
+        SELECT INSTITUTION_CODE AS CODE, INSTITUTION_NAME AS NAME FROM FINANCIAL_INSTITUTION
+         WHERE INSTITUTION_TYPE = '카드사' ORDER BY INSTITUTION_CODE
+    </select>
+
+    <!-- ── 조회 (주인 조건) -->
+
+    <select id="findMyOrders" resultType="com.shop.order.OrderMapper$OrderSummary">
+        SELECT O.ORDER_NO, O.ORDERED_AT, O.ORDER_STATUS, P.PAY_STATUS, O.FINAL_AMOUNT,
+               (SELECT D.PRODUCT_NAME FROM ORDER_DETAIL D WHERE D.ORDER_NO = O.ORDER_NO ORDER BY D.ORDER_CODE LIMIT 1) AS FIRST_PRODUCT_NAME,
+               (SELECT D.IMAGE_URL FROM ORDER_DETAIL D WHERE D.ORDER_NO = O.ORDER_NO ORDER BY D.ORDER_CODE LIMIT 1) AS FIRST_IMAGE_URL,
+               (SELECT COUNT(*) FROM ORDER_DETAIL D WHERE D.ORDER_NO = O.ORDER_NO) AS LINE_COUNT,
+               (SELECT IFNULL(SUM(D.QUANTITY), 0) FROM ORDER_DETAIL D WHERE D.ORDER_NO = O.ORDER_NO) AS TOTAL_QUANTITY
+          FROM ORDERS O LEFT JOIN PAYMENT P ON P.ORDER_NO = O.ORDER_NO
+         WHERE O.MEMBER_ID = #{memberId}
+         ORDER BY O.ORDERED_AT DESC, O.ORDER_NO DESC
+         LIMIT 100
+    </select>
+
+    <!-- 결제수단은 승인된 시도, 없으면 마지막 시도 (실패 이유를 보여 주려고) -->
+    <select id="findOrderHead" resultType="com.shop.order.OrderMapper$OrderHead">
+        SELECT O.ORDER_NO, O.ORDERED_AT, O.ORDER_STATUS, P.PAY_STATUS, P.PAID_AT, O.PAYMENT_DUE_AT, O.CANCEL_TYPE, O.CANCELED_AT,
+               O.PRODUCT_AMOUNT, O.COUPON_DISCOUNT, O.GRADE_DISCOUNT, O.USED_POINT, O.DELIVERY_FEE, O.FREE_SHIPPING_REASON,
+               O.REMOTE_AREA_FEE, O.FINAL_AMOUNT, O.EXPECTED_POINT, O.GRADE_NAME,
+               O.RECEIVER_NAME, O.RECEIVER_PHONE, O.ZIPCODE, O.ROAD_ADDRESS, O.ADDRESS_DETAIL, O.DELIVERY_MESSAGE,
+               S.PROMISED_SHIP_DATE,
+               D.PAY_METHOD, IFNULL(F.INSTITUTION_NAME, D.EASY_PAY_PROVIDER) AS CARD_NAME, D.MASKED_CARD_NO, D.INSTALLMENT_MONTHS, D.APPROVAL_NO,
+               IF(D.APPROVAL_STATUS = '실패', D.FAIL_REASON, NULL) AS FAIL_REASON,
+               (SELECT IFNULL(SUM(FLOOR(X.ITEM_POINT * (X.QUANTITY - IFNULL(X.CANCELED_QTY, 0) - IFNULL(X.RETURNED_QTY, 0)) / X.QUANTITY)), 0)
+                  FROM ORDER_DETAIL X WHERE X.ORDER_NO = O.ORDER_NO) AS REMAINING_POINT,
+               O.ORDERER_NAME
+          FROM ORDERS O
+          LEFT JOIN PAYMENT P ON P.ORDER_NO = O.ORDER_NO
+          LEFT JOIN SHIPMENT S ON S.ORDER_NO = O.ORDER_NO
+          LEFT JOIN PAYMENT_DETAIL D ON D.PAYMENT_DETAIL_ID = (
+                SELECT X.PAYMENT_DETAIL_ID FROM PAYMENT_DETAIL X
+                 WHERE X.PAYMENT_ID = P.PAYMENT_ID AND X.PAY_PURPOSE = '주문결제'
+                 ORDER BY X.APPROVAL_STATUS = '승인' DESC, X.PAYMENT_DETAIL_ID DESC LIMIT 1)
+          LEFT JOIN FINANCIAL_INSTITUTION F ON F.INSTITUTION_CODE = D.CARD_COMPANY_CODE
+         WHERE O.ORDER_NO = #{orderNo}<if test="memberId != null"> AND O.MEMBER_ID = #{memberId}</if><if test="guestId != null"> AND O.GUEST_ID = #{guestId}</if>
+    </select>
+
+    <select id="findOrderLines" resultType="com.shop.order.OrderMapper$OrderLineView">
+        SELECT D.ORDER_CODE, D.PRODUCT_ID, D.PRODUCT_NAME, D.OPTION_NAME, D.IMAGE_URL, D.SALE_PRICE, D.QUANTITY, D.ITEM_AMOUNT, D.ITEM_PAY_AMOUNT, D.ITEM_STATUS,
+               D.ITEM_CONFIRMED_AT IS NOT NULL AS CONFIRMED, R.REVIEW_ID,
+               D.BONUS_YN = 'Y' AS BONUS, D.PARENT_ORDER_CODE, PR.PROMOTION_TYPE AS PROMO_TYPE, PR.PROMOTION_NAME AS PROMO_NAME
+          FROM ORDER_DETAIL D LEFT JOIN REVIEW R ON R.ORDER_NO = D.ORDER_NO AND R.ORDER_CODE = D.ORDER_CODE
+          LEFT JOIN PROMOTION PR ON PR.PROMOTION_ID = IFNULL(D.PROMOTION_ID, D.SPECIAL_PROMOTION_ID)
+         WHERE D.ORDER_NO = #{orderNo} ORDER BY D.ORDER_CODE
+    </select>
+</mapper>

@@ -1,0 +1,270 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!-- 가상계좌·무통장입금 · PG 웹훅 · 환불 계좌 1원 인증 · 계좌 환불. 규칙(입금 합계 ≥ 금액, 확인된 계좌 없이 환불 완료 금지 등)은 DB 트리거가 봄 -->
+<mapper namespace="com.shop.order.DepositMapper">
+
+    <!-- ── 입금 결제 -->
+
+    <select id="banks" resultType="com.shop.order.DepositMapper$Bank">
+        SELECT INSTITUTION_CODE AS CODE, INSTITUTION_NAME AS NAME FROM FINANCIAL_INSTITUTION
+         WHERE INSTITUTION_TYPE = '은행' ORDER BY DISPLAY_ORDER, INSTITUTION_CODE
+    </select>
+
+    <select id="findShopAccount" resultType="com.shop.order.DepositMapper$ShopAccount">
+        SELECT A.BANK_ACCOUNT_ID, A.BANK_CODE, F.INSTITUTION_NAME AS BANK_NAME, A.ACCOUNT_NO, A.ACCOUNT_HOLDER AS HOLDER
+          FROM BANK_ACCOUNT A JOIN FINANCIAL_INSTITUTION F ON F.INSTITUTION_CODE = A.BANK_CODE
+         WHERE A.ACCOUNT_STATUS = '사용중'
+         ORDER BY A.DISPLAY_ORDER, A.BANK_ACCOUNT_ID LIMIT 1
+    </select>
+
+    <!-- 가상계좌는 부분 환불 가능(계좌로 돌려줌), 무통장은 칸을 비움 (CK_PD_PARTIAL) -->
+    <insert id="insertDeposit" useGeneratedKeys="true" keyProperty="paymentDetailId" keyColumn="PAYMENT_DETAIL_ID">
+        INSERT INTO PAYMENT_DETAIL (PAYMENT_ID, IDEMPOTENCY_KEY, PAY_PURPOSE, PAY_METHOD, PAY_AMOUNT, REQUEST_IP, APPROVAL_STATUS,
+                                    PG_PROVIDER, PG_TID, DEPOSIT_BANK_CODE, DEPOSIT_ACCOUNT_NO, BANK_ACCOUNT_ID, DEPOSITOR_NAME, PARTIAL_CANCELABLE_YN)
+        VALUES (#{paymentId}, #{idempotencyKey}, '주문결제', #{payMethod}, #{amount}, #{ip}, '승인대기',
+                #{pgProvider}, #{pgTid}, #{depositBankCode}, #{depositAccountNo}, #{bankAccountId}, #{depositorName},
+                IF(#{payMethod} = '가상계좌', 'Y', NULL))
+    </insert>
+
+    <update id="setReceipt">
+        UPDATE PAYMENT SET RECEIPT_TYPE = #{type}, RECEIPT_ID_NO = #{no}, UPDATED_BY = 'SYSTEM' WHERE PAYMENT_ID = #{paymentId}
+    </update>
+
+    <select id="countWaiting" resultType="int">
+        SELECT COUNT(*) FROM PAYMENT_DETAIL WHERE PAYMENT_ID = #{paymentId} AND PAY_PURPOSE = '주문결제' AND APPROVAL_STATUS = '승인대기'
+    </select>
+
+    <select id="findWaiting" resultType="com.shop.order.DepositMapper$Waiting">
+        SELECT PAYMENT_DETAIL_ID, PAY_METHOD, PAY_AMOUNT AS AMOUNT, BANK_ACCOUNT_ID, DEPOSITOR_NAME, PG_TID
+          FROM PAYMENT_DETAIL
+         WHERE PAYMENT_ID = #{paymentId} AND PAY_PURPOSE = '주문결제' AND APPROVAL_STATUS = '승인대기'
+         ORDER BY PAYMENT_DETAIL_ID DESC LIMIT 1
+    </select>
+
+    <update id="failWaiting">
+        UPDATE PAYMENT_DETAIL SET APPROVAL_STATUS = '실패', FAIL_TYPE = '사용자취소', FAIL_REASON = #{reason}
+         WHERE PAYMENT_ID = #{paymentId} AND PAY_PURPOSE = '주문결제' AND APPROVAL_STATUS = '승인대기'
+    </update>
+
+    <select id="findByTid" resultType="com.shop.order.DepositMapper$TidDetail">
+        SELECT D.PAYMENT_DETAIL_ID, P.ORDER_NO, D.PAY_METHOD, D.APPROVAL_STATUS, D.PAY_AMOUNT AS AMOUNT
+          FROM PAYMENT_DETAIL D JOIN PAYMENT P ON P.PAYMENT_ID = D.PAYMENT_ID
+         WHERE D.PG_PROVIDER = #{provider} AND D.PG_TID = #{tid}
+    </select>
+
+    <update id="approveVbank">
+        UPDATE PAYMENT_DETAIL SET APPROVAL_STATUS = '승인', APPROVED_AT = NOW(), DEPOSITED_AMOUNT = #{deposited},
+               APPROVAL_NO = CONCAT('VB', PAYMENT_DETAIL_ID), PG_RESULT_CODE = '0000'
+         WHERE PAYMENT_DETAIL_ID = #{id} AND APPROVAL_STATUS = '승인대기'
+    </update>
+
+    <insert id="insertBankDeposit">
+        INSERT INTO BANK_DEPOSIT (BANK_ACCOUNT_ID, PAYMENT_DETAIL_ID, DEPOSITED_AT, DEPOSIT_AMOUNT, DEPOSITOR_NAME, BANK_MEMO,
+                                  REGISTER_METHOD, MATCH_STATUS, PROCESSED_AT, PROCESS_MEMO, CREATED_BY, UPDATED_BY)
+        VALUES (#{bankAccountId}, #{detailId}, #{depositedAt}, #{amount}, #{depositorName}, NULL,
+                '관리자입력', '매칭완료', NOW(), #{memo}, #{adminId}, #{adminId})
+    </insert>
+
+    <!-- 입금 합계가 결제금액보다 적으면 DB가 막음 (-20033) -->
+    <update id="approveBank">
+        UPDATE PAYMENT_DETAIL SET APPROVAL_STATUS = '승인', APPROVED_AT = NOW(), DEPOSIT_CONFIRMED_BY = #{adminId}
+         WHERE PAYMENT_DETAIL_ID = #{id} AND APPROVAL_STATUS = '승인대기'
+    </update>
+
+    <update id="expireWaitingOfCanceled">
+        UPDATE PAYMENT_DETAIL D JOIN PAYMENT P ON P.PAYMENT_ID = D.PAYMENT_ID JOIN ORDERS O ON O.ORDER_NO = P.ORDER_NO
+           SET D.APPROVAL_STATUS = '입금기한만료'
+         WHERE D.APPROVAL_STATUS = '승인대기' AND D.PAY_METHOD IN ('가상계좌', '무통장입금') AND O.ORDER_STATUS = '주문취소'
+    </update>
+
+    <select id="findDepositInfo" resultType="com.shop.order.DepositMapper$DepositInfo">
+        SELECT D.PAY_METHOD, IFNULL(VF.INSTITUTION_NAME, BF.INSTITUTION_NAME) AS BANK_NAME,
+               IFNULL(D.DEPOSIT_ACCOUNT_NO, A.ACCOUNT_NO) AS ACCOUNT_NO,
+               IF(D.PAY_METHOD = '가상계좌', '쇼핑몰 (가상계좌)', A.ACCOUNT_HOLDER) AS HOLDER,
+               D.DEPOSITOR_NAME, D.PAY_AMOUNT AS AMOUNT, O.PAYMENT_DUE_AT AS DUE_AT
+          FROM ORDERS O JOIN PAYMENT P ON P.ORDER_NO = O.ORDER_NO
+          JOIN PAYMENT_DETAIL D ON D.PAYMENT_ID = P.PAYMENT_ID AND D.PAY_PURPOSE = '주문결제' AND D.APPROVAL_STATUS = '승인대기'
+          LEFT JOIN FINANCIAL_INSTITUTION VF ON VF.INSTITUTION_CODE = D.DEPOSIT_BANK_CODE
+          LEFT JOIN BANK_ACCOUNT A ON A.BANK_ACCOUNT_ID = D.BANK_ACCOUNT_ID
+          LEFT JOIN FINANCIAL_INSTITUTION BF ON BF.INSTITUTION_CODE = A.BANK_CODE
+         WHERE O.ORDER_NO = #{orderNo}
+         ORDER BY D.PAYMENT_DETAIL_ID DESC LIMIT 1
+    </select>
+
+    <select id="findBankWaitingList" resultType="com.shop.order.DepositMapper$WaitingRow">
+        SELECT O.ORDER_NO, O.ORDERED_AT, O.ORDERER_NAME, D.PAY_AMOUNT AS AMOUNT, D.DEPOSITOR_NAME,
+               F.INSTITUTION_NAME AS BANK_NAME, A.ACCOUNT_NO, O.PAYMENT_DUE_AT AS DUE_AT, (O.PAYMENT_DUE_AT &lt; NOW()) AS EXPIRED
+          FROM PAYMENT_DETAIL D JOIN PAYMENT P ON P.PAYMENT_ID = D.PAYMENT_ID JOIN ORDERS O ON O.ORDER_NO = P.ORDER_NO
+          JOIN BANK_ACCOUNT A ON A.BANK_ACCOUNT_ID = D.BANK_ACCOUNT_ID JOIN FINANCIAL_INSTITUTION F ON F.INSTITUTION_CODE = A.BANK_CODE
+         WHERE D.PAY_METHOD = '무통장입금' AND D.APPROVAL_STATUS = '승인대기' AND O.ORDER_STATUS = '주문접수'
+         ORDER BY O.PAYMENT_DUE_AT, O.ORDER_NO
+         LIMIT 200
+    </select>
+
+    <!-- ── PG 웹훅 -->
+
+    <insert id="insertWebhook" useGeneratedKeys="true" keyProperty="webhookEventId" keyColumn="WEBHOOK_EVENT_ID">
+        INSERT INTO PG_WEBHOOK_EVENT (PG_PROVIDER, EVENT_ID, EVENT_TYPE, PAYLOAD, SIGNATURE_VALID_YN, PROCESS_STATUS, PROCESSED_AT)
+        SELECT #{provider}, #{eventId}, #{eventType}, #{payload}, #{signatureValid}, #{status}, #{processedAt} FROM DUAL
+         WHERE NOT EXISTS (SELECT 1 FROM PG_WEBHOOK_EVENT W WHERE W.PG_PROVIDER = #{provider} AND W.EVENT_ID = #{eventId})
+    </insert>
+
+    <select id="findWebhook" resultType="com.shop.order.DepositMapper$Webhook">
+        SELECT WEBHOOK_EVENT_ID, PROCESS_STATUS, RETRY_COUNT FROM PG_WEBHOOK_EVENT
+         WHERE PG_PROVIDER = #{provider} AND EVENT_ID = #{eventId} FOR UPDATE
+    </select>
+
+    <update id="webhookDone">
+        UPDATE PG_WEBHOOK_EVENT SET PROCESS_STATUS = #{status}, PAYMENT_DETAIL_ID = IFNULL(#{detailId}, PAYMENT_DETAIL_ID),
+               PROCESSED_AT = NOW(), LAST_ERROR = NULL
+         WHERE WEBHOOK_EVENT_ID = #{id} AND PROCESS_STATUS IN ('수신', '실패')
+    </update>
+
+    <!-- 실패면 다시 처리할 때마다 횟수 +1 (처음 실패는 0 → 다시 받을 때 1) -->
+    <update id="webhookFailed">
+        UPDATE PG_WEBHOOK_EVENT SET PROCESS_STATUS = '실패', PAYMENT_DETAIL_ID = IFNULL(#{detailId}, PAYMENT_DETAIL_ID),
+               LAST_ERROR = LEFT(#{error}, 500), RETRY_COUNT = IF(PROCESS_STATUS = '실패', RETRY_COUNT + 1, RETRY_COUNT)
+         WHERE WEBHOOK_EVENT_ID = #{id} AND PROCESS_STATUS IN ('수신', '실패')
+    </update>
+
+    <select id="findWebhooks" resultType="com.shop.order.DepositMapper$WebhookRow">
+        SELECT W.WEBHOOK_EVENT_ID, W.PG_PROVIDER AS PROVIDER, W.EVENT_ID, W.EVENT_TYPE, W.PROCESS_STATUS, W.RETRY_COUNT, W.LAST_ERROR,
+               P.ORDER_NO, W.CREATED_AT, W.PROCESSED_AT
+          FROM PG_WEBHOOK_EVENT W
+          LEFT JOIN PAYMENT_DETAIL D ON D.PAYMENT_DETAIL_ID = W.PAYMENT_DETAIL_ID
+          LEFT JOIN PAYMENT P ON P.PAYMENT_ID = D.PAYMENT_ID
+         <if test="status != null and status != ''">WHERE W.PROCESS_STATUS = #{status}</if>
+         ORDER BY W.WEBHOOK_EVENT_ID DESC LIMIT 200
+    </select>
+
+    <select id="findWebhookPayload" resultType="string">
+        SELECT PAYLOAD FROM PG_WEBHOOK_EVENT WHERE WEBHOOK_EVENT_ID = #{id} AND PROCESS_STATUS = '실패'
+    </select>
+
+    <!-- ── 환불 계좌 -->
+
+    <select id="findPendingRefunds" resultType="com.shop.order.DepositMapper$PendingRefund">
+        SELECT C.PAYMENT_CANCEL_ID, C.PAYMENT_DETAIL_ID, D.PAY_METHOD, C.CANCEL_METHOD, C.CANCEL_AMOUNT AS AMOUNT,
+               EXISTS (SELECT 1 FROM REFUND_ACCOUNT R WHERE R.PAYMENT_CANCEL_ID = C.PAYMENT_CANCEL_ID
+                          AND R.CONFIRM_STATUS IN ('본인확인완료', '제3자본인확인완료')) AS ACCOUNT_READY,
+               C.CREATED_AT AS REQUESTED_AT, D.PG_TID
+          FROM PAYMENT_CANCEL C JOIN PAYMENT_DETAIL D ON D.PAYMENT_DETAIL_ID = C.PAYMENT_DETAIL_ID
+          JOIN PAYMENT P ON P.PAYMENT_ID = D.PAYMENT_ID
+         WHERE P.ORDER_NO = #{orderNo} AND D.PAY_METHOD IN ('가상계좌', '무통장입금') AND C.CANCEL_STATUS IN ('요청', '처리중')
+         ORDER BY C.PAYMENT_CANCEL_ID
+    </select>
+
+    <select id="lockOrderOwner" resultType="com.shop.order.DepositMapper$OrderOwner">
+        SELECT ORDER_NO, MEMBER_ID, GUEST_ID, ORDERER_NAME FROM ORDERS WHERE ORDER_NO = #{orderNo} FOR UPDATE
+    </select>
+
+    <insert id="insertVerify" useGeneratedKeys="true" keyProperty="accountVerifyId" keyColumn="ACCOUNT_VERIFY_ID">
+        INSERT INTO ACCOUNT_VERIFICATION (MEMBER_ID, GUEST_ID, ORDER_NO, PAYMENT_CANCEL_ID, VERIFY_PURPOSE, BANK_CODE, ACCOUNT_NO_ENC,
+                                          ACCOUNT_HASH, INPUT_HOLDER_NAME, VERIFY_STATUS, REQUESTED_AT, EXPIRES_AT, IDEMPOTENCY_KEY,
+                                          CREATED_BY, UPDATED_BY)
+        VALUES (#{memberId}, #{guestId}, #{orderNo}, #{paymentCancelId}, '환불계좌확인', #{bankCode}, #{accountNoEnc},
+                #{accountHash}, #{holderName}, '요청', NOW(), NOW() + INTERVAL #{validMinutes} MINUTE, #{idempotencyKey}, #{by}, #{by})
+    </insert>
+
+    <update id="markTransferred">
+        UPDATE ACCOUNT_VERIFICATION SET VERIFY_STATUS = '송금완료', CODE_HASH = #{codeHash}, TRANSFER_MEMO = #{memo},
+               PROVIDER_TX_ID = #{txId}, TRANSFERRED_AT = NOW(), VERIFIED_HOLDER_NAME = #{holder}, UPDATED_BY = 'SYSTEM'
+         WHERE ACCOUNT_VERIFY_ID = #{id} AND VERIFY_STATUS = '요청'
+    </update>
+
+    <update id="markVerifyFailed">
+        UPDATE ACCOUNT_VERIFICATION SET VERIFY_STATUS = '실패', LAST_FAIL_REASON = #{reason}, UPDATED_BY = 'SYSTEM'
+         WHERE ACCOUNT_VERIFY_ID = #{id} AND VERIFY_STATUS IN ('요청', '송금완료')
+    </update>
+
+    <insert id="insertVerifyHistory">
+        INSERT INTO ACCOUNT_VERIFY_HISTORY (ACCOUNT_VERIFY_ID, EVENT_TYPE, BEFORE_STATUS, AFTER_STATUS, ATTEMPT_NO, RESULT,
+                                            FAIL_REASON_CODE, ACTOR_TYPE, ACCESS_IP, PROVIDER_RESPONSE_ID, OCCURRED_AT)
+        VALUES (#{id}, #{event}, #{before}, #{after}, #{attempt}, #{result}, #{failReason}, #{actor}, #{ip}, #{providerId}, NOW())
+    </insert>
+
+    <select id="findOpenVerifies" resultType="com.shop.order.DepositMapper$OpenVerify">
+        SELECT V.ACCOUNT_VERIFY_ID, V.PAYMENT_CANCEL_ID, V.VERIFY_STATUS, V.BANK_CODE, F.INSTITUTION_NAME AS BANK_NAME,
+               V.ACCOUNT_NO_ENC, V.ACCOUNT_HASH, V.INPUT_HOLDER_NAME, V.VERIFIED_HOLDER_NAME, V.CODE_HASH, V.FAIL_COUNT,
+               V.EXPIRES_AT, (V.EXPIRES_AT &lt; NOW()) AS EXPIRED
+          FROM ACCOUNT_VERIFICATION V JOIN FINANCIAL_INSTITUTION F ON F.INSTITUTION_CODE = V.BANK_CODE
+         WHERE V.ORDER_NO = #{orderNo} AND V.VERIFY_PURPOSE = '환불계좌확인' AND V.VERIFY_STATUS IN ('요청', '송금완료')
+         ORDER BY V.ACCOUNT_VERIFY_ID
+         <if test="lock">FOR UPDATE OF V</if>
+    </select>
+
+    <!-- 확인 시간이 지났는데 요청·송금완료로 남은 계좌 인증 (고객이 중간에 그만둠). SettingJobs가 만료로 닫음 (점검 A2) -->
+    <select id="expiredOpenVerifies" resultType="com.shop.order.DepositMapper$ExpiredVerify">
+        SELECT ACCOUNT_VERIFY_ID, VERIFY_STATUS, FAIL_COUNT FROM ACCOUNT_VERIFICATION
+         WHERE VERIFY_STATUS IN ('요청', '송금완료') AND EXPIRES_AT &lt; NOW() ORDER BY ACCOUNT_VERIFY_ID LIMIT #{limit}
+    </select>
+
+    <update id="cancelVerify">
+        UPDATE ACCOUNT_VERIFICATION SET VERIFY_STATUS = #{status}, UPDATED_BY = 'SYSTEM'
+         WHERE ACCOUNT_VERIFY_ID = #{id} AND VERIFY_STATUS IN ('요청', '송금완료')
+    </update>
+
+    <update id="addVerifyFail">
+        UPDATE ACCOUNT_VERIFICATION SET FAIL_COUNT = FAIL_COUNT + 1, LAST_FAIL_REASON = #{reason},
+               VERIFY_STATUS = IF(#{toFailed}, '실패', VERIFY_STATUS), UPDATED_BY = 'SYSTEM'
+         WHERE ACCOUNT_VERIFY_ID = #{id} AND VERIFY_STATUS = '송금완료'
+    </update>
+
+    <update id="verifyDone">
+        UPDATE ACCOUNT_VERIFICATION SET VERIFY_STATUS = '인증완료', VERIFIED_AT = NOW(), HOLDER_MATCH_RESULT = #{match}, UPDATED_BY = 'SYSTEM'
+         WHERE ACCOUNT_VERIFY_ID = #{id} AND VERIFY_STATUS = '송금완료'
+    </update>
+
+    <!-- 인증 결과·같은 결제취소·같은 계좌가 아니면 DB가 막음 (-20531) -->
+    <insert id="insertRefundAccount">
+        INSERT INTO REFUND_ACCOUNT (PAYMENT_CANCEL_ID, ACCOUNT_VERIFY_ID, MEMBER_ACCOUNT_ID, BANK_CODE, ACCOUNT_NO_ENC, ACCOUNT_HASH,
+                                    HOLDER_NAME, RECIPIENT_TYPE, CONFIRM_STATUS, REGISTERED_AT, CREATED_BY, UPDATED_BY)
+        VALUES (#{cancelId}, #{verifyId}, NULL, #{bankCode}, #{enc}, #{hash}, #{holder}, '본인', '본인확인완료', NOW(), #{by}, #{by})
+    </insert>
+
+    <!-- ── 관리자: 계좌 환불 -->
+
+    <sql id="transferCols">
+        C.PAYMENT_CANCEL_ID, P.ORDER_NO, O.ORDERER_NAME, C.CANCEL_AMOUNT AS AMOUNT, C.CREATED_AT AS REQUESTED_AT, C.REFUND_DUE_DATE,
+        (R.REFUND_ACCOUNT_ID IS NOT NULL) AS ACCOUNT_READY, F.INSTITUTION_NAME AS BANK_NAME, R.ACCOUNT_NO_ENC, R.HOLDER_NAME
+    </sql>
+    <sql id="transferFrom">
+          FROM PAYMENT_CANCEL C JOIN PAYMENT_DETAIL D ON D.PAYMENT_DETAIL_ID = C.PAYMENT_DETAIL_ID
+          JOIN PAYMENT P ON P.PAYMENT_ID = D.PAYMENT_ID JOIN ORDERS O ON O.ORDER_NO = P.ORDER_NO
+          LEFT JOIN REFUND_ACCOUNT R ON R.REFUND_ACCOUNT_ID = (
+                SELECT MAX(X.REFUND_ACCOUNT_ID) FROM REFUND_ACCOUNT X
+                 WHERE X.PAYMENT_CANCEL_ID = C.PAYMENT_CANCEL_ID AND X.CONFIRM_STATUS IN ('본인확인완료', '제3자본인확인완료'))
+          LEFT JOIN FINANCIAL_INSTITUTION F ON F.INSTITUTION_CODE = R.BANK_CODE
+    </sql>
+
+    <select id="findTransferQueue" resultType="com.shop.order.DepositMapper$TransferRow">
+        SELECT <include refid="transferCols"/>
+        <include refid="transferFrom"/>
+         WHERE C.CANCEL_METHOD = '계좌환불' AND C.CANCEL_STATUS IN ('요청', '처리중')
+         ORDER BY C.REFUND_DUE_DATE, C.PAYMENT_CANCEL_ID
+         LIMIT 200
+    </select>
+
+    <select id="lockTransfer" resultType="com.shop.order.DepositMapper$TransferRow">
+        SELECT <include refid="transferCols"/>
+        <include refid="transferFrom"/>
+         WHERE C.PAYMENT_CANCEL_ID = #{id} AND C.CANCEL_METHOD = '계좌환불' AND C.CANCEL_STATUS IN ('요청', '처리중')
+           FOR UPDATE OF C
+    </select>
+
+    <update id="transferDone">
+        UPDATE PAYMENT_CANCEL SET CANCEL_STATUS = '완료', CANCELED_AT = NOW(), REFUND_APPROVED_BY = #{adminId},
+               REFUND_TRANSFER_NO = #{transferNo}, UPDATED_BY = #{adminId}
+         WHERE PAYMENT_CANCEL_ID = #{id} AND CANCEL_STATUS IN ('요청', '처리중')
+    </update>
+
+    <select id="findCancelPayMethod" resultType="string">
+        SELECT D.PAY_METHOD FROM PAYMENT_CANCEL C JOIN PAYMENT_DETAIL D ON D.PAYMENT_DETAIL_ID = C.PAYMENT_DETAIL_ID
+         WHERE C.PAYMENT_CANCEL_ID = #{id}
+    </select>
+
+    <select id="findCancelOrderNo" resultType="string">
+        SELECT P.ORDER_NO FROM PAYMENT_CANCEL C JOIN PAYMENT_DETAIL D ON D.PAYMENT_DETAIL_ID = C.PAYMENT_DETAIL_ID
+          JOIN PAYMENT P ON P.PAYMENT_ID = D.PAYMENT_ID WHERE C.PAYMENT_CANCEL_ID = #{id}
+    </select>
+</mapper>

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!--
+  비회원. DB가 다시 확인: 휴대전화 인증을 끝낸 비회원만 주문 -20511 (TRG_ORDERS_GUEST), 비회원 하나는 주문 하나 (UQ_ORDERS_GUEST),
+  주문진행이면 이름·휴대폰 필수 (CK_GUEST_PURGE), 인증 성공 ⇔ 성공일시 (CK_GAUTH_DONE), 인증이력은 고치거나 지우지 않음 -20317
+-->
+<mapper namespace="com.shop.order.GuestMapper">
+
+    <insert id="insertGuest" useGeneratedKeys="true" keyProperty="guestId" keyColumn="GUEST_ID">
+        INSERT INTO GUEST (GUEST_STATUS, GUEST_NAME, GUEST_PHONE, GUEST_EMAIL, PHONE_VERIFIED_YN, PHONE_VERIFIED_AT, PHONE_AUTH_TX_ID,
+                           PRIVACY_PURGE_DATE, CREATED_BY, UPDATED_BY)
+        VALUES ('주문진행', #{name}, #{phone}, #{email}, 'Y', #{verifiedAt}, #{txId},
+                CURDATE() + INTERVAL #{privacyYears} YEAR, 'GUEST', 'GUEST')
+    </insert>
+
+    <insert id="insertAuth">
+        INSERT INTO GUEST_PHONE_AUTH (GUEST_ID, AUTH_PURPOSE, AUTH_METHOD, SUCCESS_YN, REQUESTED_AT, VERIFIED_AT, EXPIRES_AT,
+                                      ATTEMPT_COUNT, PROVIDER_TX_ID, ACCESS_IP, CREATED_BY)
+        VALUES (#{guestId}, #{purpose}, 'SMS_OTP', IF(#{success}, 'Y', 'N'), #{requestedAt}, #{verifiedAt}, #{expiresAt},
+                #{tries}, #{txId}, #{ip}, 'GUEST')
+    </insert>
+
+    <select id="findOrderNoByRequestKey" resultType="string">
+        SELECT O.ORDER_NO FROM ORDERS O JOIN GUEST G ON G.GUEST_ID = O.GUEST_ID
+         WHERE O.ORDER_REQUEST_KEY = #{requestKey} AND G.GUEST_PHONE = #{phone}
+    </select>
+
+    <select id="findForLookup" resultType="com.shop.order.GuestMapper$LookupRow">
+        SELECT O.ORDER_NO, G.GUEST_ID, G.GUEST_PHONE, G.GUEST_STATUS
+          FROM ORDERS O JOIN GUEST G ON G.GUEST_ID = O.GUEST_ID
+         WHERE O.ORDER_NO = #{orderNo}
+    </select>
+</mapper>

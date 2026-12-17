@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!--
+  마이페이지. DB가 다시 확인: 기본 배송지는 회원당 하나 (UX_ADDR_DEFAULT), 우편번호 5자리·휴대폰 숫자와 - (CK_ADDR_VALUES)
+  모든 수정·삭제에 회원ID 조건 (남의 배송지는 0행)
+-->
+<mapper namespace="com.shop.mypage.MypageMapper">
+
+    <select id="lockMember" resultType="long">
+        SELECT MEMBER_ID FROM MEMBER WHERE MEMBER_ID = #{memberId} FOR UPDATE
+    </select>
+
+    <select id="findAddresses" resultType="com.shop.mypage.MypageMapper$Address">
+        SELECT ADDRESS_ID, DEFAULT_YN = 'Y' AS IS_DEFAULT, ADDRESS_ALIAS AS ALIAS, RECEIVER_NAME, RECEIVER_PHONE, RECEIVER_TEL,
+               ZIPCODE, BASE_ADDRESS, DETAIL_ADDRESS, UPDATED_AT
+          FROM ADDRESS_BOOK WHERE MEMBER_ID = #{memberId}
+         ORDER BY DEFAULT_YN = 'Y' DESC, UPDATED_AT DESC, ADDRESS_ID DESC
+    </select>
+
+    <select id="countAddresses" resultType="int">
+        SELECT COUNT(*) FROM ADDRESS_BOOK WHERE MEMBER_ID = #{memberId}
+    </select>
+
+    <insert id="insertAddress" useGeneratedKeys="true" keyProperty="addressId" keyColumn="ADDRESS_ID">
+        INSERT INTO ADDRESS_BOOK (MEMBER_ID, DEFAULT_YN, ADDRESS_ALIAS, RECEIVER_NAME, ZIPCODE, BASE_ADDRESS, DETAIL_ADDRESS,
+                                  RECEIVER_TEL, RECEIVER_PHONE, CREATED_BY, UPDATED_BY)
+        VALUES (#{memberId}, 'N', #{alias}, #{receiverName}, #{zipcode}, #{baseAddress}, #{detailAddress},
+                #{receiverTel}, #{receiverPhone}, #{by}, #{by})
+    </insert>
+
+    <update id="updateAddress">
+        UPDATE ADDRESS_BOOK
+           SET ADDRESS_ALIAS = #{alias}, RECEIVER_NAME = #{receiverName}, ZIPCODE = #{zipcode}, BASE_ADDRESS = #{baseAddress},
+               DETAIL_ADDRESS = #{detailAddress}, RECEIVER_TEL = #{receiverTel}, RECEIVER_PHONE = #{receiverPhone},
+               UPDATED_BY = #{by}, UPDATED_AT = NOW()
+         WHERE ADDRESS_ID = #{addressId} AND MEMBER_ID = #{memberId}
+    </update>
+
+    <delete id="deleteAddress">
+        DELETE FROM ADDRESS_BOOK WHERE ADDRESS_ID = #{addressId} AND MEMBER_ID = #{memberId}
+    </delete>
+
+    <update id="clearDefault">
+        UPDATE ADDRESS_BOOK SET DEFAULT_YN = 'N', UPDATED_BY = #{by}
+         WHERE MEMBER_ID = #{memberId} AND DEFAULT_YN = 'Y'
+    </update>
+
+    <update id="setDefault">
+        UPDATE ADDRESS_BOOK SET DEFAULT_YN = 'Y', UPDATED_BY = #{by}, UPDATED_AT = NOW()
+         WHERE ADDRESS_ID = #{addressId} AND MEMBER_ID = #{memberId}
+    </update>
+
+    <update id="defaultNewest">
+        UPDATE ADDRESS_BOOK A
+          JOIN (SELECT ADDRESS_ID FROM ADDRESS_BOOK WHERE MEMBER_ID = #{memberId} ORDER BY UPDATED_AT DESC, ADDRESS_ID DESC LIMIT 1) N
+            ON N.ADDRESS_ID = A.ADDRESS_ID
+           SET A.DEFAULT_YN = 'Y', A.UPDATED_BY = #{by}
+         WHERE NOT EXISTS (SELECT 1 FROM (SELECT ADDRESS_ID FROM ADDRESS_BOOK WHERE MEMBER_ID = #{memberId} AND DEFAULT_YN = 'Y') D)
+    </update>
+
+    <!-- 적립 예정: 결제가 끝났고 아직 구매확정·취소 전인 주문의 남은 수량 몫 (주문 상세 '적립 예정'과 같은 식)
+         소멸 예정: soonDays일 안에 만료되는 적립·복원 건의 남은 금액 -->
+    <select id="findPointSummary" resultType="com.shop.mypage.MypageMapper$PointSummary">
+        SELECT M.TOTAL_POINT AS BALANCE,
+               (SELECT IFNULL(SUM(FLOOR(IFNULL(D.ITEM_POINT, 0) * (D.QUANTITY - IFNULL(D.CANCELED_QTY, 0) - IFNULL(D.RETURNED_QTY, 0)) / D.QUANTITY)), 0)
+                  FROM ORDERS O JOIN ORDER_DETAIL D ON D.ORDER_NO = O.ORDER_NO
+                 WHERE O.MEMBER_ID = M.MEMBER_ID AND O.ORDER_STATUS IN ('상품준비중', '배송중', '배송완료') AND D.QUANTITY &gt; 0) AS PENDING,
+               (SELECT IFNULL(SUM(S.REMAIN), 0) FROM (
+                    SELECT H.POINT_AMOUNT - IFNULL((SELECT SUM(U.DEDUCT_AMOUNT) FROM POINT_USE_DETAIL U WHERE U.SOURCE_POINT_HISTORY_ID = H.POINT_HISTORY_ID), 0) AS REMAIN
+                      FROM POINT_HISTORY H
+                     WHERE H.MEMBER_ID = #{memberId} AND H.POINT_TYPE IN ('적립', '복원')
+                       AND H.EXPIRE_DATE &gt;= CURDATE() AND H.EXPIRE_DATE &lt; CURDATE() + INTERVAL #{soonDays} DAY) S) AS EXPIRING_SOON,
+               (SELECT MIN(H.EXPIRE_DATE) FROM POINT_HISTORY H
+                 WHERE H.MEMBER_ID = M.MEMBER_ID AND H.POINT_TYPE IN ('적립', '복원') AND H.EXPIRE_DATE &gt;= CURDATE()
+                   AND H.POINT_AMOUNT &gt; IFNULL((SELECT SUM(U.DEDUCT_AMOUNT) FROM POINT_USE_DETAIL U WHERE U.SOURCE_POINT_HISTORY_ID = H.POINT_HISTORY_ID), 0)) AS NEXT_EXPIRE_DATE
+          FROM MEMBER M WHERE M.MEMBER_ID = #{memberId}
+    </select>
+
+    <select id="findPointHistory" resultType="com.shop.mypage.MypageMapper$PointRow">
+        SELECT H.POINT_HISTORY_ID, H.OCCURRED_AT, H.POINT_TYPE, H.POINT_AMOUNT, H.BALANCE_AFTER, H.REASON, H.ORDER_NO,
+               DATE(H.EXPIRE_DATE) AS EXPIRE_DATE,
+               IF(H.POINT_TYPE IN ('적립', '복원'),
+                  H.POINT_AMOUNT - IFNULL((SELECT SUM(U.DEDUCT_AMOUNT) FROM POINT_USE_DETAIL U WHERE U.SOURCE_POINT_HISTORY_ID = H.POINT_HISTORY_ID), 0),
+                  NULL) AS REMAIN
+          FROM POINT_HISTORY H
+         WHERE H.MEMBER_ID = #{memberId} AND H.POINT_TYPE &lt;&gt; '적립예정'
+         ORDER BY H.OCCURRED_AT DESC, H.POINT_HISTORY_ID DESC
+         LIMIT #{limit}
+    </select>
+</mapper>

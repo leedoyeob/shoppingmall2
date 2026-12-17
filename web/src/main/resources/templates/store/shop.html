@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="ko">
+<head th:replace="~{fragments :: head(${title})}"></head>
+<body>
+<th:block th:replace="~{fragments :: store}"></th:block>
+<div class="wrap">
+    <div class="list-hd"><h1 th:text="${title}">OUTER</h1><p th:text="${sub}">설명</p></div>
+    <div class="subnav">
+        <a th:href="@{/shop}" th:classappend="${cat == '' and q == ''} ? 'on'">ALL</a>
+        <a th:each="k : ${nav}" th:href="@{/shop(cat=${k})}" th:text="${k}" th:classappend="${cat == k} ? 'on'"></a>
+    </div>
+    <div class="toolbar">
+        <span>TOTAL <b th:text="${#lists.size(items)}">0</b> ITEMS</span>
+        <div class="sorts">
+            <a th:href="@{/shop(cat=${cat},q=${q},sort='new')}" th:classappend="${sort == 'new'} ? 'on'">신상품</a>
+            <a th:href="@{/shop(cat=${cat},q=${q},sort='best')}" th:classappend="${sort == 'best'} ? 'on'">인기순</a>
+            <a th:href="@{/shop(cat=${cat},q=${q},sort='low')}" th:classappend="${sort == 'low'} ? 'on'">낮은 가격</a>
+            <a th:href="@{/shop(cat=${cat},q=${q},sort='high')}" th:classappend="${sort == 'high'} ? 'on'">높은 가격</a>
+        </div>
+    </div>
+    <div class="grid">
+        <th:block th:each="x : ${items}"><a th:replace="~{fragments :: card(${x}, null)}"></a></th:block>
+    </div>
+    <p th:if="${#lists.isEmpty(items)}" style="text-align:center;padding:80px 0" class="muted">찾는 상품이 없어요.</p>
+</div>
+<footer th:replace="~{fragments :: footer}"></footer>
+</body>
+</html>

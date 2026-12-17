@@ -1,0 +1,349 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.shop.notify.NotifyMapper">
+
+    <select id="activeTemplates" resultType="com.shop.notify.NotifyMapper$Template">
+        SELECT TEMPLATE_CODE, EVENT_TYPE, CHANNEL, MESSAGE_KIND, TITLE, BODY FROM NOTIFICATION_TEMPLATE WHERE USE_YN = 'Y'
+    </select>
+
+    <!-- ── 알림을 만들 일 찾기: 발송요청키 = prefix + 키 꼬리. 이미 있으면 건너뜀 (UQ_NOTI_REQUEST가 두 번째 방어) ── -->
+
+    <!-- 결제완료: v1 고객명 · v2 주문번호 · v3 결제내역 (이메일: 첫 상품 외 n건, 결제 금액) -->
+    <select id="paidOrders" resultType="com.shop.notify.NotifyMapper$Event">
+        SELECT '결제완료', O.ORDER_NO, O.ORDER_NO, O.MEMBER_ID, O.GUEST_ID, O.ORDERER_PHONE_ENC, NULL, NULL, NULL, NULL,
+               O.ORDERER_NAME, O.ORDER_NO,
+               CONCAT((SELECT D.PRODUCT_NAME FROM ORDER_DETAIL D WHERE D.ORDER_NO = O.ORDER_NO ORDER BY D.ORDER_CODE LIMIT 1),
+                      IF((SELECT COUNT(*) FROM ORDER_DETAIL D WHERE D.ORDER_NO = O.ORDER_NO) > 1,
+                         CONCAT(' 외 ', (SELECT COUNT(*) FROM ORDER_DETAIL D WHERE D.ORDER_NO = O.ORDER_NO) - 1, '건'), ''),
+                      ' · ', FORMAT(O.FINAL_AMOUNT, 0), '원'), NULL
+          FROM ORDERS O JOIN PAYMENT P ON P.ORDER_NO = O.ORDER_NO
+         WHERE P.PAID_AT &gt;= #{since}
+           AND NOT EXISTS (SELECT 1 FROM NOTIFICATION N WHERE N.SEND_REQUEST_KEY = CONCAT(#{prefix}, O.ORDER_NO))
+         ORDER BY P.PAID_AT LIMIT 200
+    </select>
+
+    <!-- 발송: v1 주문번호 · v2 택배사 · v3 운송장번호 · v4 배송조회링크 (회수 상자는 빼고) -->
+    <select id="shippedBoxes" resultType="com.shop.notify.NotifyMapper$Event">
+        SELECT '발송', CONCAT(O.ORDER_NO, '|', D.DISPATCH_ID), O.ORDER_NO, O.MEMBER_ID, O.GUEST_ID, O.ORDERER_PHONE_ENC, NULL, D.DISPATCH_ID, NULL, NULL,
+               O.ORDER_NO, IFNULL(C.CARRIER_NAME, D.DELIVERY_METHOD), IFNULL(D.TRACKING_NO, '-'),
+               IFNULL(REPLACE(C.TRACKING_URL_TEMPLATE, '{운송장번호}', D.TRACKING_NO), '주문 상세에서 확인')
+          FROM DISPATCH D
+          JOIN SHIPMENT S ON S.SHIPMENT_ID = D.SHIPMENT_ID
+          JOIN ORDERS O ON O.ORDER_NO = S.ORDER_NO
+          LEFT JOIN CARRIER C ON C.CARRIER_CODE = D.CARRIER_CODE
+         WHERE D.SHIPPED_AT &gt;= #{since} AND D.SHIPMENT_TYPE &lt;&gt; '회수'
+           AND NOT EXISTS (SELECT 1 FROM NOTIFICATION N WHERE N.SEND_REQUEST_KEY = CONCAT(#{prefix}, O.ORDER_NO, '|', D.DISPATCH_ID))
+         ORDER BY D.SHIPPED_AT LIMIT 200
+    </select>
+
+    <!-- 배송완료: v1 주문번호 -->
+    <select id="deliveredBoxes" resultType="com.shop.notify.NotifyMapper$Event">
+        SELECT '배송완료', CONCAT(O.ORDER_NO, '|', D.DISPATCH_ID), O.ORDER_NO, O.MEMBER_ID, O.GUEST_ID, O.ORDERER_PHONE_ENC, NULL, D.DISPATCH_ID, NULL, NULL,
+               O.ORDER_NO, NULL, NULL, NULL
+          FROM DISPATCH D
+          JOIN SHIPMENT S ON S.SHIPMENT_ID = D.SHIPMENT_ID
+          JOIN ORDERS O ON O.ORDER_NO = S.ORDER_NO
+         WHERE D.DELIVERED_AT &gt;= #{since} AND D.SHIPMENT_TYPE &lt;&gt; '회수' AND D.SHIPMENT_STATUS = '배송완료'
+           AND NOT EXISTS (SELECT 1 FROM NOTIFICATION N WHERE N.SEND_REQUEST_KEY = CONCAT(#{prefix}, O.ORDER_NO, '|', D.DISPATCH_ID))
+         ORDER BY D.DELIVERED_AT LIMIT 200
+    </select>
+
+    <!-- 주문취소 (주문 전체): v1 주문번호 · v2 취소사유 -->
+    <select id="canceledOrders" resultType="com.shop.notify.NotifyMapper$Event">
+        SELECT '주문취소', O.ORDER_NO, O.ORDER_NO, O.MEMBER_ID, O.GUEST_ID, O.ORDERER_PHONE_ENC, NULL, NULL, NULL, NULL,
+               O.ORDER_NO, CASE O.CANCEL_TYPE WHEN '결제기한초과' THEN '결제 기한이 지남' ELSE O.CANCEL_TYPE END, NULL, NULL
+          FROM ORDERS O
+         WHERE O.CANCELED_AT &gt;= #{since}
+           AND NOT EXISTS (SELECT 1 FROM NOTIFICATION N WHERE N.SEND_REQUEST_KEY = CONCAT(#{prefix}, O.ORDER_NO))
+         ORDER BY O.CANCELED_AT LIMIT 200
+    </select>
+
+    <!-- 환불완료 (결제취소 한 건마다): v1 주문번호 · v2 환불금액 -->
+    <select id="refunds" resultType="com.shop.notify.NotifyMapper$Event">
+        SELECT '환불완료', CONCAT(O.ORDER_NO, '|', PC.PAYMENT_CANCEL_ID), O.ORDER_NO, O.MEMBER_ID, O.GUEST_ID, O.ORDERER_PHONE_ENC, NULL, NULL, NULL, NULL,
+               O.ORDER_NO, FORMAT(PC.CANCEL_AMOUNT, 0), NULL, NULL
+          FROM PAYMENT_CANCEL PC
+          JOIN PAYMENT_DETAIL PD ON PD.PAYMENT_DETAIL_ID = PC.PAYMENT_DETAIL_ID
+          JOIN PAYMENT P ON P.PAYMENT_ID = PD.PAYMENT_ID
+          JOIN ORDERS O ON O.ORDER_NO = P.ORDER_NO
+         WHERE PC.CANCEL_STATUS = '완료' AND PC.CANCELED_AT &gt;= #{since} AND PC.CANCEL_AMOUNT &gt; 0
+           AND NOT EXISTS (SELECT 1 FROM NOTIFICATION N WHERE N.SEND_REQUEST_KEY = CONCAT(#{prefix}, O.ORDER_NO, '|', PC.PAYMENT_CANCEL_ID))
+         ORDER BY PC.CANCELED_AT LIMIT 200
+    </select>
+
+    <!-- 교환·반품 승인 (회수기한이 정해짐): v1 신청유형 · v2 회수기한 -->
+    <select id="approvedClaims" resultType="com.shop.notify.NotifyMapper$Event">
+        SELECT '교환반품접수', CAST(C.CLAIM_ID AS CHAR), O.ORDER_NO, O.MEMBER_ID, O.GUEST_ID, O.ORDERER_PHONE_ENC, NULL, NULL, C.CLAIM_ID, NULL,
+               C.CLAIM_TYPE, DATE_FORMAT(C.RETURN_DUE_DATE, '%Y.%m.%d'), NULL, NULL
+          FROM CLAIM C JOIN ORDERS O ON O.ORDER_NO = C.ORDER_NO
+         WHERE C.CLAIM_TYPE IN ('반품', '교환') AND C.RETURN_DUE_DATE IS NOT NULL AND C.CLAIM_STATUS IN ('승인', '회수중')
+           AND C.UPDATED_AT &gt;= #{since}
+           AND NOT EXISTS (SELECT 1 FROM NOTIFICATION N WHERE N.SEND_REQUEST_KEY = CONCAT(#{prefix}, C.CLAIM_ID))
+         ORDER BY C.UPDATED_AT LIMIT 200
+    </select>
+
+    <!-- 재입고: v1 상품명 · v2 옵션 (색/사이즈) -->
+    <select id="restocked" resultType="com.shop.notify.NotifyMapper$Event">
+        SELECT '재입고', CAST(I.INTEREST_ID AS CHAR), NULL, I.MEMBER_ID, NULL, NULL, M.MEMBER_PHONE, NULL, NULL, I.INTEREST_ID,
+               P.PRODUCT_NAME, CONCAT(O.COLOR_NAME, '/', O.SIZE_NAME), NULL, NULL
+          FROM INTEREST I
+          JOIN PRODUCT P ON P.PRODUCT_ID = I.PRODUCT_ID
+          JOIN PRODUCT_OPTION O ON O.PRODUCT_ID = I.PRODUCT_ID AND O.OPTION_SEQ = I.OPTION_SEQ
+          JOIN MEMBER M ON M.MEMBER_ID = I.MEMBER_ID
+         WHERE I.INTEREST_TYPE = '재입고알림' AND I.ALERT_STATUS = '대기'
+           AND P.PRODUCT_STATUS = '판매중' AND O.OPTION_STATUS = '판매중' AND O.STOCK_QTY &gt; 0
+           AND M.MEMBER_STATUS = '정상' AND M.MEMBER_PHONE IS NOT NULL
+         ORDER BY I.INTEREST_ID LIMIT #{limit}
+    </select>
+
+    <!-- ── 회원 알림 (2026-12-12) ── -->
+
+    <!-- 그 회원의 최근 쇼핑정보 수신 동의(채널별)가 '동의'인지: DB 규칙 TRG_NOTI_RULES와 같은 판단 -->
+    <sql id="consentOf">
+        (SELECT A.AGREE_STATUS FROM TERMS_AGREEMENT A JOIN TERMS T ON T.TERMS_ID = A.TERMS_ID
+          WHERE A.MEMBER_ID = M.MEMBER_ID AND T.TERMS_TYPE = '쇼핑정보 수신' AND A.MARKETING_CHANNEL = #{channel}
+          ORDER BY A.AGREED_AT DESC, A.TERMS_AGREE_ID DESC LIMIT 1) = '동의'
+    </sql>
+
+    <!-- 쿠폰발급 (광고성): 받은 쿠폰이 아직 쓸 수 있고, 정상 회원이 그 채널에 동의한 경우만 -->
+    <select id="issuedCoupons" resultType="com.shop.notify.NotifyMapper$CouponEvent">
+        SELECT CAST(MC.MEMBER_COUPON_ID AS CHAR), MC.MEMBER_ID, MC.MEMBER_COUPON_ID, M.MEMBER_PHONE, C.COUPON_NAME
+          FROM MEMBER_COUPON MC
+          JOIN COUPON C ON C.COUPON_ID = MC.COUPON_ID
+          JOIN MEMBER M ON M.MEMBER_ID = MC.MEMBER_ID
+         WHERE MC.ISSUED_AT &gt;= #{since} AND MC.HOLD_STATUS = '사용가능' AND MC.EXPIRES_AT &gt; NOW()
+           AND M.MEMBER_STATUS = '정상' AND <include refid="consentOf"/>
+           AND NOT EXISTS (SELECT 1 FROM NOTIFICATION N WHERE N.SEND_REQUEST_KEY = CONCAT(#{prefix}, MC.MEMBER_COUPON_ID))
+         ORDER BY MC.MEMBER_COUPON_ID LIMIT 500
+    </select>
+
+    <!-- 적립금소멸예정 (이메일): v1 가장 빠른 만료일 · v2 days일 안에 사라질 남은 금액. 키 = 회원|그 만료일 -->
+    <select id="expiringPoints" resultType="com.shop.notify.NotifyMapper$Event">
+        SELECT '적립금소멸예정', CONCAT(X.MEMBER_ID, '|', DATE_FORMAT(X.FIRST_EXP, '%Y%m%d')), NULL, X.MEMBER_ID, NULL, NULL, NULL, NULL, NULL, NULL,
+               DATE_FORMAT(X.FIRST_EXP, '%Y.%m.%d'), FORMAT(X.AMT, 0), NULL, NULL
+          FROM (SELECT R.MEMBER_ID, MIN(R.EXPIRE_DATE) AS FIRST_EXP, SUM(R.REMAIN) AS AMT
+                  FROM (SELECT H.MEMBER_ID, H.EXPIRE_DATE,
+                               H.POINT_AMOUNT - IFNULL((SELECT SUM(U.DEDUCT_AMOUNT) FROM POINT_USE_DETAIL U
+                                                         WHERE U.SOURCE_POINT_HISTORY_ID = H.POINT_HISTORY_ID), 0) AS REMAIN
+                          FROM POINT_HISTORY H
+                         WHERE H.POINT_TYPE IN ('적립', '복원') AND H.EXPIRE_DATE &gt; NOW() AND H.EXPIRE_DATE &lt;= NOW() + INTERVAL #{days} DAY) R
+                 WHERE R.REMAIN &gt; 0
+                 GROUP BY R.MEMBER_ID) X
+          JOIN MEMBER M ON M.MEMBER_ID = X.MEMBER_ID
+         WHERE M.MEMBER_STATUS = '정상' AND M.MEMBER_EMAIL IS NOT NULL
+           AND NOT EXISTS (SELECT 1 FROM NOTIFICATION N
+                            WHERE N.SEND_REQUEST_KEY = CONCAT(#{prefix}, X.MEMBER_ID, '|', DATE_FORMAT(X.FIRST_EXP, '%Y%m%d')))
+         ORDER BY X.MEMBER_ID LIMIT 500
+    </select>
+
+    <!-- 휴면예정 (이메일): 휴면이 되기 days일 전. 안내한 뒤 다시 로그인했으면(안내일시 &lt; 마지막 로그인) 다음 휴면 전에 또 안내 -->
+    <select id="dormantSoon" resultType="com.shop.notify.NotifyMapper$Event">
+        SELECT '휴면예정', CONCAT(M.MEMBER_ID, '|', DATE_FORMAT(IFNULL(M.LAST_LOGIN_AT, M.JOINED_AT), '%Y%m%d%H%i%s')), NULL, M.MEMBER_ID, NULL,
+               NULL, NULL, NULL, NULL, NULL,
+               DATE_FORMAT(IFNULL(M.LAST_LOGIN_AT, M.JOINED_AT) + INTERVAL 6 MONTH, '%Y.%m.%d'), NULL, NULL, NULL
+          FROM MEMBER M
+         WHERE M.MEMBER_STATUS = '정상' AND M.MEMBER_EMAIL IS NOT NULL
+           AND IFNULL(M.LAST_LOGIN_AT, M.JOINED_AT) + INTERVAL 6 MONTH &lt;= NOW() + INTERVAL #{days} DAY
+           AND (M.DORMANT_NOTICE_AT IS NULL OR M.DORMANT_NOTICE_AT &lt; IFNULL(M.LAST_LOGIN_AT, M.JOINED_AT))
+           AND NOT EXISTS (SELECT 1 FROM NOTIFICATION N
+                            WHERE N.SEND_REQUEST_KEY = CONCAT(#{prefix}, M.MEMBER_ID, '|', DATE_FORMAT(IFNULL(M.LAST_LOGIN_AT, M.JOINED_AT), '%Y%m%d%H%i%s')))
+         ORDER BY M.MEMBER_ID LIMIT 500
+    </select>
+
+    <update id="markDormantNoticed">
+        UPDATE MEMBER SET DORMANT_NOTICE_AT = NOW(), UPDATED_BY = 'SYSTEM' WHERE MEMBER_ID = #{memberId} AND MEMBER_STATUS = '정상'
+    </update>
+
+    <select id="emailFor" resultType="com.shop.notify.NotifyMapper$EmailTarget">
+        SELECT (SELECT O.ORDERER_EMAIL_ENC FROM ORDERS O WHERE O.ORDER_NO = #{orderNo}),
+               (SELECT M.MEMBER_EMAIL FROM MEMBER M WHERE M.MEMBER_ID = #{memberId} AND M.MEMBER_STATUS = '정상')
+    </select>
+
+    <select id="adConsent" resultType="boolean">
+        SELECT IFNULL((SELECT A.AGREE_STATUS = '동의' FROM TERMS_AGREEMENT A JOIN TERMS T ON T.TERMS_ID = A.TERMS_ID
+                        WHERE (A.MEMBER_ID = N.MEMBER_ID OR A.GUEST_ID = N.GUEST_ID) AND T.TERMS_TYPE = '쇼핑정보 수신'
+                          AND A.MARKETING_CHANNEL = TT.CHANNEL
+                        ORDER BY A.AGREED_AT DESC, A.TERMS_AGREE_ID DESC LIMIT 1), FALSE)
+          FROM NOTIFICATION N JOIN NOTIFICATION_TEMPLATE TT ON TT.TEMPLATE_CODE = N.TEMPLATE_CODE
+         WHERE N.NOTIFICATION_ID = #{id}
+    </select>
+
+    <insert id="insert">
+        INSERT INTO NOTIFICATION (TEMPLATE_CODE, SEND_REQUEST_KEY, RETRY_OF_ID, RETRY_NO, MEMBER_ID, GUEST_ID, RECEIVER_PHONE, RECEIVER_EMAIL,
+                                  ORDER_NO, DISPATCH_ID, CLAIM_ID, INTEREST_ID, MEMBER_COUPON_ID, SENT_TITLE, SENT_BODY, SEND_STATUS, REQUESTED_AT, ADMIN_ID,
+                                  CREATED_BY, UPDATED_BY)
+        VALUES (#{n.templateCode}, #{n.requestKey}, #{n.retryOfId}, #{n.retryNo}, #{n.memberId}, #{n.guestId}, #{n.phone}, #{n.email},
+                #{n.orderNo}, #{n.dispatchId}, #{n.claimId}, #{n.interestId}, #{n.memberCouponId}, #{n.title}, #{n.body}, '요청', NOW(), #{n.adminId},
+                IFNULL(#{n.adminId}, 'SYSTEM'), IFNULL(#{n.adminId}, 'SYSTEM'))
+    </insert>
+
+    <update id="markInterestSent">
+        UPDATE INTEREST SET ALERT_STATUS = '발송완료', UPDATED_BY = 'SYSTEM'
+         WHERE INTEREST_ID = #{interestId} AND INTEREST_TYPE = '재입고알림' AND ALERT_STATUS = '대기'
+    </update>
+
+    <!-- ── 보내기 ── -->
+
+    <select id="lockRequested" resultType="com.shop.notify.NotifyMapper$Outgoing">
+        SELECT N.NOTIFICATION_ID, T.CHANNEL, T.MESSAGE_KIND, N.RECEIVER_PHONE, N.RECEIVER_EMAIL, N.SENT_TITLE, N.SENT_BODY
+          FROM NOTIFICATION N JOIN NOTIFICATION_TEMPLATE T ON T.TEMPLATE_CODE = N.TEMPLATE_CODE
+         WHERE N.SEND_STATUS = '요청'
+           AND (T.MESSAGE_KIND &lt;&gt; '광고성' OR HOUR(NOW()) BETWEEN 8 AND 20)   <!-- 광고성은 밤 9시 ~ 아침 8시에 보내지 않고 아침까지 둠 -->
+         ORDER BY N.NOTIFICATION_ID LIMIT #{limit}
+           FOR UPDATE OF N SKIP LOCKED
+    </select>
+
+    <update id="markAccepted">
+        UPDATE NOTIFICATION SET SEND_STATUS = '접수', ACCEPTED_AT = NOW(), EXTERNAL_MESSAGE_ID = #{externalId}, UPDATED_BY = 'SYSTEM'
+         WHERE NOTIFICATION_ID = #{id} AND SEND_STATUS = '요청'
+    </update>
+
+    <update id="markFailed">
+        UPDATE NOTIFICATION SET SEND_STATUS = '실패', COMPLETED_AT = NOW(), FAIL_KIND = #{kind}, FAIL_REASON = #{reason}, UPDATED_BY = 'SYSTEM'
+         WHERE NOTIFICATION_ID = #{id} AND SEND_STATUS IN ('요청', '접수')
+    </update>
+
+    <select id="lockAccepted" resultType="com.shop.notify.NotifyMapper$Accepted">
+        SELECT NOTIFICATION_ID, EXTERNAL_MESSAGE_ID FROM NOTIFICATION WHERE SEND_STATUS = '접수'
+         ORDER BY NOTIFICATION_ID LIMIT #{limit} FOR UPDATE SKIP LOCKED
+    </select>
+
+    <update id="markSucceeded">
+        UPDATE NOTIFICATION SET SEND_STATUS = '성공', COMPLETED_AT = NOW(), UPDATED_BY = 'SYSTEM'
+         WHERE NOTIFICATION_ID = #{id} AND SEND_STATUS = '접수'
+    </update>
+
+    <!-- ── 재시도 ── -->
+
+    <sql id="failedCols">
+        SELECT N.NOTIFICATION_ID, N.TEMPLATE_CODE, N.SEND_REQUEST_KEY, N.RETRY_NO, N.MEMBER_ID, N.GUEST_ID, N.RECEIVER_PHONE, N.RECEIVER_EMAIL,
+               N.ORDER_NO, N.DISPATCH_ID, N.CLAIM_ID, N.INTEREST_ID, N.MEMBER_COUPON_ID, N.SENT_TITLE, N.SENT_BODY, N.FAIL_KIND, N.COMPLETED_AT,
+               EXISTS (SELECT 1 FROM NOTIFICATION R WHERE R.RETRY_OF_ID = N.NOTIFICATION_ID),
+               (SELECT O.ORDERER_PHONE_ENC FROM ORDERS O WHERE O.ORDER_NO = N.ORDER_NO),
+               (SELECT M.MEMBER_PHONE FROM MEMBER M WHERE M.MEMBER_ID = N.MEMBER_ID)
+          FROM NOTIFICATION N
+    </sql>
+
+    <select id="retryable" resultType="com.shop.notify.NotifyMapper$Failed">
+        <include refid="failedCols"/>
+         WHERE N.SEND_STATUS = '실패' AND N.FAIL_KIND = '일시' AND N.RETRY_NO &lt; #{maxRetry}
+           AND N.COMPLETED_AT &lt;= NOW() - INTERVAL #{delaySeconds} SECOND
+           AND N.COMPLETED_AT &gt;= NOW() - INTERVAL 1 DAY
+           AND NOT EXISTS (SELECT 1 FROM NOTIFICATION R WHERE R.RETRY_OF_ID = N.NOTIFICATION_ID)
+         ORDER BY N.NOTIFICATION_ID LIMIT #{limit}
+    </select>
+
+    <select id="findFailed" resultType="com.shop.notify.NotifyMapper$Failed">
+        <include refid="failedCols"/> WHERE N.NOTIFICATION_ID = #{id}
+    </select>
+
+    <!-- ── 고객 ── -->
+
+    <select id="mine" resultType="com.shop.notify.NotifyMapper$MyNotification">
+        SELECT N.NOTIFICATION_ID, T.EVENT_TYPE, T.CHANNEL, N.SEND_STATUS, N.SENT_BODY, N.REQUESTED_AT, N.COMPLETED_AT, N.ORDER_NO
+          FROM NOTIFICATION N JOIN NOTIFICATION_TEMPLATE T ON T.TEMPLATE_CODE = N.TEMPLATE_CODE
+         WHERE N.MEMBER_ID = #{memberId}
+           AND NOT EXISTS (SELECT 1 FROM NOTIFICATION R WHERE R.RETRY_OF_ID = N.NOTIFICATION_ID)
+           AND N.SENT_BODY &lt;&gt; '(파기)'
+         ORDER BY N.REQUESTED_AT DESC, N.NOTIFICATION_ID DESC LIMIT #{limit}
+    </select>
+
+    <select id="myRestocks" resultType="com.shop.notify.NotifyMapper$RestockRow">
+        SELECT I.INTEREST_ID, I.PRODUCT_ID, I.OPTION_SEQ, P.PRODUCT_NAME, O.COLOR_NAME, O.SIZE_NAME,
+               (SELECT IM.IMAGE_URL FROM PRODUCT_IMAGE IM WHERE IM.PRODUCT_ID = P.PRODUCT_ID AND IM.IMAGE_TYPE = '대표' AND IM.DISPLAY_YN = 'Y'
+                 ORDER BY IM.SORT_ORDER LIMIT 1),
+               I.ALERT_STATUS, P.PRODUCT_STATUS = '판매중' AND O.OPTION_STATUS = '판매중' AND O.STOCK_QTY &gt; 0, I.CREATED_AT,
+               CASE WHEN I.ALERT_STATUS = '발송완료' THEN I.UPDATED_AT END
+          FROM INTEREST I
+          JOIN PRODUCT P ON P.PRODUCT_ID = I.PRODUCT_ID
+          JOIN PRODUCT_OPTION O ON O.PRODUCT_ID = I.PRODUCT_ID AND O.OPTION_SEQ = I.OPTION_SEQ
+         WHERE I.MEMBER_ID = #{memberId} AND I.INTEREST_TYPE = '재입고알림' AND I.ALERT_STATUS IN ('대기', '발송완료')
+         ORDER BY I.ALERT_STATUS = '대기' DESC, I.INTEREST_ID DESC LIMIT 100
+    </select>
+
+    <select id="waitingOptions" resultType="com.shop.notify.RestockController$RestockState">
+        SELECT INTEREST_ID, PRODUCT_ID, OPTION_SEQ FROM INTEREST
+         WHERE MEMBER_ID = #{memberId} AND PRODUCT_ID = #{productId} AND INTEREST_TYPE = '재입고알림' AND ALERT_STATUS = '대기'
+    </select>
+
+    <select id="optionState" resultType="com.shop.notify.NotifyMapper$OptionState">
+        SELECT P.PRODUCT_STATUS, O.OPTION_STATUS, O.STOCK_QTY
+          FROM PRODUCT P JOIN PRODUCT_OPTION O ON O.PRODUCT_ID = P.PRODUCT_ID
+         WHERE P.PRODUCT_ID = #{productId} AND O.OPTION_SEQ = #{optionSeq}
+    </select>
+
+    <select id="countWaiting" resultType="int">
+        SELECT COUNT(*) FROM INTEREST WHERE MEMBER_ID = #{memberId} AND INTEREST_TYPE = '재입고알림' AND ALERT_STATUS = '대기'
+    </select>
+
+    <select id="findWaiting" resultType="long">
+        SELECT INTEREST_ID FROM INTEREST
+         WHERE MEMBER_ID = #{memberId} AND PRODUCT_ID = #{productId} AND OPTION_SEQ = #{optionSeq}
+           AND INTEREST_TYPE = '재입고알림' AND ALERT_STATUS = '대기'
+    </select>
+
+    <insert id="insertRestock">
+        INSERT INTO INTEREST (MEMBER_ID, PRODUCT_ID, OPTION_SEQ, INTEREST_TYPE, ALERT_STATUS, CREATED_BY, UPDATED_BY)
+        VALUES (#{memberId}, #{productId}, #{optionSeq}, '재입고알림', '대기', CONCAT('member:', #{memberId}), CONCAT('member:', #{memberId}))
+    </insert>
+
+    <update id="cancelRestock">
+        UPDATE INTEREST SET ALERT_STATUS = '취소', UPDATED_BY = CONCAT('member:', #{memberId})
+         WHERE INTEREST_ID = #{interestId} AND MEMBER_ID = #{memberId} AND INTEREST_TYPE = '재입고알림' AND ALERT_STATUS = '대기'
+    </update>
+
+    <!-- ── 관리자 ── -->
+
+    <sql id="adminWhere">
+        <where>
+            <if test="f.status != null">AND N.SEND_STATUS = #{f.status}</if>
+            <if test="f.eventType != null">AND T.EVENT_TYPE = #{f.eventType}</if>
+            <if test="f.q != null">AND (N.ORDER_NO = #{f.q} OR N.RECEIVER_PHONE = #{f.q}
+                                     OR N.MEMBER_ID = (SELECT M2.MEMBER_ID FROM MEMBER M2 WHERE M2.LOGIN_ID = #{f.q}))</if>
+        </where>
+    </sql>
+
+    <select id="findForAdmin" resultType="com.shop.notify.NotifyMapper$AdminRow">
+        SELECT N.NOTIFICATION_ID, N.TEMPLATE_CODE, T.EVENT_TYPE, T.CHANNEL, N.SEND_STATUS, N.RETRY_NO, N.RETRY_OF_ID, N.MEMBER_ID, M.LOGIN_ID, N.GUEST_ID,
+               CASE WHEN N.RECEIVER_PHONE IS NULL OR N.RECEIVER_PHONE = '(파기)' THEN N.RECEIVER_PHONE
+                    ELSE CONCAT(SUBSTRING_INDEX(N.RECEIVER_PHONE, '-', 1), '-****-', SUBSTRING_INDEX(N.RECEIVER_PHONE, '-', -1)) END,
+               N.ORDER_NO, N.SENT_BODY, N.REQUESTED_AT, N.ACCEPTED_AT, N.COMPLETED_AT, N.FAIL_KIND, N.FAIL_REASON, N.ADMIN_ID,
+               EXISTS (SELECT 1 FROM NOTIFICATION R WHERE R.RETRY_OF_ID = N.NOTIFICATION_ID)
+          FROM NOTIFICATION N
+          JOIN NOTIFICATION_TEMPLATE T ON T.TEMPLATE_CODE = N.TEMPLATE_CODE
+          LEFT JOIN MEMBER M ON M.MEMBER_ID = N.MEMBER_ID
+        <include refid="adminWhere"/>
+         ORDER BY N.NOTIFICATION_ID DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="countForAdmin" resultType="int">
+        SELECT COUNT(*) FROM NOTIFICATION N JOIN NOTIFICATION_TEMPLATE T ON T.TEMPLATE_CODE = N.TEMPLATE_CODE <include refid="adminWhere"/>
+    </select>
+
+    <select id="statusCounts" resultType="com.shop.notify.NotifyMapper$StatusCount">
+        SELECT S.ST, IFNULL(SUM(N.REQUESTED_AT &gt;= CURDATE()), 0), COUNT(N.NOTIFICATION_ID)
+          FROM (SELECT '요청' ST UNION ALL SELECT '확인필요' UNION ALL SELECT '접수' UNION ALL SELECT '성공' UNION ALL SELECT '실패') S
+          LEFT JOIN NOTIFICATION N ON N.SEND_STATUS = S.ST
+         GROUP BY S.ST
+    </select>
+
+    <select id="restockWaiting" resultType="com.shop.notify.NotifyMapper$RestockWaiting">
+        SELECT I.PRODUCT_ID, I.OPTION_SEQ, P.PRODUCT_NAME, O.COLOR_NAME, O.SIZE_NAME, O.OPTION_STATUS, O.STOCK_QTY, COUNT(*), MIN(I.CREATED_AT)
+          FROM INTEREST I
+          JOIN PRODUCT P ON P.PRODUCT_ID = I.PRODUCT_ID
+          JOIN PRODUCT_OPTION O ON O.PRODUCT_ID = I.PRODUCT_ID AND O.OPTION_SEQ = I.OPTION_SEQ
+         WHERE I.INTEREST_TYPE = '재입고알림' AND I.ALERT_STATUS = '대기'
+         GROUP BY I.PRODUCT_ID, I.OPTION_SEQ, P.PRODUCT_NAME, O.COLOR_NAME, O.SIZE_NAME, O.OPTION_STATUS, O.STOCK_QTY
+         ORDER BY COUNT(*) DESC, MIN(I.CREATED_AT) LIMIT #{limit}
+    </select>
+
+    <select id="templates" resultType="com.shop.notify.NotifyMapper$TemplateRow">
+        SELECT T.TEMPLATE_CODE, T.EVENT_TYPE, T.CHANNEL, T.MESSAGE_KIND, T.TITLE, T.BODY, T.KAKAO_TEMPLATE_CODE, T.USE_YN,
+               (SELECT COUNT(*) FROM NOTIFICATION N WHERE N.TEMPLATE_CODE = T.TEMPLATE_CODE AND N.REQUESTED_AT &gt;= NOW() - INTERVAL 30 DAY),
+               (SELECT COUNT(*) FROM NOTIFICATION N WHERE N.TEMPLATE_CODE = T.TEMPLATE_CODE AND N.SEND_STATUS = '실패' AND N.REQUESTED_AT &gt;= NOW() - INTERVAL 30 DAY)
+          FROM NOTIFICATION_TEMPLATE T
+         ORDER BY T.USE_YN DESC, FIELD(T.EVENT_TYPE, '주문접수', '입금안내', '결제완료', '발송', '배송완료', '배송지연', '배송문제', '주문취소',
+                  '교환반품접수', '환불완료', '재입고', '쿠폰발급', '적립금소멸예정', '휴면예정', '광고'), T.CHANNEL
+    </select>
+</mapper>

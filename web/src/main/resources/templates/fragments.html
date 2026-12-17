@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="ko">
+<head th:fragment="head(title)">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="csrf" th:content="${csrf}">
+    <title th:text="${title} + ' | PORTFOLIO'">PORTFOLIO</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable.min.css">
+    <link rel="stylesheet" href="/css/site.css">
+</head>
+<body>
+
+<th:block th:fragment="store">
+<div class="demobar" th:if="${demo}">포트폴리오 데모 사이트예요 · 실제 결제·배송은 일어나지 않아요<th:block th:if="${!#strings.isEmpty(demoReset)}"> · 데이터는 <span th:text="${demoReset}"></span> 처음으로 돌아가요</th:block> · <a href="https://github.com/leedoyeob/shoppingmall2" target="_blank" rel="noopener">소스 보기 ↗</a></div>
+<div class="notice">5만원 이상 무료배송 · 골드 회원 10% 할인 · 평일 오후 2시 결제까지 당일 출고</div>
+<header class="top">
+    <div class="wrap hd">
+        <div class="left">
+            <a href="/shop?cat=BEST">BEST</a><a href="/shop?cat=NEW">NEW</a><a href="/shop?cat=SALE">SALE</a>
+        </div>
+        <a class="logo" href="/">PORTFOLIO</a>
+        <div class="right">
+            <form class="search" action="/shop"><input name="q" placeholder="SEARCH" aria-label="상품 검색"></form>
+            <th:block th:if="${me != null}">
+                <a href="/my">MY</a>
+                <form method="post" th:action="@{/logout}" style="display:inline"><button class="linkbtn">LOGOUT</button></form>
+            </th:block>
+            <a th:if="${me == null}" href="/login">LOGIN</a>
+            <a th:if="${me == null}" href="/join">JOIN</a>
+            <a href="/cart">CART<span class="cart-n" th:text="${cartCount}">0</span></a>
+        </div>
+    </div>
+    <nav class="cats wrap">
+        <a href="/shop?cat=BEST">BEST</a>
+        <a href="/shop?cat=NEW">NEW</a>
+        <a th:each="k : ${nav}" th:href="@{/shop(cat=${k})}" th:text="${k}">OUTER</a>
+        <a class="hot" href="/shop?cat=SALE">SALE</a>
+    </nav>
+</header>
+</th:block>
+
+<th:block th:fragment="admin">
+<div class="demobar" th:if="${demo}">포트폴리오 데모 사이트예요 · 실제 결제·배송은 일어나지 않아요<th:block th:if="${!#strings.isEmpty(demoReset)}"> · 데이터는 <span th:text="${demoReset}"></span> 처음으로 돌아가요</th:block> · <a href="https://github.com/leedoyeob/shoppingmall2" target="_blank" rel="noopener">소스 보기 ↗</a></div>
+<header class="top admin">
+    <div class="wrap hd">
+        <div class="left adm-nav" th:if="${adm != null}">
+            <a href="/admin">현황</a><a href="/admin/orders">주문</a><a href="/admin/claims">교환·반품</a><a href="/admin/products">상품·재고</a><a href="/admin/coupons">쿠폰</a><a href="/admin/members">회원</a><a href="/" target="_blank">쇼핑몰 ↗</a>
+        </div>
+        <div class="left" th:unless="${adm != null}"></div>
+        <a class="logo" href="/admin">PORTFOLIO ADMIN</a>
+        <div class="right" th:if="${adm != null}">
+            <span th:text="${adm.name} + ' (' + ${adm.id} + ')'">이름</span>
+            <form method="post" th:action="@{/admin/logout}" style="display:inline"><button class="linkbtn">LOGOUT</button></form>
+        </div>
+    </div>
+</header>
+</th:block>
+
+<!-- 마이페이지 왼쪽 메뉴: tab = home·orders·claims·coupons·points·profile·addresses·withdraw -->
+<aside th:fragment="mynav(tab)" class="mynav">
+    <a href="/my" class="hd">MY PAGE</a>
+    <h6>쇼핑</h6>
+    <a href="/my/orders" th:classappend="${tab == 'orders'} ? on">주문 내역</a>
+    <a href="/my/claims" th:classappend="${tab == 'claims'} ? on">교환·반품</a>
+    <h6>혜택</h6>
+    <a href="/my/coupons" th:classappend="${tab == 'coupons'} ? on">쿠폰함</a>
+    <a href="/my/points" th:classappend="${tab == 'points'} ? on">적립금</a>
+    <h6>회원정보</h6>
+    <a href="/my/profile" th:classappend="${tab == 'profile'} ? on">정보 수정 · 비밀번호</a>
+    <a href="/my/addresses" th:classappend="${tab == 'addresses'} ? on">배송지 관리</a>
+    <a href="/my/withdraw" th:classappend="${tab == 'withdraw'} ? on" class="sub">회원 탈퇴</a>
+</aside>
+
+<th:block th:fragment="flash">
+    <div class="flash ok" th:if="${msg}" th:text="${msg}"></div>
+    <div class="flash err" th:if="${err}" th:text="${err}"></div>
+</th:block>
+
+<!-- 상품 카드: x = 상품 (StoreController.CARD), rank = 순위(없으면 null) -->
+<a th:fragment="card(x, rank)" class="card" th:href="@{/products/{id}(id=${x.PRODUCT_ID})}">
+    <div class="ph">
+        <span class="rank" th:if="${rank != null}" th:text="${rank}">1</span>
+        <img th:src="${x.IMG1} ?: ('/img/p/' + ${x.PRODUCT_ID} + '.svg')" th:alt="${x.NAME}" loading="lazy">
+        <img class="alt" th:if="${x.IMG2}" th:src="${x.IMG2}" alt="" loading="lazy">
+        <div class="soldout" th:if="${x.PRODUCT_STATUS == '품절' or x.STOCK == 0}">SOLD OUT</div>
+    </div>
+    <div class="nm"><span class="tag" th:if="${x.TAG}" th:classappend="${x.TAG == '강력추천' or x.TAG == '1+1'} ? 'red'" th:text="${x.TAG}">태그</span><span th:text="${x.NAME}">상품명</span></div>
+    <div class="sm" th:if="${x.SUMMARY}" th:text="${x.SUMMARY}">요약</div>
+    <div class="pr">
+        <span class="dc" th:if="${x.DISCOUNT > 0}" th:text="${x.DISCOUNT} + '%'">10%</span>
+        <span th:text="${#numbers.formatInteger(x.SALE_PRICE,1,'COMMA')}">0</span>
+        <span class="was" th:if="${x.DISCOUNT > 0}" th:text="${#numbers.formatInteger(x.ORIGINAL_PRICE,1,'COMMA')}">0</span>
+    </div>
+    <div class="chips">
+        <i th:each="c : ${x.COLOR_LIST}" th:style="'background:' + ${@palette.hex(c)}" th:title="${c}"></i>
+        <em th:if="${#lists.size(x.COLOR_LIST) > 1}" th:text="${#lists.size(x.COLOR_LIST)} + 'color'"></em>
+    </div>
+</a>
+
+<footer class="ft" th:fragment="footer">
+    <div class="wrap">
+        <div class="cols">
+            <div>
+                <h5>C/S CENTER</h5>
+                <div class="tel">1588-0000</div>
+                <div>평일 10:00 – 17:00 · 점심 12:30 – 13:30<br>주말 · 공휴일 휴무</div>
+            </div>
+            <div><h5>ACCOUNT</h5><a href="/login">로그인</a><a href="/join">회원가입</a><a href="/my/orders">주문 조회</a><a href="/cart">장바구니</a></div>
+            <div><h5>SHOP</h5><a href="/shop?cat=NEW">신상품</a><a href="/shop?cat=BEST">베스트</a><a href="/shop?cat=SALE">세일</a></div>
+            <div><h5>HELP</h5><a href="/">공지사항</a><a href="/terms">이용약관</a><a href="/terms#privacy"><b>개인정보처리방침</b></a><a href="/my/claims">교환 · 반품 신청</a><a href="/admin">관리자</a></div>
+        </div>
+        <div class="biz">
+            <span class="logo">PORTFOLIO</span><br>
+            데이터베이스 설계 포트폴리오용 데모 쇼핑몰입니다. 실제로 상품을 팔거나 결제하지 않습니다.<br>
+            상품 사진: Unsplash (Unsplash License) · 사진 속 옷은 상품 분위기를 보여 주는 예시입니다. · © PORTFOLIO
+        </div>
+    </div>
+</footer>
+</body>
+</html>

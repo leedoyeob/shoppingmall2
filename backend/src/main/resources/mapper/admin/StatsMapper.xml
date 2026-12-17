@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.shop.admin.stats.StatsMapper">
+
+    <!-- ── 지금 (원본에서 바로) ── -->
+
+    <select id="today" resultType="com.shop.admin.stats.StatsMapper$Today">
+        SELECT BASE_DATE, PAY_AMOUNT, PAY_COUNT, REFUND_AMOUNT, NET_SALES, CANCEL_REQUESTS, EXCHANGE_REQUESTS, RETURN_REQUESTS,
+               SHIPPED_COUNT, DELIVERED_COUNT, NEW_PROBLEMS, OPEN_PROBLEMS, OVERDUE_PROBLEMS
+          FROM V_TODAY_SUMMARY
+    </select>
+
+    <select id="refreshStatus" resultType="com.shop.admin.stats.StatsMapper$RefreshStatus">
+        SELECT BASE_AT, LAST_SUCCESS_AT, DATA_AS_OF, LAST_RUN_STATUS, LAST_FAILED_AT, LAST_ERROR_CODE, SHOWING_OLD_YN, DELAYED_YN
+          FROM V_STATS_REFRESH_STATUS
+    </select>
+
+    <select id="alerts" resultType="com.shop.admin.stats.StatsMapper$Alert">
+        SELECT ALERT_TYPE, SORT_NO, ALERT_COUNT, OLDEST_AT FROM V_OPS_ALERT ORDER BY SORT_NO
+    </select>
+
+    <select id="hourly" resultType="com.shop.admin.stats.StatsMapper$Hourly">
+        SELECT HOUR_OF_DAY, TODAY_COUNT, AVG_7DAYS FROM V_HOURLY_PAYMENT ORDER BY HOUR_OF_DAY
+    </select>
+
+    <!-- ── 기간 (요약 표) ── -->
+
+    <select id="dailySales" resultType="com.shop.admin.stats.StatsMapper$DailySales">
+        SELECT SALES_DATE, SUM(PAY_AMOUNT), SUM(REFUND_AMOUNT), SUM(NET_SALES), SUM(PAY_COUNT), SUM(ORDER_COUNT), SUM(REFUND_COUNT),
+               SUM(USED_POINT), SUM(PRODUCT_AMOUNT),
+               SUM(LIST_DISCOUNT + SPECIAL_DISCOUNT + PRODUCT_COUPON_DISCOUNT + ORDER_COUPON_DISCOUNT + GRADE_DISCOUNT), SUM(SHIPPING_FEE)
+          FROM MV_DAILY_SALES
+         WHERE SALES_DATE BETWEEN #{from} AND #{to}
+         GROUP BY SALES_DATE ORDER BY SALES_DATE
+    </select>
+
+    <select id="byMethod" resultType="com.shop.admin.stats.StatsMapper$Share">
+        SELECT PAY_METHOD, SUM(PAY_AMOUNT), SUM(REFUND_AMOUNT), SUM(NET_SALES)
+          FROM MV_DAILY_SALES_METHOD
+         WHERE SALES_DATE BETWEEN #{from} AND #{to}
+         GROUP BY PAY_METHOD ORDER BY SUM(NET_SALES) DESC
+    </select>
+
+    <select id="byChannel" resultType="com.shop.admin.stats.StatsMapper$Share">
+        SELECT ORDER_CHANNEL, SUM(PAY_AMOUNT), SUM(REFUND_AMOUNT), SUM(NET_SALES)
+          FROM MV_DAILY_SALES
+         WHERE SALES_DATE BETWEEN #{from} AND #{to}
+         GROUP BY ORDER_CHANNEL ORDER BY SUM(NET_SALES) DESC
+    </select>
+
+    <select id="productRank" resultType="com.shop.admin.stats.StatsMapper$ProductRank">
+        SELECT S.PRODUCT_ID, MAX(S.PRODUCT_CODE), MAX(S.PRODUCT_NAME), MAX(S.TOP_CATEGORY), SUM(S.PAID_QTY), SUM(S.NET_QTY),
+               SUM(S.NET_AMOUNT), SUM(S.PROFIT), SUM(S.REFUND_QTY),
+               (SELECT I.IMAGE_URL FROM PRODUCT_IMAGE I WHERE I.PRODUCT_ID = S.PRODUCT_ID AND I.IMAGE_TYPE = '대표' LIMIT 1)
+          FROM V_PRODUCT_SALES S
+         WHERE S.SALES_DATE BETWEEN #{from} AND #{to}
+         GROUP BY S.PRODUCT_ID
+         ORDER BY <choose><when test="sort == 'qty'">SUM(S.NET_QTY) DESC, SUM(S.NET_AMOUNT) DESC</when>
+                          <otherwise>SUM(S.NET_AMOUNT) DESC, SUM(S.NET_QTY) DESC</otherwise></choose>, S.PRODUCT_ID
+         LIMIT #{limit}
+    </select>
+
+    <select id="byCategory" resultType="com.shop.admin.stats.StatsMapper$CategoryShare">
+        SELECT TOP_CATEGORY, SUM(NET_QTY), SUM(NET_AMOUNT)
+          FROM V_PRODUCT_SALES
+         WHERE SALES_DATE BETWEEN #{from} AND #{to}
+         GROUP BY TOP_CATEGORY ORDER BY SUM(NET_AMOUNT) DESC
+    </select>
+
+    <select id="dailyMembers" resultType="com.shop.admin.stats.StatsMapper$DailyMembers">
+        SELECT ACT_DATE, JOIN_COUNT, LOGIN_MEMBERS
+          FROM MV_DAILY_MEMBER_ACTIVITY
+         WHERE ACT_DATE BETWEEN #{from} AND #{to}
+         ORDER BY ACT_DATE
+    </select>
+
+    <select id="cartTop" resultType="com.shop.admin.stats.StatsMapper$CartTop">
+        SELECT A.PRODUCT_ID, MAX(P.PRODUCT_NAME), SUM(A.ADD_COUNT), SUM(A.ADD_QTY), SUM(A.ADD_PEOPLE)
+          FROM MV_DAILY_CART_ADD A JOIN PRODUCT P ON P.PRODUCT_ID = A.PRODUCT_ID
+         WHERE A.ADD_DATE BETWEEN #{from} AND #{to}
+         GROUP BY A.PRODUCT_ID
+         ORDER BY SUM(A.ADD_COUNT) DESC, A.PRODUCT_ID
+         LIMIT #{limit}
+    </select>
+
+    <!-- V_CART_CONVERSION과 같은 기간(기준일 −37 ~ −7일)·같은 판정을 상품 단위로 (옵션별 사람 수를 더하면 겹쳐 세므로 다시 셈) -->
+    <select id="conversion" resultType="com.shop.admin.stats.StatsMapper$Conversion">
+        SELECT X.PRODUCT_ID, P.PRODUCT_NAME, X.ADD_MEMBERS, X.ORDER_MEMBERS, ROUND(X.ORDER_MEMBERS * 100 / NULLIF(X.ADD_MEMBERS, 0), 1)
+          FROM (SELECT PRODUCT_ID, COUNT(DISTINCT MEMBER_ID) ADD_MEMBERS, COUNT(DISTINCT CASE WHEN CONVERTED_YN = 'Y' THEN MEMBER_ID END) ORDER_MEMBERS
+                  FROM MV_DAILY_CART_CONVERSION
+                 WHERE ADD_DATE BETWEEN FN_STATS_BASE_DATE() - INTERVAL 37 DAY AND FN_STATS_BASE_DATE() - INTERVAL 7 DAY
+                 GROUP BY PRODUCT_ID) X
+          JOIN PRODUCT P ON P.PRODUCT_ID = X.PRODUCT_ID
+         ORDER BY X.ADD_MEMBERS DESC, X.PRODUCT_ID
+         LIMIT #{limit}
+    </select>
+
+    <select id="dailyProfit" resultType="com.shop.admin.stats.StatsMapper$Profit">
+        SELECT SALES_DATE, NET_SALES, SALES_COST, OTHER_COST_AMOUNT, PROFIT
+          FROM V_DAILY_PROFIT
+         WHERE SALES_DATE BETWEEN #{from} AND #{to}
+         ORDER BY SALES_DATE
+    </select>
+
+    <select id="costByType" resultType="com.shop.admin.stats.StatsMapper$Cost">
+        SELECT COST_TYPE, SUM(AMOUNT) FROM MV_DAILY_COST
+         WHERE COST_DATE BETWEEN #{from} AND #{to}
+         GROUP BY COST_TYPE ORDER BY SUM(AMOUNT) DESC
+    </select>
+
+    <update id="refresh">
+        CALL PR_REFRESH_STATS(#{jobName})
+    </update>
+</mapper>

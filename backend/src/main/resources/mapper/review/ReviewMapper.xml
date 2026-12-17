@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!--
+  상품후기. DB가 다시 확인: 그 주문의 회원 본인만 -20508, 구매확정한 줄만 -20509 (TRG_REVIEW_ORDER),
+  줄 하나에 후기 하나 (UQ_REVIEW_LINE), 별점 1~5·사이즈 느낌·보임상태 (CK_REVIEW_*), 사진은 1→2→3 순서, 답변은 답변관리자와 같이
+-->
+<mapper namespace="com.shop.review.ReviewMapper">
+
+    <select id="findWritable" resultType="com.shop.review.ReviewMapper$WritableLine">
+        SELECT D.ORDER_NO, D.ORDER_CODE, D.PRODUCT_ID, D.PRODUCT_NAME, D.OPTION_NAME, D.IMAGE_URL, D.ITEM_CONFIRMED_AT AS CONFIRMED_AT
+          FROM ORDERS O JOIN ORDER_DETAIL D ON D.ORDER_NO = O.ORDER_NO
+         WHERE O.MEMBER_ID = #{memberId} AND D.ITEM_CONFIRMED_AT IS NOT NULL AND IFNULL(D.BONUS_YN, 'N') = 'N'   <!-- 0원 증정 줄(1+1·사은품)은 후기 없음 -->
+           AND NOT EXISTS (SELECT 1 FROM REVIEW R WHERE R.ORDER_NO = D.ORDER_NO AND R.ORDER_CODE = D.ORDER_CODE)
+         ORDER BY D.ITEM_CONFIRMED_AT DESC, D.ORDER_NO DESC, D.ORDER_CODE
+    </select>
+
+    <select id="findLine" resultType="com.shop.review.ReviewMapper$LineState">
+        SELECT D.ORDER_NO, D.ORDER_CODE, D.PRODUCT_ID, O.MEMBER_ID, D.ITEM_CONFIRMED_AT IS NOT NULL AND IFNULL(D.BONUS_YN, 'N') = 'N' AS CONFIRMED, R.REVIEW_ID
+          FROM ORDERS O JOIN ORDER_DETAIL D ON D.ORDER_NO = O.ORDER_NO
+          LEFT JOIN REVIEW R ON R.ORDER_NO = D.ORDER_NO AND R.ORDER_CODE = D.ORDER_CODE
+         WHERE D.ORDER_NO = #{orderNo} AND D.ORDER_CODE = #{orderCode}
+    </select>
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="reviewId" keyColumn="REVIEW_ID">
+        INSERT INTO REVIEW (ORDER_NO, ORDER_CODE, PRODUCT_ID, MEMBER_ID, RATING, CONTENT, SIZE_FEEDBACK, HEIGHT, WEIGHT, DISPLAY_STATUS,
+                            PHOTO_URL_1, PHOTO_URL_2, PHOTO_URL_3, CREATED_BY, UPDATED_BY)
+        VALUES (#{orderNo}, #{orderCode}, #{productId}, #{memberId}, #{rating}, #{content}, #{sizeFeedback}, #{height}, #{weight}, '노출',
+                #{photo1}, #{photo2}, #{photo3}, #{by}, #{by})
+    </insert>
+
+    <!-- 고객이 고쳐도 보임상태·관리자 답변은 그대로 -->
+    <update id="update">
+        UPDATE REVIEW
+           SET RATING = #{rating}, CONTENT = #{content}, SIZE_FEEDBACK = #{sizeFeedback}, HEIGHT = #{height}, WEIGHT = #{weight},
+               PHOTO_URL_1 = #{photo1}, PHOTO_URL_2 = #{photo2}, PHOTO_URL_3 = #{photo3}, UPDATED_BY = #{by}, UPDATED_AT = NOW()
+         WHERE REVIEW_ID = #{reviewId} AND MEMBER_ID = #{memberId}
+    </update>
+
+    <delete id="delete">
+        DELETE FROM REVIEW WHERE REVIEW_ID = #{reviewId} AND MEMBER_ID = #{memberId}
+    </delete>
+
+    <select id="findMine" resultType="com.shop.review.ReviewMapper$MyReview">
+        SELECT R.REVIEW_ID, R.ORDER_NO, R.ORDER_CODE, R.PRODUCT_ID, D.PRODUCT_NAME, D.OPTION_NAME, D.IMAGE_URL,
+               R.RATING, R.CONTENT, R.SIZE_FEEDBACK, R.HEIGHT, R.WEIGHT, R.PHOTO_URL_1 AS PHOTO1, R.PHOTO_URL_2 AS PHOTO2, R.PHOTO_URL_3 AS PHOTO3,
+               R.DISPLAY_STATUS, R.ADMIN_REPLY, R.CREATED_AT, R.UPDATED_AT
+          FROM REVIEW R JOIN ORDER_DETAIL D ON D.ORDER_NO = R.ORDER_NO AND D.ORDER_CODE = R.ORDER_CODE
+         WHERE R.MEMBER_ID = #{memberId}<if test="reviewId != null"> AND R.REVIEW_ID = #{reviewId}</if>
+         ORDER BY R.CREATED_AT DESC, R.REVIEW_ID DESC
+    </select>
+
+    <select id="findSummary" resultType="com.shop.review.ReviewMapper$Summary">
+        SELECT COUNT(*) AS COUNT, ROUND(AVG(RATING), 1) AS AVERAGE,
+               IFNULL(SUM(RATING = 1), 0) AS STAR1, IFNULL(SUM(RATING = 2), 0) AS STAR2, IFNULL(SUM(RATING = 3), 0) AS STAR3,
+               IFNULL(SUM(RATING = 4), 0) AS STAR4, IFNULL(SUM(RATING = 5), 0) AS STAR5,
+               IFNULL(SUM(SIZE_FEEDBACK = '작아요'), 0) AS SMALL, IFNULL(SUM(SIZE_FEEDBACK = '정사이즈'), 0) AS FIT,
+               IFNULL(SUM(SIZE_FEEDBACK = '커요'), 0) AS LARGE, IFNULL(SUM(PHOTO_URL_1 IS NOT NULL), 0) AS WITH_PHOTO
+          FROM REVIEW WHERE PRODUCT_ID = #{productId} AND DISPLAY_STATUS = '노출'
+    </select>
+
+    <select id="findPublic" resultType="com.shop.review.ReviewMapper$PublicReview">
+        SELECT R.REVIEW_ID, R.RATING, R.CONTENT, R.SIZE_FEEDBACK, R.HEIGHT, R.WEIGHT,
+               R.PHOTO_URL_1 AS PHOTO1, R.PHOTO_URL_2 AS PHOTO2, R.PHOTO_URL_3 AS PHOTO3, D.OPTION_NAME,
+               IFNULL(M.NICKNAME, CONCAT(LEFT(IFNULL(M.LOGIN_ID, M.MEMBER_NAME), 2), '***')) AS WRITER, R.CREATED_AT, R.ADMIN_REPLY
+          FROM REVIEW R JOIN MEMBER M ON M.MEMBER_ID = R.MEMBER_ID
+          JOIN ORDER_DETAIL D ON D.ORDER_NO = R.ORDER_NO AND D.ORDER_CODE = R.ORDER_CODE
+         WHERE R.PRODUCT_ID = #{productId} AND R.DISPLAY_STATUS = '노출'<if test="photoOnly"> AND R.PHOTO_URL_1 IS NOT NULL</if>
+         ORDER BY <choose>
+                    <when test="sort == 'high'">R.RATING DESC, </when>
+                    <when test="sort == 'low'">R.RATING ASC, </when>
+                  </choose>R.CREATED_AT DESC, R.REVIEW_ID DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <sql id="adminWhere">
+        <where>
+            <if test="f.status != null"> R.DISPLAY_STATUS = #{f.status}</if>
+            <if test="f.reply == 'none'"> AND R.ADMIN_REPLY IS NULL</if>
+            <if test="f.reply == 'done'"> AND R.ADMIN_REPLY IS NOT NULL</if>
+            <if test="f.rating != null"> AND R.RATING = #{f.rating}</if>
+            <if test="f.q != null"> AND (D.PRODUCT_NAME LIKE CONCAT('%', #{f.q}, '%') OR R.ORDER_NO = #{f.q} OR M.LOGIN_ID = #{f.q})</if>
+        </where>
+    </sql>
+
+    <select id="findForAdmin" resultType="com.shop.review.ReviewMapper$AdminReview">
+        SELECT R.REVIEW_ID, R.ORDER_NO, R.ORDER_CODE, R.PRODUCT_ID, D.PRODUCT_NAME, D.OPTION_NAME, M.LOGIN_ID,
+               R.RATING, R.CONTENT, R.SIZE_FEEDBACK, R.HEIGHT, R.WEIGHT, R.PHOTO_URL_1 AS PHOTO1, R.PHOTO_URL_2 AS PHOTO2, R.PHOTO_URL_3 AS PHOTO3,
+               R.DISPLAY_STATUS, R.ADMIN_REPLY, R.REPLY_ADMIN_ID, R.CREATED_AT, R.UPDATED_AT
+          FROM REVIEW R JOIN MEMBER M ON M.MEMBER_ID = R.MEMBER_ID
+          JOIN ORDER_DETAIL D ON D.ORDER_NO = R.ORDER_NO AND D.ORDER_CODE = R.ORDER_CODE
+        <include refid="adminWhere"/>
+         ORDER BY R.CREATED_AT DESC, R.REVIEW_ID DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="countForAdmin" resultType="int">
+        SELECT COUNT(*)
+          FROM REVIEW R JOIN MEMBER M ON M.MEMBER_ID = R.MEMBER_ID
+          JOIN ORDER_DETAIL D ON D.ORDER_NO = R.ORDER_NO AND D.ORDER_CODE = R.ORDER_CODE
+        <include refid="adminWhere"/>
+    </select>
+
+    <update id="setStatus">
+        UPDATE REVIEW SET DISPLAY_STATUS = #{status}, UPDATED_BY = #{by} WHERE REVIEW_ID = #{reviewId}
+    </update>
+
+    <update id="setReply">
+        UPDATE REVIEW SET ADMIN_REPLY = #{reply}, REPLY_ADMIN_ID = IF(#{reply} IS NULL, NULL, #{adminId}), UPDATED_BY = #{adminId}
+         WHERE REVIEW_ID = #{reviewId}
+    </update>
+</mapper>

@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="ko">
+<head th:replace="~{fragments :: head('이용약관 · 개인정보처리방침')}"></head>
+<body>
+<header th:replace="~{fragments :: store}"></header>
+<main class="wrap" style="max-width:860px">
+    <div class="page-hd"><h1>TERMS</h1><p>이용약관 · 개인정보처리방침</p></div>
+    <section th:each="t : ${terms}" class="terms-sec" th:id="${t.TERMS_TYPE == '개인정보'} ? 'privacy' : null">
+        <h2 th:text="${t.TERMS_TYPE == '개인정보'} ? '개인정보 수집·이용 (개인정보처리방침)' : ${t.TERMS_TYPE}"></h2>
+        <div class="muted" th:text="'버전 ' + ${t.TERMS_VERSION} + ' · ' + ${t.EFFECTIVE} + ' 시행 · ' + (${t.REQUIRED_YN == 'Y'} ? '필수' : '선택')"></div>
+        <pre th:text="${t.TERMS_CONTENT}"></pre>
+    </section>
+</main>
+<footer th:replace="~{fragments :: footer}"></footer>
+</body>
+</html>

@@ -1,0 +1,130 @@
+-- ============================================================================
+-- 무통장계좌 (BANK_ACCOUNT) · 결제 영역
+--   고객에게 무통장입금으로 안내하는 쇼핑몰 계좌 하나
+-- 가리키는 표 (FK):
+--   BANK_CODE → 금융기관(FINANCIAL_INSTITUTION).INSTITUTION_CODE   [FK_BANK_ACCOUNT_INST]
+-- 이 표를 가리키는 표:
+--   은행입금내역(BANK_DEPOSIT).BANK_ACCOUNT_ID → BANK_ACCOUNT_ID   [FK_BDEPOSIT_ACCOUNT]
+--   결제상세(PAYMENT_DETAIL).BANK_ACCOUNT_ID → BANK_ACCOUNT_ID   [FK_PDETAIL_BANK]
+-- 칸 설명은 각 칸 COMMENT (이름 · 왜 있는지), 규칙은 CHECK·UNIQUE·FK와 아래 트리거. 원본: mmd/결제.mmd
+-- ============================================================================
+SET NAMES utf8mb4 COLLATE utf8mb4_0900_as_cs;
+SET FOREIGN_KEY_CHECKS = 0;
+SET SESSION sql_mode = CONCAT(@@SESSION.sql_mode, ',PIPES_AS_CONCAT');
+
+DROP TABLE IF EXISTS `BANK_ACCOUNT`;
+CREATE TABLE `BANK_ACCOUNT` (
+  `BANK_ACCOUNT_ID` bigint NOT NULL AUTO_INCREMENT COMMENT '쇼핑몰계좌ID · 고객에게 무통장입금으로 안내하는 쇼핑몰 계좌 하나',
+  `BANK_CODE` varchar(10) COLLATE utf8mb4_0900_as_cs NOT NULL COMMENT '은행코드 · 계좌의 은행',
+  `ACCOUNT_NO` varchar(30) COLLATE utf8mb4_0900_as_cs NOT NULL COMMENT '계좌번호 · 쇼핑몰 계좌번호 (숫자만)',
+  `ACCOUNT_HOLDER` varchar(50) COLLATE utf8mb4_0900_as_cs NOT NULL COMMENT '예금주 · 계좌 주인 이름',
+  `ACCOUNT_STATUS` varchar(10) COLLATE utf8mb4_0900_as_cs NOT NULL DEFAULT '사용중' COMMENT '계좌상태 · 주문서에 보일지 (새 주문 중지·해지)',
+  `DISPLAY_ORDER` int NOT NULL DEFAULT '1' COMMENT '표시순서 · 주문서 계좌 목록 순서',
+  `CLOSED_AT` datetime DEFAULT NULL COMMENT '해지일시 · 은행에서 계좌를 닫은 때 (그 뒤 입금은 받지 않음)',
+  `SYNC_METHOD` varchar(10) COLLATE utf8mb4_0900_as_cs NOT NULL DEFAULT '관리자입력' COMMENT '입금확인방식 · 은행 연동으로 자동 확인하는지 관리자가 통장 보고 확인하는지',
+  `LAST_SYNCED_AT` datetime DEFAULT NULL COMMENT '마지막확인일시 · 통장 거래내역을 어디까지 확인했는지 (확인 안 된 입금을 미입금으로 오해해 자동 취소하지 않게)',
+  `CREATED_BY` varchar(50) COLLATE utf8mb4_0900_as_cs NOT NULL DEFAULT 'SYSTEM' COMMENT '만든사람 · 이 행을 누가 만들었는지 (문제가 생기면 따라가 보려고)',
+  `CREATED_AT` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '만든일시 · 이 행을 언제 만들었는지',
+  `UPDATED_BY` varchar(50) COLLATE utf8mb4_0900_as_cs NOT NULL DEFAULT 'SYSTEM' COMMENT '고친사람 · 이 행을 마지막으로 누가 고쳤는지',
+  `UPDATED_AT` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '고친일시 · 이 행을 마지막으로 언제 고쳤는지',
+  PRIMARY KEY (`BANK_ACCOUNT_ID`),
+  UNIQUE KEY `UQ_BANK_ACCOUNT` (`BANK_CODE`,`ACCOUNT_NO`),
+  CONSTRAINT `FK_BANK_ACCOUNT_INST` FOREIGN KEY (`BANK_CODE`) REFERENCES `FINANCIAL_INSTITUTION` (`INSTITUTION_CODE`),
+  CONSTRAINT `CK_BANK_CLOSED` CHECK ((((`ACCOUNT_STATUS` = _utf8mb4'해지') and (`CLOSED_AT` is not null)) or ((`ACCOUNT_STATUS` <> _utf8mb4'해지') and (`CLOSED_AT` is null)))),
+  CONSTRAINT `CK_BANK_DIGITS` CHECK (regexp_like(`ACCOUNT_NO`,_utf8mb4'^[0-9]+$')),
+  CONSTRAINT `CK_BANK_STATUS` CHECK ((`ACCOUNT_STATUS` in (_utf8mb4'사용중',_utf8mb4'신규중지',_utf8mb4'해지'))),
+  CONSTRAINT `CK_BANK_SYNC` CHECK ((`SYNC_METHOD` in (_utf8mb4'자동수집',_utf8mb4'관리자입력')))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_as_cs COMMENT='무통장계좌';
+
+-- 트리거 7개
+DELIMITER //
+DROP TRIGGER IF EXISTS `TRG_BANK_ACCOUNT_GUARD_I`//
+CREATE TRIGGER `TRG_BANK_ACCOUNT_GUARD_I` BEFORE INSERT ON `BANK_ACCOUNT` FOR EACH ROW main: BEGIN
+    
+    
+    IF 1 THEN CALL PR_CHECK_INST(NEW.BANK_CODE, '은행', '쇼핑몰 계좌 은행'); END IF;
+    IF 0 AND NULL = '해지'
+       AND (NEW.ACCOUNT_STATUS <> '해지' OR FN_CHANGED(DATE_FORMAT(NEW.CLOSED_AT, '%Y%m%d%H%i%s'), DATE_FORMAT(NULL, '%Y%m%d%H%i%s')) = 1) THEN
+        SET @err_msg = IFNULL(SUBSTRING('-20020 ' || ('해지된 계좌는 되살리거나 해지일시를 바꿀 수 없음 (새 계좌로 등록)'), 1, 128), '-20020 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+    END IF;
+
+END//
+
+DROP TRIGGER IF EXISTS `TRG_BANK_ACCOUNT_SYS_I`//
+CREATE TRIGGER `TRG_BANK_ACCOUNT_SYS_I` BEFORE INSERT ON `BANK_ACCOUNT` FOR EACH ROW main: BEGIN
+    
+    
+    IF 1 THEN
+        IF IFNULL(@load_mode, 0) = 0 THEN SET NEW.CREATED_AT = NOW(); SET NEW.UPDATED_AT = NOW(); END IF;
+    ELSEIF IFNULL(@load_mode, 0) = 0 AND FN_CHANGED(NEW.CREATED_BY, NULL) + FN_CHANGED(DATE_FORMAT(NEW.CREATED_AT, '%Y%m%d%H%i%s'), DATE_FORMAT(NULL, '%Y%m%d%H%i%s')) > 0 THEN
+        SET @err_msg = IFNULL(SUBSTRING('-20035 ' || ('무통장계좌의 데이터최초생성자·생성일시는 바꿀 수 없음'), 1, 128), '-20035 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+    END IF;
+
+END//
+
+DROP TRIGGER IF EXISTS `TRG_BANK_ACCOUNT_NO_EDIT`//
+CREATE TRIGGER `TRG_BANK_ACCOUNT_NO_EDIT` BEFORE UPDATE ON `BANK_ACCOUNT` FOR EACH ROW main: BEGIN
+    
+    IF (NOT (NEW.BANK_CODE <=> OLD.BANK_CODE) OR NOT (NEW.ACCOUNT_NO <=> OLD.ACCOUNT_NO) OR NOT (NEW.ACCOUNT_HOLDER <=> OLD.ACCOUNT_HOLDER)) THEN
+
+    IF NEW.BANK_CODE <> OLD.BANK_CODE OR NEW.ACCOUNT_NO <> OLD.ACCOUNT_NO OR NEW.ACCOUNT_HOLDER <> OLD.ACCOUNT_HOLDER THEN
+        SET @err_msg = IFNULL(SUBSTRING('-20006 ' || ('무통장계좌의 은행명·계좌번호·예금주는 수정할 수 없음 (신규중지 → 해지 + 새 행)'), 1, 128), '-20006 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+    END IF;
+
+    END IF;
+END//
+
+DROP TRIGGER IF EXISTS `TRG_BANK_ACCOUNT_GUARD_U`//
+CREATE TRIGGER `TRG_BANK_ACCOUNT_GUARD_U` BEFORE UPDATE ON `BANK_ACCOUNT` FOR EACH ROW main: BEGIN
+    
+    
+    IF 0 THEN CALL PR_CHECK_INST(NEW.BANK_CODE, '은행', '쇼핑몰 계좌 은행'); END IF;
+    IF 1 AND OLD.ACCOUNT_STATUS = '해지'
+       AND (NEW.ACCOUNT_STATUS <> '해지' OR FN_CHANGED(DATE_FORMAT(NEW.CLOSED_AT, '%Y%m%d%H%i%s'), DATE_FORMAT(OLD.CLOSED_AT, '%Y%m%d%H%i%s')) = 1) THEN
+        SET @err_msg = IFNULL(SUBSTRING('-20020 ' || ('해지된 계좌는 되살리거나 해지일시를 바꿀 수 없음 (새 계좌로 등록)'), 1, 128), '-20020 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+    END IF;
+
+END//
+
+DROP TRIGGER IF EXISTS `TRG_BANK_ACCOUNT_SYS_U`//
+CREATE TRIGGER `TRG_BANK_ACCOUNT_SYS_U` BEFORE UPDATE ON `BANK_ACCOUNT` FOR EACH ROW main: BEGIN
+    
+    IF (NOT (NEW.CREATED_BY <=> OLD.CREATED_BY) OR NOT (NEW.CREATED_AT <=> OLD.CREATED_AT)) THEN
+
+    IF 0 THEN
+        IF IFNULL(@load_mode, 0) = 0 THEN SET NEW.CREATED_AT = NOW(); SET NEW.UPDATED_AT = NOW(); END IF;
+    ELSEIF IFNULL(@load_mode, 0) = 0 AND FN_CHANGED(NEW.CREATED_BY, OLD.CREATED_BY) + FN_CHANGED(DATE_FORMAT(NEW.CREATED_AT, '%Y%m%d%H%i%s'), DATE_FORMAT(OLD.CREATED_AT, '%Y%m%d%H%i%s')) > 0 THEN
+        SET @err_msg = IFNULL(SUBSTRING('-20035 ' || ('무통장계좌의 데이터최초생성자·생성일시는 바꿀 수 없음'), 1, 128), '-20035 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+    END IF;
+
+    END IF;
+END//
+
+DROP TRIGGER IF EXISTS `TRG_BANK_ACCOUNT_MIN_ACTIVE_U`//
+CREATE TRIGGER `TRG_BANK_ACCOUNT_MIN_ACTIVE_U` AFTER UPDATE ON `BANK_ACCOUNT` FOR EACH ROW main: BEGIN
+    DECLARE V_ALL DECIMAL(20,4);
+    DECLARE V_ACTIVE DECIMAL(20,4);
+    IF (NOT (NEW.ACCOUNT_STATUS <=> OLD.ACCOUNT_STATUS)) THEN
+
+    SELECT COUNT(*), SUM(CASE WHEN ACCOUNT_STATUS = '사용중' THEN 1 ELSE 0 END) INTO V_ALL, V_ACTIVE FROM BANK_ACCOUNT;
+    IF V_ALL > 0 AND IFNULL(V_ACTIVE, 0) = 0 THEN
+        SET @err_msg = IFNULL(SUBSTRING('-20021 ' || ('사용중 무통장 계좌가 최소 1개는 있어야 함 (새 계좌를 먼저 사용중으로)'), 1, 128), '-20021 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+    END IF;
+
+    END IF;
+END//
+
+DROP TRIGGER IF EXISTS `TRG_BANK_ACCOUNT_MIN_ACTIVE_D`//
+CREATE TRIGGER `TRG_BANK_ACCOUNT_MIN_ACTIVE_D` AFTER DELETE ON `BANK_ACCOUNT` FOR EACH ROW main: BEGIN
+    DECLARE V_ALL DECIMAL(20,4);
+    DECLARE V_ACTIVE DECIMAL(20,4);
+    
+    SELECT COUNT(*), SUM(CASE WHEN ACCOUNT_STATUS = '사용중' THEN 1 ELSE 0 END) INTO V_ALL, V_ACTIVE FROM BANK_ACCOUNT;
+    IF V_ALL > 0 AND IFNULL(V_ACTIVE, 0) = 0 THEN
+        SET @err_msg = IFNULL(SUBSTRING('-20021 ' || ('사용중 무통장 계좌가 최소 1개는 있어야 함 (새 계좌를 먼저 사용중으로)'), 1, 128), '-20021 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+    END IF;
+
+END//
+
+DELIMITER ;
+SET FOREIGN_KEY_CHECKS = 1;

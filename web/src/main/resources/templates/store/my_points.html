@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="ko">
+<head th:replace="~{fragments :: head('적립금')}"></head>
+<body>
+<header th:replace="~{fragments :: store}"></header>
+<main class="wrap mypage">
+    <aside th:replace="~{fragments :: mynav(${tab})}"></aside>
+    <section class="mycontent">
+        <h1 class="my-title">적립금</h1>
+        <div class="my-stats wide">
+            <div><span>쓸 수 있는 적립금</span><b th:text="${#numbers.formatInteger(p.TOTAL_POINT,1,'COMMA')} + '원'"></b></div>
+            <div><span>적립 예정 (구매확정 뒤)</span><b th:text="${#numbers.formatInteger(pending,1,'COMMA')} + '원'"></b></div>
+            <div><span>30일 안에 소멸</span><b th:text="${#numbers.formatInteger(expiring,1,'COMMA')} + '원'"></b></div>
+        </div>
+        <table>
+            <tr><th>일시</th><th>구분</th><th>내용</th><th class="num">금액</th><th class="num">잔액</th><th>소멸일</th></tr>
+            <tr th:each="h : ${list}">
+                <td th:text="${h.AT}"></td>
+                <td><span class="badge" th:text="${h.POINT_TYPE}"></span></td>
+                <td><span th:text="${h.REASON}"></span>
+                    <a th:if="${h.ORDER_NO}" th:href="@{/my/orders/{no}(no=${h.ORDER_NO})}" class="muted" th:text="' · ' + ${h.ORDER_NO}"></a></td>
+                <td class="num" th:classappend="${h.POINT_AMOUNT < 0} ? 'neg'" th:text="(${h.POINT_AMOUNT > 0} ? '+' : '') + ${#numbers.formatInteger(h.POINT_AMOUNT,1,'COMMA')}"></td>
+                <td class="num" th:text="${#numbers.formatInteger(h.BALANCE_AFTER,1,'COMMA')}"></td>
+                <td class="muted" th:text="${h.EXPIRE} ?: ''"></td>
+            </tr>
+        </table>
+        <p class="muted" style="margin-top:14px">구매확정하면 결제 금액의 등급 적립률만큼 쌓여요. 적립금은 1년 뒤 소멸하고, 먼저 소멸할 적립금부터 써요. 주문을 취소하면 쓴 적립금을 돌려 드려요.</p>
+    </section>
+</main>
+<footer th:replace="~{fragments :: footer}"></footer>
+</body>
+</html>

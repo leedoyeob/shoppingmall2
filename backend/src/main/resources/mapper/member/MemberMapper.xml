@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!-- 회원가입·로그인. 시각은 DB의 NOW() (DB 규칙과 같은 시계) -->
+<mapper namespace="com.shop.member.MemberMapper">
+
+    <select id="findSignupTerms" resultType="com.shop.member.SignupTerms">
+        SELECT TERMS_ID, TERMS_TYPE, TERMS_VERSION, REQUIRED_YN, TERMS_CONTENT
+          FROM TERMS
+         WHERE TERMS_STATUS = '시행중' AND EFFECTIVE_DATE &lt;= NOW()
+           AND TERMS_TYPE IN ('이용약관', '개인정보', '쇼핑정보 수신')
+         ORDER BY REQUIRED_YN DESC, FIELD(TERMS_TYPE, '이용약관', '개인정보', '쇼핑정보 수신')
+    </select>
+
+    <select id="findStartGradeId" resultType="long">
+        SELECT GRADE_ID FROM MEMBER_GRADE WHERE GRADE_STATUS = '사용' ORDER BY GRADE_LEVEL LIMIT 1
+    </select>
+
+    <select id="existsLoginId" resultType="boolean">
+        SELECT EXISTS (SELECT 1 FROM MEMBER WHERE LOGIN_ID = #{loginId})
+    </select>
+
+    <insert id="insertMember" useGeneratedKeys="true" keyProperty="memberId" keyColumn="MEMBER_ID">
+        INSERT INTO MEMBER (MEMBER_NAME, MEMBER_PHONE, MEMBER_EMAIL, BIRTH_DATE, GENDER,
+                            PHONE_VERIFIED_YN, PHONE_VERIFIED_AT, GRADE_ID, MEMBER_STATUS, JOIN_PATH, JOINED_AT,
+                            LOGIN_ID, PASSWORD_HASH, PASSWORD_CHANGED_AT)
+        VALUES (#{memberName}, #{memberPhone}, #{memberEmail}, #{birthDate}, #{gender},
+                'Y', #{phoneVerifiedAt}, #{gradeId}, '정상', IFNULL(#{joinPath}, '자체가입'), NOW(),
+                #{loginId}, #{passwordHash}, CASE WHEN #{passwordHash} IS NULL THEN NULL ELSE NOW() END)
+    </insert>
+
+    <insert id="insertAuthHistory">
+        INSERT INTO AUTH_HISTORY (MEMBER_ID, AUTH_METHOD, AUTH_PURPOSE, AUTH_SUCCESS_YN, AUTH_AT)
+        VALUES (#{memberId}, '휴대폰', #{purpose}, #{success}, #{authAt})
+    </insert>
+
+    <insert id="insertTermsAgreement">
+        INSERT INTO TERMS_AGREEMENT (MEMBER_ID, TERMS_ID, AGREE_STATUS, MARKETING_CHANNEL, AGREED_AT, AGREE_IP, AGREE_PATH)
+        VALUES (#{memberId}, #{termsId}, #{status}, #{channel}, NOW(), #{ip}, '가입')
+    </insert>
+
+    <select id="lockForLogin" resultType="com.shop.member.LoginRow">
+        SELECT MEMBER_ID, MEMBER_NAME, PASSWORD_HASH, MEMBER_STATUS, LOGIN_FAIL_COUNT, LOCKED_AT, NOW() AS NOW, LOGIN_ID, PASSWORD_CHANGED_AT
+          FROM MEMBER WHERE LOGIN_ID = #{loginId} FOR UPDATE
+    </select>
+
+    <update id="updateLoginFail">
+        UPDATE MEMBER SET LOGIN_FAIL_COUNT = #{failCount}
+               <if test="lock">, LOCKED_AT = NOW()</if>
+         WHERE MEMBER_ID = #{memberId}
+    </update>
+
+    <update id="resetLoginFail">
+        UPDATE MEMBER SET LOGIN_FAIL_COUNT = 0, LOCKED_AT = NULL
+         WHERE MEMBER_ID = #{memberId} AND (LOGIN_FAIL_COUNT &lt;&gt; 0 OR LOCKED_AT IS NOT NULL)
+    </update>
+
+    <!-- 성공 행을 넣으면 DB(TRG_LOGIN_LAST)가 회원.마지막로그인일시를 맞춤 -->
+    <insert id="insertLoginHistory">
+        INSERT INTO LOGIN_HISTORY (MEMBER_ID, LOGIN_AT, LOGIN_METHOD, LOGIN_SUCCESS_YN, FAIL_REASON, ACCESS_IP, USER_AGENT)
+        VALUES (#{memberId}, NOW(), '자체로그인', #{success}, #{failReason}, #{ip}, LEFT(#{userAgent}, 500))
+    </insert>
+
+    <!-- ── 휴면 해제 · 세션 확인 ── -->
+    <select id="lockDormant" resultType="com.shop.member.MemberMapper$DormantRow">
+        SELECT MEMBER_ID, LOGIN_ID, MEMBER_NAME, MEMBER_PHONE, MEMBER_STATUS, PASSWORD_CHANGED_AT FROM MEMBER WHERE MEMBER_ID = #{memberId} FOR UPDATE
+    </select>
+
+    <insert id="insertAuthNow">
+        INSERT INTO AUTH_HISTORY (MEMBER_ID, AUTH_METHOD, AUTH_PURPOSE, AUTH_SUCCESS_YN, AUTH_AT)
+        VALUES (#{memberId}, '휴대폰', #{purpose}, #{success}, NOW())
+    </insert>
+
+    <!-- 회원이력(상태변경)은 DB 트리거가 넣음. 휴면안내일시는 다시 휴면이 될 때를 위해 비움 -->
+    <update id="releaseDormant">
+        UPDATE MEMBER SET MEMBER_STATUS = '정상', DORMANT_RELEASED_AT = NOW(), DORMANT_NOTICE_AT = NULL,
+               LOGIN_FAIL_COUNT = 0, LOCKED_AT = NULL, UPDATED_BY = 'SELF'
+         WHERE MEMBER_ID = #{memberId} AND MEMBER_STATUS = '휴면'
+    </update>
+
+    <select id="sessionState" resultType="com.shop.member.MemberMapper$SessionState">
+        SELECT MEMBER_STATUS, PASSWORD_CHANGED_AT FROM MEMBER WHERE MEMBER_ID = #{memberId}
+    </select>
+
+    <select id="findProfile" resultType="com.shop.member.MemberProfile">
+        SELECT M.MEMBER_ID, M.LOGIN_ID, M.MEMBER_NAME, M.MEMBER_PHONE, M.MEMBER_EMAIL, M.PHONE_VERIFIED_YN,
+               G.GRADE_NAME, M.TOTAL_POINT
+          FROM MEMBER M JOIN MEMBER_GRADE G ON G.GRADE_ID = M.GRADE_ID
+         WHERE M.MEMBER_ID = #{memberId}
+    </select>
+    <select id="findSignupCoupons" resultType="com.shop.member.MemberMapper$SignupCoupon">
+        SELECT C.COUPON_ID,
+               CASE C.VALIDITY_TYPE WHEN '발급후일수' THEN NOW() + INTERVAL C.VALID_DAYS_AFTER_ISSUE DAY ELSE C.VALID_TO END
+          FROM COUPON C
+         WHERE C.AUTO_ISSUE_YN = 'Y' AND C.AUTO_ISSUE_CONDITION = '가입축하' AND C.COUPON_STATUS = '발급중'
+           AND C.ISSUE_START_AT &lt;= NOW() AND C.ISSUE_END_AT &gt; NOW()
+           AND (C.TOTAL_ISSUE_LIMIT IS NULL OR C.ISSUED_COUNT &lt; C.TOTAL_ISSUE_LIMIT)
+           AND (C.VALIDITY_TYPE = '발급후일수' OR C.VALID_TO &gt; NOW())
+         ORDER BY C.COUPON_ID
+    </select>
+
+    <insert id="insertSignupCoupon">
+        INSERT INTO MEMBER_COUPON (MEMBER_ID, COUPON_ID, ISSUE_PATH, ISSUE_REQUEST_KEY, HOLD_STATUS, ISSUED_AT, EXPIRES_AT)
+        VALUES (#{memberId}, #{c.couponId}, '자동', CONCAT('signup:', #{memberId}, ':', #{c.couponId}), '사용가능', NOW(), #{c.expiresAt})
+    </insert>
+</mapper>

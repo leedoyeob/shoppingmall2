@@ -1,0 +1,198 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.shop.admin.AdminOrderMapper">
+
+    <!-- 줄마다 아직 안 보낸 수량 = 주문 − 취소 − 반품 − 출고 상자(배송취소 아님)에 담긴 수량 -->
+    <sql id="unsent">
+        (SELECT IFNULL(SUM(GREATEST(X.QUANTITY - X.CANCELED_QTY - X.RETURNED_QTY
+                   - IFNULL((SELECT SUM(I.QUANTITY) FROM DISPATCH_ITEM I JOIN DISPATCH D ON D.DISPATCH_ID = I.DISPATCH_ID
+                              WHERE I.ORDER_NO = X.ORDER_NO AND I.ORDER_CODE = X.ORDER_CODE AND D.SHIPMENT_TYPE = '출고'
+                                AND D.SHIPMENT_STATUS &lt;&gt; '배송취소'), 0), 0)), 0)
+           FROM ORDER_DETAIL X WHERE X.ORDER_NO = O.ORDER_NO)
+    </sql>
+    <!-- 다시 해야 할 실패 환불: 실패했고, 같은 신청(없으면 같은 결제)에 그 뒤 요청·처리중·완료 환불이 없음 -->
+    <sql id="refundFail">
+        (SELECT COUNT(*) FROM PAYMENT_CANCEL F JOIN PAYMENT_DETAIL PD ON PD.PAYMENT_DETAIL_ID = F.PAYMENT_DETAIL_ID
+                JOIN PAYMENT PP ON PP.PAYMENT_ID = PD.PAYMENT_ID
+          WHERE PP.ORDER_NO = O.ORDER_NO AND F.CANCEL_STATUS = '실패'
+            AND NOT EXISTS (SELECT 1 FROM PAYMENT_CANCEL G WHERE G.PAYMENT_DETAIL_ID = F.PAYMENT_DETAIL_ID AND G.CLAIM_ID &lt;=&gt; F.CLAIM_ID
+                               AND G.PAYMENT_CANCEL_ID &gt; F.PAYMENT_CANCEL_ID AND G.CANCEL_STATUS &lt;&gt; '실패'))
+    </sql>
+
+    <!-- 처리할 반품·교환 신청 (접수·승인·회수중) -->
+    <sql id="openClaims">
+        (SELECT COUNT(*) FROM CLAIM C WHERE C.ORDER_NO = O.ORDER_NO AND C.CLAIM_TYPE IN ('반품', '교환') AND C.CLAIM_STATUS IN ('접수', '승인', '회수중'))
+    </sql>
+
+    <sql id="where">
+        <where>
+            <choose>
+                <when test="view == '발송대기'">O.ORDER_STATUS IN ('상품준비중', '배송중') AND P.PAY_STATUS IN ('결제완료', '부분취소') AND <include refid="unsent"/> &gt; 0</when>
+                <when test="view == '발송지연'">O.ORDER_STATUS IN ('상품준비중', '배송중') AND P.PAY_STATUS IN ('결제완료', '부분취소') AND <include refid="unsent"/> &gt; 0
+                    AND IFNULL(S.NEW_SHIP_DATE, S.PROMISED_SHIP_DATE) &lt; CURDATE()</when>
+                <when test="view == '반품교환'"><include refid="openClaims"/> &gt; 0</when>
+                <when test="view == '환불지연'"><include refid="refundFail"/> &gt; 0</when>
+                <when test="view != null and view != '' and view != '전체'">O.ORDER_STATUS = #{view}</when>
+            </choose>
+            <if test="q != null and q != ''">
+                AND (O.ORDER_NO = #{q} OR O.ORDERER_NAME = #{q} OR M.LOGIN_ID = #{q}
+                     <if test="phoneHash != null">OR O.ORDERER_PHONE_HASH = #{phoneHash}</if>)
+            </if>
+        </where>
+    </sql>
+
+    <select id="findOrders" resultType="com.shop.admin.AdminOrderMapper$OrderRow">
+        SELECT O.ORDER_NO, O.ORDERED_AT, O.ORDERER_NAME, M.LOGIN_ID,
+               (SELECT X.PRODUCT_NAME FROM ORDER_DETAIL X WHERE X.ORDER_NO = O.ORDER_NO ORDER BY X.ORDER_CODE LIMIT 1) AS FIRST_PRODUCT_NAME,
+               (SELECT COUNT(*) FROM ORDER_DETAIL X WHERE X.ORDER_NO = O.ORDER_NO) AS LINE_COUNT,
+               O.FINAL_AMOUNT, O.ORDER_STATUS, P.PAY_STATUS, IFNULL(S.NEW_SHIP_DATE, S.PROMISED_SHIP_DATE) AS PROMISED_SHIP_DATE,
+               IF(O.ORDER_STATUS IN ('상품준비중', '배송중'), <include refid="unsent"/>, 0) AS UNSENT_QTY,
+               <include refid="refundFail"/> AS REFUND_FAIL_COUNT,
+               <include refid="openClaims"/> AS OPEN_CLAIM_COUNT
+          FROM ORDERS O
+          LEFT JOIN PAYMENT P ON P.ORDER_NO = O.ORDER_NO
+          LEFT JOIN SHIPMENT S ON S.ORDER_NO = O.ORDER_NO
+          LEFT JOIN MEMBER M ON M.MEMBER_ID = O.MEMBER_ID
+         <include refid="where"/>
+         ORDER BY O.ORDERED_AT DESC, O.ORDER_NO DESC
+         LIMIT #{size} OFFSET #{offset}
+    </select>
+
+    <select id="countOrders" resultType="long">
+        SELECT COUNT(*)
+          FROM ORDERS O
+          LEFT JOIN PAYMENT P ON P.ORDER_NO = O.ORDER_NO
+          LEFT JOIN SHIPMENT S ON S.ORDER_NO = O.ORDER_NO
+          LEFT JOIN MEMBER M ON M.MEMBER_ID = O.MEMBER_ID
+         <include refid="where"/>
+    </select>
+
+    <select id="findCounts" resultType="com.shop.admin.AdminOrderMapper$Counts">
+        SELECT IFNULL(SUM(T.SHIP_WAIT), 0) AS TO_SHIP, IFNULL(SUM(T.SHIP_WAIT AND T.LATE), 0) AS OVERDUE,
+               IFNULL(SUM(T.ORDER_STATUS = '배송중'), 0) AS SHIPPING, IFNULL(SUM(T.REFUND_FAIL &gt; 0), 0) AS REFUND_FAILED,
+               IFNULL(SUM(T.OPEN_CLAIM &gt; 0), 0) AS OPEN_CLAIMS
+          FROM (SELECT O.ORDER_STATUS,
+                       O.ORDER_STATUS IN ('상품준비중', '배송중') AND P.PAY_STATUS IN ('결제완료', '부분취소') AND <include refid="unsent"/> &gt; 0 AS SHIP_WAIT,
+                       IFNULL(S.NEW_SHIP_DATE, S.PROMISED_SHIP_DATE) &lt; CURDATE() AS LATE,
+                       <include refid="refundFail"/> AS REFUND_FAIL,
+                       <include refid="openClaims"/> AS OPEN_CLAIM
+                  FROM ORDERS O
+                  LEFT JOIN PAYMENT P ON P.ORDER_NO = O.ORDER_NO
+                  LEFT JOIN SHIPMENT S ON S.ORDER_NO = O.ORDER_NO
+                 WHERE O.ORDER_STATUS IN ('상품준비중', '배송중', '주문취소', '배송완료')) T
+    </select>
+
+    <select id="findOrderer" resultType="com.shop.admin.AdminOrderMapper$Orderer">
+        SELECT O.ORDER_NO, O.MEMBER_ID, M.LOGIN_ID, O.GUEST_ID, O.ORDERER_NAME, O.ORDERER_PHONE_ENC, O.ORDERER_EMAIL_ENC,
+               O.ORDER_MEMO, O.ADMIN_MEMO, O.RECEIPT_METHOD, S.SHIPMENT_ID, IFNULL(S.NEW_SHIP_DATE, S.PROMISED_SHIP_DATE) AS PROMISED_SHIP_DATE
+          FROM ORDERS O
+          LEFT JOIN MEMBER M ON M.MEMBER_ID = O.MEMBER_ID
+          LEFT JOIN SHIPMENT S ON S.ORDER_NO = O.ORDER_NO
+         WHERE O.ORDER_NO = #{orderNo}
+    </select>
+
+    <select id="findRefunds" resultType="com.shop.admin.AdminOrderMapper$RefundRow">
+        SELECT F.PAYMENT_CANCEL_ID, F.CLAIM_ID, F.CANCEL_METHOD, F.CANCEL_REQUESTED_BY, F.CANCEL_AMOUNT, F.CANCEL_STATUS,
+               F.FAIL_REASON, F.PG_CANCEL_TID, F.CREATED_AT, F.CANCELED_AT,
+               F.CANCEL_STATUS = '실패' AND F.CANCEL_METHOD = 'PG취소'
+                 AND NOT EXISTS (SELECT 1 FROM PAYMENT_CANCEL G WHERE G.PAYMENT_DETAIL_ID = F.PAYMENT_DETAIL_ID AND G.CLAIM_ID &lt;=&gt; F.CLAIM_ID
+                                    AND G.PAYMENT_CANCEL_ID &gt; F.PAYMENT_CANCEL_ID AND G.CANCEL_STATUS &lt;&gt; '실패') AS RETRYABLE
+          FROM PAYMENT_CANCEL F
+          JOIN PAYMENT_DETAIL PD ON PD.PAYMENT_DETAIL_ID = F.PAYMENT_DETAIL_ID
+          JOIN PAYMENT P ON P.PAYMENT_ID = PD.PAYMENT_ID
+         WHERE P.ORDER_NO = #{orderNo}
+         ORDER BY F.PAYMENT_CANCEL_ID
+    </select>
+
+    <select id="findHistory" resultType="com.shop.admin.AdminOrderMapper$HistoryRow">
+        SELECT OCCURRED_AT, ORDER_CODE, HISTORY_TYPE, BEFORE_VALUE, AFTER_VALUE, ACTOR, ADMIN_ID, REASON
+          FROM ORDER_HISTORY WHERE ORDER_NO = #{orderNo}
+         ORDER BY OCCURRED_AT, ORDER_HISTORY_ID
+    </select>
+
+    <select id="findShipLog" resultType="com.shop.admin.AdminOrderMapper$ShipLogRow">
+        SELECT H.OCCURRED_AT, H.DISPATCH_ID, H.SOURCE, H.OLD_STATUS, H.NEW_STATUS, H.CONTENT, H.ADMIN_ID
+          FROM SHIPMENT_HISTORY H JOIN SHIPMENT S ON S.SHIPMENT_ID = H.SHIPMENT_ID
+         WHERE S.ORDER_NO = #{orderNo}
+         ORDER BY H.OCCURRED_AT, H.SHIPMENT_HISTORY_ID
+    </select>
+
+    <select id="findCarriers" resultType="com.shop.admin.AdminOrderMapper$Carrier">
+        SELECT C.CARRIER_CODE, C.CARRIER_NAME, C.CARRIER_TYPE,
+               EXISTS (SELECT 1 FROM CARRIER_CONTRACT K WHERE K.CARRIER_CODE = C.CARRIER_CODE AND K.START_DATE &lt;= CURDATE()
+                          AND (K.END_DATE IS NULL OR K.END_DATE &gt;= CURDATE())) AS CONTRACTED
+          FROM CARRIER C WHERE C.USE_YN = 'Y' ORDER BY C.CARRIER_TYPE, C.CARRIER_NAME
+    </select>
+
+    <update id="updateAdminMemo">
+        UPDATE ORDERS SET ADMIN_MEMO = #{memo}, UPDATED_BY = #{by} WHERE ORDER_NO = #{orderNo}
+    </update>
+
+    <select id="lockOrderStatus" resultType="string">
+        SELECT ORDER_STATUS FROM ORDERS WHERE ORDER_NO = #{orderNo} FOR UPDATE
+    </select>
+
+    <insert id="insertBox" useGeneratedKeys="true" keyProperty="dispatchId" keyColumn="DISPATCH_ID">
+        INSERT INTO DISPATCH (SHIPMENT_ID, SHIPMENT_TYPE, DELIVERY_METHOD, SHIPMENT_STATUS, CREATED_BY, UPDATED_BY)
+        VALUES (#{shipmentId}, '출고', #{deliveryMethod}, '배송준비중', #{by}, #{by})
+    </insert>
+
+    <insert id="insertBoxItem">
+        INSERT INTO DISPATCH_ITEM (DISPATCH_ID, ORDER_NO, ORDER_CODE, QUANTITY, CREATED_BY, UPDATED_BY)
+        VALUES (#{dispatchId}, #{orderNo}, #{orderCode}, #{qty}, #{by}, #{by})
+    </insert>
+
+    <select id="lockBox" resultType="com.shop.admin.AdminOrderMapper$BoxLock">
+        SELECT D.DISPATCH_ID, S.ORDER_NO, D.SHIPMENT_TYPE, D.DELIVERY_METHOD, D.SHIPMENT_STATUS, D.CARRIER_CODE, D.TRACKING_NO
+          FROM DISPATCH D JOIN SHIPMENT S ON S.SHIPMENT_ID = D.SHIPMENT_ID
+         WHERE D.DISPATCH_ID = #{dispatchId} FOR UPDATE OF D
+    </select>
+
+    <!-- 운송장을 넣으면 택배사가 가져가기를 기다리는 상태(배송대기) -->
+    <update id="setTracking">
+        UPDATE DISPATCH SET CARRIER_CODE = #{carrierCode}, TRACKING_NO = #{trackingNo}, ADMIN_ID = #{by},
+               SHIPMENT_STATUS = IF(SHIPMENT_STATUS = '배송준비중', '배송대기', SHIPMENT_STATUS), UPDATED_BY = #{by}
+         WHERE DISPATCH_ID = #{dispatchId}
+    </update>
+
+    <update id="markShipped">
+        UPDATE DISPATCH SET SHIPMENT_STATUS = '배송중', SHIPPED_AT = NOW(), UPDATED_BY = #{by}
+         WHERE DISPATCH_ID = #{dispatchId} AND SHIPMENT_STATUS = '배송대기'
+    </update>
+
+    <update id="markDelivered">
+        UPDATE DISPATCH SET SHIPMENT_STATUS = '배송완료', DELIVERED_AT = NOW(), UPDATED_BY = #{by}
+         WHERE DISPATCH_ID = #{dispatchId} AND SHIPMENT_STATUS = '배송중'
+    </update>
+
+    <update id="handOver">
+        UPDATE DISPATCH SET SHIPMENT_STATUS = '배송완료', DELIVERED_AT = NOW(), ADMIN_ID = #{by}, UPDATED_BY = #{by}
+         WHERE DISPATCH_ID = #{dispatchId} AND SHIPMENT_STATUS = '배송준비중' AND DELIVERY_METHOD = '방문수령'
+    </update>
+
+    <!-- 보내기 전 상자 취소: 운송장·택배사도 지움 (배송취소 상자는 운송장이 없어야 하고, 택배사만 남으면 UQ_DSP_TRACKING에 걸림) -->
+    <update id="cancelBox">
+        UPDATE DISPATCH SET SHIPMENT_STATUS = '배송취소', TRACKING_NO = NULL, CARRIER_CODE = NULL, LABEL_PRINTED_AT = NULL, LABEL_PRINT_COUNT = 0, UPDATED_BY = #{by}
+         WHERE DISPATCH_ID = #{dispatchId} AND SHIPMENT_STATUS IN ('배송준비중', '배송대기', '배송보류')
+    </update>
+
+    <select id="lockRetryable" resultType="com.shop.admin.AdminOrderMapper$RetryRow">
+        SELECT F.PAYMENT_CANCEL_ID, F.PAYMENT_DETAIL_ID, F.CLAIM_ID, F.CANCEL_AMOUNT, F.CANCEL_TYPE, P.ORDER_NO, PD.PG_TID
+          FROM PAYMENT_CANCEL F
+          JOIN PAYMENT_DETAIL PD ON PD.PAYMENT_DETAIL_ID = F.PAYMENT_DETAIL_ID
+          JOIN PAYMENT P ON P.PAYMENT_ID = PD.PAYMENT_ID
+         WHERE F.PAYMENT_CANCEL_ID = #{id} AND F.CANCEL_STATUS = '실패' AND F.CANCEL_METHOD = 'PG취소'
+           AND NOT EXISTS (SELECT 1 FROM PAYMENT_CANCEL G WHERE G.PAYMENT_DETAIL_ID = F.PAYMENT_DETAIL_ID AND G.CLAIM_ID &lt;=&gt; F.CLAIM_ID
+                              AND G.PAYMENT_CANCEL_ID &gt; F.PAYMENT_CANCEL_ID AND G.CANCEL_STATUS &lt;&gt; '실패')
+           FOR UPDATE OF P
+    </select>
+
+    <insert id="insertRetry">
+        INSERT INTO PAYMENT_CANCEL (PAYMENT_DETAIL_ID, CLAIM_ID, CANCEL_REQUEST_KEY, CANCEL_TYPE, CANCEL_METHOD, CANCEL_REQUESTED_BY,
+                                    CANCEL_REASON, CANCEL_AMOUNT, CANCEL_STATUS, CREATED_BY, UPDATED_BY)
+        VALUES (#{r.paymentDetailId}, #{r.claimId}, #{requestKey}, #{r.cancelType}, 'PG취소', '관리자',
+                IF(#{r.claimId} IS NULL, CONCAT('실패한 환불 다시 (', #{r.paymentCancelId}, ')'), NULL), #{r.amount}, '요청', #{by}, #{by})
+    </insert>
+
+    <select id="lastInsertId" resultType="long">SELECT LAST_INSERT_ID()</select>
+</mapper>

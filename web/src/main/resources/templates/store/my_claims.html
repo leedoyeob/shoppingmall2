@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="ko">
+<head th:replace="~{fragments :: head('교환·반품')}"></head>
+<body>
+<header th:replace="~{fragments :: store}"></header>
+<main class="wrap mypage">
+    <aside th:replace="~{fragments :: mynav(${tab})}"></aside>
+    <section class="mycontent">
+        <th:block th:replace="~{fragments :: flash}"></th:block>
+        <h1 class="my-title">교환 · 반품</h1>
+        <div class="box" style="margin-bottom:24px">
+            <b>신청할 수 있는 주문</b> <span class="muted">배송완료 뒤 7일 안, 구매확정 전 · 주문 상세에서 상품을 골라 신청해요</span>
+            <div class="olist" style="margin-top:12px;border-top:0" th:if="${!#lists.isEmpty(claimable)}">
+                <a class="oitem" style="grid-template-columns:1fr auto" th:each="o : ${claimable}" th:href="@{/my/orders/{no}(no=${o.ORDER_NO}) + '#claims'}">
+                    <div class="t"><div class="muted" th:text="${o.ORDER_NO} + ' · 배송완료 ' + ${o.DELIVERED} + ' · ' + ${o.UNTIL} + '까지 신청'"></div><div th:text="${o.ITEMS}"></div></div>
+                    <span class="btn small line">신청하기</span>
+                </a>
+            </div>
+            <p class="muted" th:if="${#lists.isEmpty(claimable)}" style="margin:8px 0 0">지금 신청할 수 있는 주문이 없어요.</p>
+        </div>
+        <h2 class="my-h">신청 내역</h2>
+        <table th:if="${!#lists.isEmpty(list)}">
+            <tr><th>신청</th><th>상품</th><th>사유</th><th>상태</th><th class="num">환불</th></tr>
+            <tr th:each="c : ${list}">
+                <td><a th:href="@{/my/orders/{no}(no=${c.ORDER_NO}) + '#claims'}" style="text-decoration:underline" th:text="${c.CLAIM_TYPE} + ' ' + ${c.CLAIM_ID}"></a><div class="muted" th:text="${c.REQUESTED}"></div></td>
+                <td th:text="${c.PRODUCT_NAME} + ' · ' + ${c.OPTION_NAME} + ' · ' + ${c.CLAIM_QTY} + '개'"></td>
+                <td th:text="${c.REASON_TYPE}"></td>
+                <td><span class="badge" th:classappend="'cl-' + ${c.CLAIM_STATUS}" th:text="${c.CLAIM_STATUS}"></span></td>
+                <td class="num" th:text="${c.REFUND_AMOUNT != null and c.CLAIM_TYPE == '반품'} ? ${#numbers.formatInteger(c.REFUND_AMOUNT,1,'COMMA')} + '원' : '-'"></td>
+            </tr>
+        </table>
+        <div class="box" th:if="${#lists.isEmpty(list)}">신청한 내역이 없어요.</div>
+        <h2 class="my-h">교환 · 반품 안내</h2>
+        <ul class="co-fine">
+            <li>단순변심 반품은 반품 배송비 3,000원을 빼고 환불해요. 교환은 왕복 6,000원을 회수 상자에 동봉해 주세요 (제주·도서산간은 추가).</li>
+            <li>상품 불량·오배송은 배송비 없이 처리해요.</li>
+            <li>승인되면 택배 기사님이 받은 주소로 회수하러 가요. 물류센터에서 검수한 뒤 환불(결제 수단으로)하거나 교환 상품을 보내요.</li>
+            <li>쓴 적립금은 반품 수량만큼 돌려 드려요. 쿠폰은 부분 반품이면 돌려 드리지 않아요.</li>
+            <li>착용·세탁했거나 택을 뗀 상품, 받은 지 7일이 지난 상품은 교환·반품이 어려워요.</li>
+        </ul>
+    </section>
+</main>
+<footer th:replace="~{fragments :: footer}"></footer>
+</body>
+</html>

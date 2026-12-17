@@ -1,0 +1,175 @@
+-- ============================================================================
+-- PG대조 (PG_RECONCILIATION) · 결제 영역
+--   결제 회사 정산 파일 한 줄과 우리 기록을 맞춰 본 결과 (돈이 빠지거나 두 번 잡히지 않았는지)
+-- 가리키는 표 (FK):
+--   PAYMENT_CANCEL_ID → 결제취소(PAYMENT_CANCEL).PAYMENT_CANCEL_ID   [FK_RECON_CANCEL]
+--   PAYMENT_DETAIL_ID → 결제상세(PAYMENT_DETAIL).PAYMENT_DETAIL_ID   [FK_RECON_DETAIL]
+-- 칸 설명은 각 칸 COMMENT (이름 · 왜 있는지), 규칙은 CHECK·UNIQUE·FK와 아래 트리거. 원본: mmd/결제.mmd
+-- ============================================================================
+SET NAMES utf8mb4 COLLATE utf8mb4_0900_as_cs;
+SET FOREIGN_KEY_CHECKS = 0;
+SET SESSION sql_mode = CONCAT(@@SESSION.sql_mode, ',PIPES_AS_CONCAT');
+
+DROP TABLE IF EXISTS `PG_RECONCILIATION`;
+CREATE TABLE `PG_RECONCILIATION` (
+  `PG_RECONCILIATION_ID` bigint NOT NULL AUTO_INCREMENT COMMENT 'PG대조ID · 결제 회사 정산 파일 한 줄과 우리 기록을 맞춰 본 결과 (돈이 빠지거나 두 번 잡히지 않았는지)',
+  `PAYMENT_DETAIL_ID` bigint DEFAULT NULL COMMENT '결제상세ID · 맞춰 본 우리 승인 기록',
+  `PAYMENT_CANCEL_ID` bigint DEFAULT NULL COMMENT '결제취소ID · 맞춰 본 우리 취소 기록',
+  `PG_PROVIDER` varchar(30) COLLATE utf8mb4_0900_as_cs NOT NULL COMMENT '결제대행사 · 정산 파일을 보낸 결제 회사',
+  `SETTLEMENT_DATE` datetime NOT NULL COMMENT '정산일 · 정산 파일 날짜',
+  `TX_TYPE` varchar(10) COLLATE utf8mb4_0900_as_cs NOT NULL COMMENT '거래종류 · 승인인지 취소인지',
+  `PG_TID` varchar(100) COLLATE utf8mb4_0900_as_cs NOT NULL COMMENT 'PG거래번호 · 파일의 거래 번호 (우리 기록과 맞추는 열쇠)',
+  `PG_APPROVAL_NO` varchar(20) COLLATE utf8mb4_0900_as_cs DEFAULT NULL COMMENT '파일승인번호 · 파일의 승인번호 (한 번 더 확인)',
+  `PG_AMOUNT` bigint DEFAULT NULL COMMENT '파일금액 · 파일에 적힌 금액',
+  `PG_FEE` bigint DEFAULT NULL COMMENT '수수료 · 결제 회사가 떼는 수수료 (손익 계산에 씀)',
+  `PAYOUT_DATE` datetime DEFAULT NULL COMMENT '입금예정일 · 결제 회사가 쇼핑몰 통장에 돈을 넣어 줄 날 (자금 계획·통장 대조)',
+  `RECON_RESULT` varchar(20) COLLATE utf8mb4_0900_as_cs NOT NULL COMMENT '대조결과 · 일치·금액 다름·우리에 없음·결제 회사에 없음',
+  `PROCESS_STATUS` varchar(20) COLLATE utf8mb4_0900_as_cs NOT NULL DEFAULT '미처리' COMMENT '처리상태 · 안 맞는 건을 처리했는지',
+  `PROCESS_MEMO` varchar(500) COLLATE utf8mb4_0900_as_cs DEFAULT NULL COMMENT '처리메모 · 안 맞은 이유와 조치',
+  `PROCESSED_AT` datetime DEFAULT NULL COMMENT '처리일시 · 처리를 끝낸 때',
+  `CREATED_BY` varchar(50) COLLATE utf8mb4_0900_as_cs NOT NULL DEFAULT 'SYSTEM' COMMENT '만든사람 · 이 행을 누가 만들었는지 (문제가 생기면 따라가 보려고)',
+  `CREATED_AT` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '만든일시 · 이 행을 언제 만들었는지',
+  `UPDATED_BY` varchar(50) COLLATE utf8mb4_0900_as_cs NOT NULL DEFAULT 'SYSTEM' COMMENT '고친사람 · 이 행을 마지막으로 누가 고쳤는지',
+  `UPDATED_AT` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '고친일시 · 이 행을 마지막으로 언제 고쳤는지',
+  PRIMARY KEY (`PG_RECONCILIATION_ID`),
+  UNIQUE KEY `UQ_RECON_TX` (`PG_PROVIDER`,`TX_TYPE`,`PG_TID`),
+  KEY `IX_RECON_STATUS` (`PROCESS_STATUS`,`SETTLEMENT_DATE`),
+  KEY `IX_RECON_DETAIL` (`PAYMENT_DETAIL_ID`),
+  KEY `IX_RECON_CANCEL` (`PAYMENT_CANCEL_ID`),
+  CONSTRAINT `FK_RECON_CANCEL` FOREIGN KEY (`PAYMENT_CANCEL_ID`) REFERENCES `PAYMENT_CANCEL` (`PAYMENT_CANCEL_ID`),
+  CONSTRAINT `FK_RECON_DETAIL` FOREIGN KEY (`PAYMENT_DETAIL_ID`) REFERENCES `PAYMENT_DETAIL` (`PAYMENT_DETAIL_ID`),
+  CONSTRAINT `CK_RECON_AMOUNT` CHECK ((((`RECON_RESULT` = _utf8mb4'PG에없음') and (`PG_AMOUNT` is null)) or ((`RECON_RESULT` <> _utf8mb4'PG에없음') and (`PG_AMOUNT` is not null)))),
+  CONSTRAINT `CK_RECON_DONE_AT` CHECK ((((`PROCESS_STATUS` = _utf8mb4'처리완료') and (`PROCESSED_AT` is not null)) or ((`PROCESS_STATUS` = _utf8mb4'미처리') and (`PROCESSED_AT` is null)))),
+  CONSTRAINT `CK_RECON_LINK` CHECK ((((`RECON_RESULT` = _utf8mb4'우리에없음') and (`PAYMENT_DETAIL_ID` is null) and (`PAYMENT_CANCEL_ID` is null)) or ((`RECON_RESULT` <> _utf8mb4'우리에없음') and (`TX_TYPE` = _utf8mb4'승인') and (`PAYMENT_DETAIL_ID` is not null) and (`PAYMENT_CANCEL_ID` is null)) or ((`RECON_RESULT` <> _utf8mb4'우리에없음') and (`TX_TYPE` = _utf8mb4'취소') and (`PAYMENT_CANCEL_ID` is not null) and (`PAYMENT_DETAIL_ID` is null)))),
+  CONSTRAINT `CK_RECON_MATCH` CHECK (((`RECON_RESULT` <> _utf8mb4'일치') or (`PROCESS_STATUS` = _utf8mb4'처리완료'))),
+  CONSTRAINT `CK_RECON_MEMO` CHECK (((`RECON_RESULT` = _utf8mb4'일치') or (`PROCESS_STATUS` = _utf8mb4'미처리') or (`PROCESS_MEMO` is not null))),
+  CONSTRAINT `CK_RECON_PAYOUT` CHECK (((`RECON_RESULT` <> _utf8mb4'PG에없음') or (`PAYOUT_DATE` is null))),
+  CONSTRAINT `CK_RECON_RESULT` CHECK ((`RECON_RESULT` in (_utf8mb4'일치',_utf8mb4'금액불일치',_utf8mb4'우리에없음',_utf8mb4'PG에없음'))),
+  CONSTRAINT `CK_RECON_STATUS` CHECK ((`PROCESS_STATUS` in (_utf8mb4'미처리',_utf8mb4'처리완료'))),
+  CONSTRAINT `CK_RECON_TX_TYPE` CHECK ((`TX_TYPE` in (_utf8mb4'승인',_utf8mb4'취소')))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_as_cs COMMENT='PG대조';
+
+-- 트리거 5개
+DELIMITER //
+DROP TRIGGER IF EXISTS `TRG_RECON_GUARD_I`//
+CREATE TRIGGER `TRG_RECON_GUARD_I` BEFORE INSERT ON `PG_RECONCILIATION` FOR EACH ROW main: BEGIN
+    DECLARE V_PG VARCHAR(30);
+    DECLARE V_ST VARCHAR(20);
+    DECLARE V_TID VARCHAR(100);
+    DECLARE V_AMT DECIMAL(20,4);
+    
+    
+    IF NEW.PAYMENT_DETAIL_ID IS NOT NULL THEN
+        SELECT PG_PROVIDER, APPROVAL_STATUS, PG_TID, PAY_AMOUNT INTO V_PG, V_ST, V_TID, V_AMT FROM PAYMENT_DETAIL WHERE PAYMENT_DETAIL_ID = NEW.PAYMENT_DETAIL_ID;
+        IF IFNULL(V_PG, '-') <> NEW.PG_PROVIDER THEN
+            SET @err_msg = IFNULL(SUBSTRING('-20036 ' || ('정산 파일 PG사(' || IFNULL(NEW.PG_PROVIDER, '') || ')와 결제상세 PG사(' || IFNULL(V_PG, '없음') || ')가 다름'), 1, 128), '-20036 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+        END IF;
+        IF NEW.RECON_RESULT = '일치' AND (V_ST <> '승인' OR IFNULL(V_TID, '-') <> NEW.PG_TID OR V_AMT <> NEW.PG_AMOUNT) THEN
+            SET @err_msg = IFNULL(SUBSTRING('-20036 ' || ('일치는 승인된 같은 거래번호·같은 금액의 결제상세만 (지금 ' || IFNULL(V_ST, '') || ')'), 1, 128), '-20036 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+        END IF;
+    END IF;
+    IF NEW.PAYMENT_CANCEL_ID IS NOT NULL THEN
+        SELECT D.PG_PROVIDER, C.CANCEL_STATUS, C.PG_CANCEL_TID, C.CANCEL_AMOUNT INTO V_PG, V_ST, V_TID, V_AMT
+          FROM PAYMENT_CANCEL C JOIN PAYMENT_DETAIL D ON D.PAYMENT_DETAIL_ID = C.PAYMENT_DETAIL_ID WHERE C.PAYMENT_CANCEL_ID = NEW.PAYMENT_CANCEL_ID;
+        IF IFNULL(V_PG, '-') <> NEW.PG_PROVIDER THEN
+            SET @err_msg = IFNULL(SUBSTRING('-20036 ' || ('정산 파일 PG사와 결제취소의 PG사가 다름'), 1, 128), '-20036 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+        END IF;
+        IF NEW.RECON_RESULT = '일치' AND (V_ST <> '완료' OR IFNULL(V_TID, '-') <> NEW.PG_TID OR V_AMT <> NEW.PG_AMOUNT) THEN
+            SET @err_msg = IFNULL(SUBSTRING('-20036 ' || ('취소 일치는 완료된 같은 취소번호·같은 금액만'), 1, 128), '-20036 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+        END IF;
+    END IF;
+    IF 1 THEN LEAVE main; END IF;
+    IF FN_CHANGED(NEW.PG_PROVIDER, NULL) + FN_CHANGED(DATE_FORMAT(NEW.SETTLEMENT_DATE, '%Y%m%d'), DATE_FORMAT(NULL, '%Y%m%d'))
+     + FN_CHANGED(NEW.TX_TYPE, NULL) + FN_CHANGED(NEW.PG_TID, NULL) + FN_CHANGED(NEW.PG_APPROVAL_NO, NULL)
+     + FN_CHANGED(NEW.PG_AMOUNT, NULL) + FN_CHANGED(NEW.PG_FEE, NULL)
+     + FN_CHANGED(DATE_FORMAT(NEW.PAYOUT_DATE, '%Y%m%d'), DATE_FORMAT(NULL, '%Y%m%d')) > 0 THEN
+        SET @err_msg = IFNULL(SUBSTRING('-20031 ' || ('정산 파일 값(PG사·날짜·거래·금액·수수료·지급예정일)은 고칠 수 없음'), 1, 128), '-20031 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+    END IF;
+    IF NULL = '처리완료' AND (FN_CHANGED(NEW.PROCESS_STATUS, NULL) + FN_CHANGED(NEW.RECON_RESULT, NULL)
+       + FN_CHANGED(NEW.PAYMENT_DETAIL_ID, NULL) + FN_CHANGED(NEW.PAYMENT_CANCEL_ID, NULL)
+       + FN_CHANGED(NEW.PROCESS_MEMO, NULL) + FN_CHANGED(DATE_FORMAT(NEW.PROCESSED_AT, '%Y%m%d%H%i%s'), DATE_FORMAT(NULL, '%Y%m%d%H%i%s')) > 0) THEN
+        SET @err_msg = IFNULL(SUBSTRING('-20031 ' || ('처리완료된 PG 대조는 고칠 수 없음'), 1, 128), '-20031 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+    END IF;
+
+END//
+
+DROP TRIGGER IF EXISTS `TRG_RECON_SYS_I`//
+CREATE TRIGGER `TRG_RECON_SYS_I` BEFORE INSERT ON `PG_RECONCILIATION` FOR EACH ROW main: BEGIN
+    
+    
+    IF 1 THEN
+        IF IFNULL(@load_mode, 0) = 0 THEN SET NEW.CREATED_AT = NOW(); SET NEW.UPDATED_AT = NOW(); END IF;
+    ELSEIF IFNULL(@load_mode, 0) = 0 AND FN_CHANGED(NEW.CREATED_BY, NULL) + FN_CHANGED(DATE_FORMAT(NEW.CREATED_AT, '%Y%m%d%H%i%s'), DATE_FORMAT(NULL, '%Y%m%d%H%i%s')) > 0 THEN
+        SET @err_msg = IFNULL(SUBSTRING('-20035 ' || ('PG대조의 데이터최초생성자·생성일시는 바꿀 수 없음'), 1, 128), '-20035 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+    END IF;
+
+END//
+
+DROP TRIGGER IF EXISTS `TRG_RECON_GUARD_U`//
+CREATE TRIGGER `TRG_RECON_GUARD_U` BEFORE UPDATE ON `PG_RECONCILIATION` FOR EACH ROW main: BEGIN
+    DECLARE V_PG VARCHAR(30);
+    DECLARE V_ST VARCHAR(20);
+    DECLARE V_TID VARCHAR(100);
+    DECLARE V_AMT DECIMAL(20,4);
+    
+    
+    IF NEW.PAYMENT_DETAIL_ID IS NOT NULL THEN
+        SELECT PG_PROVIDER, APPROVAL_STATUS, PG_TID, PAY_AMOUNT INTO V_PG, V_ST, V_TID, V_AMT FROM PAYMENT_DETAIL WHERE PAYMENT_DETAIL_ID = NEW.PAYMENT_DETAIL_ID;
+        IF IFNULL(V_PG, '-') <> NEW.PG_PROVIDER THEN
+            SET @err_msg = IFNULL(SUBSTRING('-20036 ' || ('정산 파일 PG사(' || IFNULL(NEW.PG_PROVIDER, '') || ')와 결제상세 PG사(' || IFNULL(V_PG, '없음') || ')가 다름'), 1, 128), '-20036 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+        END IF;
+        IF NEW.RECON_RESULT = '일치' AND (V_ST <> '승인' OR IFNULL(V_TID, '-') <> NEW.PG_TID OR V_AMT <> NEW.PG_AMOUNT) THEN
+            SET @err_msg = IFNULL(SUBSTRING('-20036 ' || ('일치는 승인된 같은 거래번호·같은 금액의 결제상세만 (지금 ' || IFNULL(V_ST, '') || ')'), 1, 128), '-20036 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+        END IF;
+    END IF;
+    IF NEW.PAYMENT_CANCEL_ID IS NOT NULL THEN
+        SELECT D.PG_PROVIDER, C.CANCEL_STATUS, C.PG_CANCEL_TID, C.CANCEL_AMOUNT INTO V_PG, V_ST, V_TID, V_AMT
+          FROM PAYMENT_CANCEL C JOIN PAYMENT_DETAIL D ON D.PAYMENT_DETAIL_ID = C.PAYMENT_DETAIL_ID WHERE C.PAYMENT_CANCEL_ID = NEW.PAYMENT_CANCEL_ID;
+        IF IFNULL(V_PG, '-') <> NEW.PG_PROVIDER THEN
+            SET @err_msg = IFNULL(SUBSTRING('-20036 ' || ('정산 파일 PG사와 결제취소의 PG사가 다름'), 1, 128), '-20036 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+        END IF;
+        IF NEW.RECON_RESULT = '일치' AND (V_ST <> '완료' OR IFNULL(V_TID, '-') <> NEW.PG_TID OR V_AMT <> NEW.PG_AMOUNT) THEN
+            SET @err_msg = IFNULL(SUBSTRING('-20036 ' || ('취소 일치는 완료된 같은 취소번호·같은 금액만'), 1, 128), '-20036 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+        END IF;
+    END IF;
+    IF 0 THEN LEAVE main; END IF;
+    IF FN_CHANGED(NEW.PG_PROVIDER, OLD.PG_PROVIDER) + FN_CHANGED(DATE_FORMAT(NEW.SETTLEMENT_DATE, '%Y%m%d'), DATE_FORMAT(OLD.SETTLEMENT_DATE, '%Y%m%d'))
+     + FN_CHANGED(NEW.TX_TYPE, OLD.TX_TYPE) + FN_CHANGED(NEW.PG_TID, OLD.PG_TID) + FN_CHANGED(NEW.PG_APPROVAL_NO, OLD.PG_APPROVAL_NO)
+     + FN_CHANGED(NEW.PG_AMOUNT, OLD.PG_AMOUNT) + FN_CHANGED(NEW.PG_FEE, OLD.PG_FEE)
+     + FN_CHANGED(DATE_FORMAT(NEW.PAYOUT_DATE, '%Y%m%d'), DATE_FORMAT(OLD.PAYOUT_DATE, '%Y%m%d')) > 0 THEN
+        SET @err_msg = IFNULL(SUBSTRING('-20031 ' || ('정산 파일 값(PG사·날짜·거래·금액·수수료·지급예정일)은 고칠 수 없음'), 1, 128), '-20031 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+    END IF;
+    IF OLD.PROCESS_STATUS = '처리완료' AND (FN_CHANGED(NEW.PROCESS_STATUS, OLD.PROCESS_STATUS) + FN_CHANGED(NEW.RECON_RESULT, OLD.RECON_RESULT)
+       + FN_CHANGED(NEW.PAYMENT_DETAIL_ID, OLD.PAYMENT_DETAIL_ID) + FN_CHANGED(NEW.PAYMENT_CANCEL_ID, OLD.PAYMENT_CANCEL_ID)
+       + FN_CHANGED(NEW.PROCESS_MEMO, OLD.PROCESS_MEMO) + FN_CHANGED(DATE_FORMAT(NEW.PROCESSED_AT, '%Y%m%d%H%i%s'), DATE_FORMAT(OLD.PROCESSED_AT, '%Y%m%d%H%i%s')) > 0) THEN
+        SET @err_msg = IFNULL(SUBSTRING('-20031 ' || ('처리완료된 PG 대조는 고칠 수 없음'), 1, 128), '-20031 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+    END IF;
+
+END//
+
+DROP TRIGGER IF EXISTS `TRG_RECON_SYS_U`//
+CREATE TRIGGER `TRG_RECON_SYS_U` BEFORE UPDATE ON `PG_RECONCILIATION` FOR EACH ROW main: BEGIN
+    
+    IF (NOT (NEW.CREATED_BY <=> OLD.CREATED_BY) OR NOT (NEW.CREATED_AT <=> OLD.CREATED_AT)) THEN
+
+    IF 0 THEN
+        IF IFNULL(@load_mode, 0) = 0 THEN SET NEW.CREATED_AT = NOW(); SET NEW.UPDATED_AT = NOW(); END IF;
+    ELSEIF IFNULL(@load_mode, 0) = 0 AND FN_CHANGED(NEW.CREATED_BY, OLD.CREATED_BY) + FN_CHANGED(DATE_FORMAT(NEW.CREATED_AT, '%Y%m%d%H%i%s'), DATE_FORMAT(OLD.CREATED_AT, '%Y%m%d%H%i%s')) > 0 THEN
+        SET @err_msg = IFNULL(SUBSTRING('-20035 ' || ('PG대조의 데이터최초생성자·생성일시는 바꿀 수 없음'), 1, 128), '-20035 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+    END IF;
+
+    END IF;
+END//
+
+DROP TRIGGER IF EXISTS `TRG_RECON_NO_DELETE`//
+CREATE TRIGGER `TRG_RECON_NO_DELETE` BEFORE DELETE ON `PG_RECONCILIATION` FOR EACH ROW main: BEGIN
+    
+    
+    IF IFNULL(@load_mode, 0) = 0 THEN
+        SET @err_msg = IFNULL(SUBSTRING('-20032 ' || ('PG대조 행은 지울 수 없음 (5년 보존, 개인정보는 ''(파기)''로 덮어씀)'), 1, 128), '-20032 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+    END IF;
+
+END//
+
+DELIMITER ;
+SET FOREIGN_KEY_CHECKS = 1;

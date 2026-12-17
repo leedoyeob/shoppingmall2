@@ -1,0 +1,87 @@
+import { open, step, result, sleep, adminLogin } from './b.mjs'
+// 화면 시험 (2026-12-16): node tests/ui/<이 파일> — 백엔드 8081 + npm run dev(5173) 띄운 뒤. 그림은 이 폴더에 저장 (.gitignore)
+const [, , loginId, deliveredOrder] = process.argv
+const b = await open(9341), A = await open(9342)
+await adminLogin(A)
+await b.go('/login'); await b.fill('input[autocomplete=username]', loginId); await b.fill('input[type=password]', 'abcd1234')
+await b.js(`document.querySelector('main form button[type=submit]').click()`); await b.until(`!location.pathname.includes('login')`, '로그인')
+// 결제 전 주문 하나 (티셔츠 1개 15,000 + 배송비)
+const items = [{ productId: 101, optionSeq: 1, quantity: 1 }]
+const sh = JSON.parse((await b.api('POST', '/orders/sheet', { items })).body)
+const NO = JSON.parse((await b.api('POST', '/orders', { items, receiver: { name: '화면시험', phone: '010-5555-6666', zipcode: '06236', roadAddress: '서울 강남구 테헤란로 1', addressDetail: '', message: '' }, usePoint: 0, agreed: true, termsId: sh.notice.termsId, requestKey: 'ui-' + Date.now(), expectedFinalAmount: sh.pricing.finalAmount })).body).orderNo
+const AMT = sh.pricing.finalAmount; console.log('주문', NO, AMT)
+
+await step('[고객] 결제 창에서 무통장입금 고르기 → 입금 안내', async () => {
+  await b.go('/mypage/orders/' + NO); await b.click(`KRW ${AMT.toLocaleString('ko-KR')} 결제하기`); await b.click('무통장입금', '.modal')
+  await b.fill('입금자 이름', '화면시험'); await b.click(`KRW ${AMT.toLocaleString('ko-KR')} 무통장`, '.modal'); await b.has('입금을 기다리고 있습니다')
+})
+await b.shot('ops_deposit_wait.png', 'main')
+await step('[관리자] 결제 → 무통장 입금 확인 목록에 있음 → 금액 틀리면 오류', async () => {
+  await A.go('/admin/dashboard'); await A.click('결제', 'nav'); await A.has(NO)
+  const i = await A.js(`[...document.querySelectorAll('tbody tr')].findIndex(r=>r.innerText.includes('${NO}'))`)
+  await A.js(`[...document.querySelectorAll('tbody tr')][${i}].querySelector('button').click()`); await sleep(300)
+  await A.fill('통장 입금액', String(AMT - 1)); await A.fill('통장 입금자', '화면시험'); await A.click('확인', '.inline-form'); await sleep(800)
+  const e = await A.js(`document.querySelector('.error')?.innerText`); console.log('    오류:', e); if (!e) throw new Error('오류 없음')
+})
+await step('[관리자] 맞는 금액으로 확인 → 목록에서 빠짐', async () => {
+  await A.fill('통장 입금액', String(AMT)); await A.click('확인', '.inline-form'); await sleep(1200)
+  await A.until(`![...document.querySelectorAll('tbody tr')].some(r=>r.innerText.includes('${NO}'))`, '목록에서 빠짐')
+  console.log('    ', await A.js(`document.querySelector('.notice')?.innerText`))
+})
+await A.shot('ops_admin_deposits.png', 'main')
+await step('[고객] 결제완료 → 취소하면 환불 계좌 필요', async () => {
+  await b.go('/mypage/orders/' + NO); await b.has('취소 신청'); await b.click('취소 신청'); await sleep(1200)
+  await b.click('주문 전체 취소하기', '.modal'); await sleep(1500)
+  await b.has('돌려 드릴 계좌가 필요합니다')
+})
+await step('[고객] 남의 계좌(9999) → 1원은 감 → 코드 넣으면 예금주 다르다고 막음', async () => {
+  await b.fill('은행', '004'); await b.fill('input[placeholder="숫자만"]', '1234567899999'); await b.fill('예금주', '화면시험')
+  await b.click('1원 보내기'); await b.has('시험용 확인 코드')
+  const code = await b.js(`document.body.innerText.match(/시험용 확인 코드: (\\d{4})/)[1]`)
+  await b.fill('확인 코드 4자리', code); await b.click('확인'); await sleep(1200)
+  const e = await b.js(`document.querySelector('p.error')?.innerText`); console.log('    오류:', e); if (!e) throw new Error('오류 없음')
+})
+await step('[고객] 다른 계좌로 → 본인 계좌 → 1원 → 4자리 확인', async () => {
+  if (await b.js(`[...document.querySelectorAll('button')].some(x=>x.innerText==='다른 계좌로')`)) await b.click('다른 계좌로')
+  await b.fill('은행', '004'); await b.fill('input[placeholder="숫자만"]', '1234567890123'); await b.fill('예금주', '화면시험')
+  await b.click('1원 보내기'); await b.has('시험용 확인 코드')
+  const code = await b.js(`document.body.innerText.match(/시험용 확인 코드: (\\d{4})/)[1]`)
+  await b.fill('확인 코드 4자리', code); await b.click('확인'); await sleep(1500)
+  await b.until(`!document.body.innerText.includes('돌려 드릴 계좌가 필요합니다')`, '계좌 등록 끝')
+  console.log('    ', (await b.text('main')).match(/[^\n]*계좌 환불[^\n]*/g)?.join(' / '))
+})
+await b.shot('ops_refund_account.png', 'main')
+await step('[관리자] 계좌 환불 송금 → 송금 완료', async () => {
+  await A.click('계좌 환불 송금', '.admin-tabs'); await A.has(NO)
+  const i = await A.js(`[...document.querySelectorAll('tbody tr')].findIndex(r=>r.innerText.includes('${NO}'))`)
+  await A.fill(`tbody tr:nth-child(${i + 1}) input[placeholder="은행 송금번호"]`, 'TR' + Date.now())
+  await A.js(`[...document.querySelectorAll('tbody tr')][${i}].querySelector('button').click()`); await sleep(1500)
+  await A.until(`![...document.querySelectorAll('tbody tr')].some(r=>r.innerText.includes('${NO}'))`, '송금 목록에서 빠짐')
+})
+await step('[고객] 환불 끝 표시', async () => { await b.go('/mypage/orders/' + NO); await b.has('계좌 환불 완료'); console.log('    ', (await b.text('main')).match(/환불[^\n]*/g)?.slice(0, 3).join(' / ')) })
+await step('[관리자] PG 알림 탭 열림', async () => { await A.click('PG 알림', '.admin-tabs'); await sleep(800); if (await A.js(`!!document.querySelector('p.error')`)) throw new Error(await A.text('p.error')) })
+
+
+// 배송 문제 (받은 주문)
+await step('[관리자] 주문 상세에서 배송 문제 접수', async () => {
+  await A.go('/admin/orders/' + deliveredOrder); await A.click('문제 접수'); await sleep(300); await A.fill('상자', await A.js(`[...[...document.querySelectorAll('form.problem-form label')].find(l=>l.innerText.startsWith('상자')).querySelectorAll('option')].find(o=>o.innerText.includes('배송완료'))?.value`)); await sleep(300)
+  const opts = await A.js(`[...[...document.querySelectorAll('form.problem-form label')].find(l=>l.innerText.startsWith('종류')).querySelectorAll('option')].map(o=>o.value+':'+o.innerText).join(' | ')`); console.log('    종류:', opts.slice(0, 300))
+  const v = await A.js(`[...[...document.querySelectorAll('form.problem-form label')].find(l=>l.innerText.startsWith('종류')).querySelectorAll('option')].find(o=>o.innerText.includes('지연')||o.innerText.includes('분실'))?.value`)
+  await A.fill('종류', v); await sleep(200); await A.fill('form.problem-form textarea', '고객이 상자를 못 받았다고 연락')
+  await A.js(`document.querySelector('form.problem-form button[type=submit]').click()`); await sleep(1200); console.log('    ', await A.js(`document.querySelector('.notice')?.innerText`)); if (await A.js(`!!document.querySelector('p.error')`)) throw new Error(await A.text('p.error'))
+})
+await step('[관리자] 배송 문제 목록 → 상세 → 처리 기록 → 해결', async () => {
+  await A.click('배송 문제', 'nav'); await A.has(deliveredOrder)
+  const href = await A.js(`[...document.querySelectorAll('tbody tr')].find(r=>r.innerText.includes('${deliveredOrder}')).querySelector('a[href*="delivery-problems/"]').getAttribute('href')`)
+  await A.go(href); await A.has('STEPS · 처리 단계')
+  await A.fill('form.problem-form textarea', '택배사에 위치 조회 요청'); await A.js(`document.querySelector('form.problem-form button[type=submit]').click()`); await sleep(1200); await A.has('택배사에 위치 조회 요청')
+  await A.click('해결'); await sleep(300)
+  const res = await A.js(`[...[...document.querySelectorAll('form.problem-form label')].find(l=>l.innerText.startsWith('결과')||l.innerText.startsWith('해결')).querySelectorAll('option')].map(o=>o.value).filter(Boolean)`)
+  console.log('    해결 결과 선택지:', res.join(','))
+  await A.fill('form.problem-form select', res.find((x) => x !== '보상') ?? res[0]); await sleep(200)
+  await A.js(`document.querySelector('form.problem-form button[type=submit]').click()`); await sleep(1200); await A.has('해결')
+  console.log('    상태:', await A.js(`document.querySelector('.admin-title')?.innerText.replace(/\\s+/g,' ')`))
+})
+await A.shot('ops_problem.png', 'main')
+console.log('errors', JSON.stringify(b.errors), JSON.stringify(A.errors))
+b.close(); A.close(); result()

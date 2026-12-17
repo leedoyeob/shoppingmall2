@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.shop.admin.product.CategoryMapper">
+
+    <sql id="cols">
+        C.CATEGORY_ID, C.PARENT_CATEGORY_ID, C.DEPTH, C.CATEGORY_CODE, C.CATEGORY_NAME, C.SORT_ORDER, C.USE_YN,
+        (SELECT COUNT(*) FROM PRODUCT P JOIN CATEGORY L ON L.CATEGORY_ID = P.CATEGORY_ID
+          WHERE L.CATEGORY_ID = C.CATEGORY_ID OR L.PARENT_CATEGORY_ID = C.CATEGORY_ID) AS PRODUCTS,
+        (SELECT COUNT(*) FROM PRODUCT P JOIN CATEGORY L ON L.CATEGORY_ID = P.CATEGORY_ID
+          WHERE (L.CATEGORY_ID = C.CATEGORY_ID OR L.PARENT_CATEGORY_ID = C.CATEGORY_ID) AND P.PRODUCT_STATUS = '판매중') AS SELLING
+    </sql>
+
+    <!-- 대분류 순서 → 그 아래 소분류 순서 -->
+    <select id="findAll" resultType="com.shop.admin.product.CategoryMapper$Row">
+        SELECT <include refid="cols"/>
+          FROM CATEGORY C LEFT JOIN CATEGORY U ON U.CATEGORY_ID = C.PARENT_CATEGORY_ID
+         ORDER BY IFNULL(U.SORT_ORDER, C.SORT_ORDER), IFNULL(U.CATEGORY_ID, C.CATEGORY_ID), C.DEPTH, C.SORT_ORDER, C.CATEGORY_ID
+    </select>
+
+    <select id="lock" resultType="com.shop.admin.product.CategoryMapper$Row">
+        SELECT <include refid="cols"/> FROM CATEGORY C WHERE C.CATEGORY_ID = #{id} FOR UPDATE OF C
+    </select>
+
+    <select id="existsCode" resultType="boolean">
+        SELECT COUNT(*) > 0 FROM CATEGORY WHERE CATEGORY_CODE = #{code}
+    </select>
+
+    <select id="nextSort" resultType="int">
+        SELECT IFNULL(MAX(SORT_ORDER), 0) + 1 FROM CATEGORY
+         WHERE <choose><when test="parentId == null">PARENT_CATEGORY_ID IS NULL</when><otherwise>PARENT_CATEGORY_ID = #{parentId}</otherwise></choose>
+    </select>
+
+    <select id="countUsedChildren" resultType="int">
+        SELECT COUNT(*) FROM CATEGORY WHERE PARENT_CATEGORY_ID = #{id} AND USE_YN = 'Y'
+    </select>
+
+    <insert id="insert">
+        INSERT INTO CATEGORY (PARENT_CATEGORY_ID, DEPTH, CATEGORY_CODE, CATEGORY_NAME, SORT_ORDER, USE_YN, CREATED_BY, UPDATED_BY)
+        VALUES (#{parentId}, #{depth}, #{code}, #{name}, #{sortOrder}, 'Y', #{by}, #{by})
+    </insert>
+
+    <update id="update">
+        UPDATE CATEGORY SET CATEGORY_NAME = #{name}, SORT_ORDER = #{sortOrder}, USE_YN = #{useYn}, UPDATED_BY = #{by}
+         WHERE CATEGORY_ID = #{id}
+    </update>
+
+    <select id="findLeafIdByCode" resultType="long">
+        SELECT CATEGORY_ID FROM CATEGORY WHERE CATEGORY_CODE = #{code} AND DEPTH = 2 AND USE_YN = 'Y'
+    </select>
+</mapper>

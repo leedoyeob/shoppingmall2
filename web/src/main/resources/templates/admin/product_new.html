@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="ko">
+<head th:replace="~{fragments :: head('새 상품')}"></head>
+<body>
+<header th:replace="~{fragments :: admin}"></header>
+<main class="wrap">
+    <th:block th:replace="~{fragments :: flash}"></th:block>
+    <h1>새 상품</h1>
+    <form method="post" th:action="@{/admin/products}" class="box fm" style="max-width:720px">
+        <label class="f"><span>상품명 *</span><input name="name" required maxlength="200"></label>
+        <label class="f"><span>카테고리 * (소분류)</span><select name="categoryId"><option th:each="c : ${cats}" th:value="${c.CATEGORY_ID}" th:text="${c.NAME}"></option></select></label>
+        <label class="f"><span>한 줄 소개</span><input name="summary" maxlength="200"></label>
+        <div class="co-row">
+            <label class="f"><span>정가 *</span><input type="number" name="originalPrice" min="1" required></label>
+            <label class="f"><span>판매가 *</span><input type="number" name="salePrice" min="1" required></label>
+        </div>
+        <div class="co-row">
+            <label class="f"><span>색상 * (쉼표로)</span><input name="colors" required placeholder="블랙,네이비"></label>
+            <label class="f"><span>사이즈 * (쉼표로)</span><input name="sizes" required placeholder="M,L,XL"></label>
+        </div>
+        <h3>상품정보제공고시 (의류)</h3>
+        <label class="f"><span>소재 (혼용률) *</span><input name="material" required maxlength="200" placeholder="면 100%"></label>
+        <div class="co-row">
+            <label class="f"><span>제조국</span><input name="madeIn" value="대한민국" maxlength="50"></label>
+            <label class="f"><span>제조연월</span><input name="madeYm" placeholder="2026-09" pattern="\d{4}-(0[1-9]|1[0-2])"></label>
+        </div>
+        <div class="co-row">
+            <label class="f"><span>매입 원가 (옵션마다)</span><input type="number" name="cost" min="0" value="0"></label>
+            <label class="f"><span>대표 이미지 경로</span><input name="imageUrl" placeholder="/img/photo/201-1.jpg (비우면 자동 그림)"></label>
+        </div>
+        <p class="muted">처음에는 판매중지·재고 0으로 만들어져요. 상품 화면에서 입고한 뒤 판매중으로 바꾸세요. 세탁 방법·품질보증·A/S는 기본 문구가 들어가요.</p>
+        <button class="btn" th:disabled="${!adm.can('상품')}">등록</button>
+    </form>
+</main>
+</body>
+</html>

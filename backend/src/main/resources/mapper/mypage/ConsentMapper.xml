@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.shop.mypage.ConsentMapper">
+
+    <select id="currentTermsId" resultType="long">
+        SELECT TERMS_ID FROM TERMS
+         WHERE TERMS_TYPE = '쇼핑정보 수신' AND TERMS_STATUS = '시행중' AND EFFECTIVE_DATE &lt;= NOW()
+         ORDER BY TERMS_VERSION DESC LIMIT 1
+    </select>
+
+    <!-- 알림 규칙(TRG_NOTI_RULES)과 같은 순서: 동의일시 → 기록ID 최근 것 -->
+    <select id="latest" resultType="com.shop.mypage.ConsentMapper$ChannelState">
+        SELECT X.MARKETING_CHANNEL, X.AGREE_STATUS, X.AT
+          FROM (SELECT A.MARKETING_CHANNEL, A.AGREE_STATUS, IFNULL(A.WITHDRAWN_AT, A.AGREED_AT) AS AT,
+                       ROW_NUMBER() OVER (PARTITION BY A.MARKETING_CHANNEL ORDER BY A.AGREED_AT DESC, A.TERMS_AGREE_ID DESC) AS RN
+                  FROM TERMS_AGREEMENT A JOIN TERMS T ON T.TERMS_ID = A.TERMS_ID
+                 WHERE A.MEMBER_ID = #{memberId} AND T.TERMS_TYPE = '쇼핑정보 수신' AND A.MARKETING_CHANNEL IS NOT NULL) X
+         WHERE X.RN = 1
+    </select>
+
+    <insert id="insert">
+        INSERT INTO TERMS_AGREEMENT (MEMBER_ID, TERMS_ID, AGREE_STATUS, MARKETING_CHANNEL, AGREED_AT, AGREE_IP, AGREE_PATH, WITHDRAWN_AT,
+                                     CREATED_BY, UPDATED_BY)
+        VALUES (#{memberId}, #{termsId}, #{status}, #{channel}, NOW(), #{ip}, '마이페이지',
+                CASE WHEN #{status} = '철회' THEN NOW() END, CONCAT('member:', #{memberId}), CONCAT('member:', #{memberId}))
+    </insert>
+</mapper>

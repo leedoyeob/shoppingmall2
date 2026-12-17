@@ -1,0 +1,222 @@
+package com.shop.admin;
+
+import com.shop.common.AppException;
+import com.shop.common.FieldCrypto;
+import com.shop.common.Totp;
+import com.shop.config.ShopProperties;
+import jakarta.annotation.PostConstruct;
+import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+
+import java.io.Serializable;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+/**
+ * 관리자 로그인 (2026-12-17: 2차 인증). 재직 중인 사람 계정만.
+ * ① 비밀번호 → ② 인증 앱 6자리 (처음이면 인증 앱 등록부터) → ③ 임시 비밀번호면 새 비밀번호 → 로그인.
+ * ①을 지나면 세션에 '진행 중'(Pending)만 두고, 로그인은 끝 단계에서 함. 진행 중은 5분 지나면 처음부터.
+ * 비밀번호·6자리를 합쳐 연속 N번(회원과 같은 값) 틀리면 상태를 잠금으로 (풀어 주는 것은 다른 관리자가).
+ * 성공·실패 모두 관리자기록에 남김.
+ */
+@Service
+@RequiredArgsConstructor
+public class AdminAuthService {
+
+    private final AdminMapper admins;
+    private final AdminActor actor;
+    private final PasswordEncoder passwordEncoder;
+    private final ShopProperties props;
+    private final FieldCrypto crypto;
+    private String dummyHash;
+
+    /** 로컬 개발: 인증 앱 대신 지금 6자리를 응답(devCode)에 같이 줌 (휴대폰 인증번호와 같은 방식) */
+    @Value("${shop.admin.otp.expose-code:false}")
+    private boolean exposeCode;
+    /** 같은 30초 구간 번호를 두 번 받지 않기. 로컬 시험은 같은 계정으로 30초 안에 여러 번 로그인해서 끔 (TotpTest가 규칙을 확인) */
+    @Value("${shop.admin.otp.replay-guard:true}")
+    private boolean replayGuard;
+    @Value("${shop.admin.otp.issuer:포트폴리오 관리자}")
+    private String issuer;
+
+    static final Duration PENDING_TTL = Duration.ofMinutes(5);
+
+    public sealed interface Result permits Success, Failure, Next {}
+    public record Success(LoginAdmin admin) implements Result {}
+    public record Failure(String code, String message) implements Result {}
+
+    /** 다음 단계: OTP_SETUP(인증 앱 등록) · OTP(6자리) · PASSWORD(새 비밀번호) */
+    public record Next(String step, String adminId, String adminName, String secret, String otpauthUri, String devCode) implements Result {}
+
+    /** 세션에 두는 진행 상태 (로그인 전) */
+    public record Pending(String adminId, String step, String setupSecret, Instant startedAt) implements Serializable {
+        boolean expired() {
+            return startedAt.plus(PENDING_TTL).isBefore(Instant.now());
+        }
+    }
+
+    private static final Failure BAD = new Failure("ADMIN_LOGIN_FAILED", "아이디 또는 비밀번호가 맞지 않습니다.");
+    private static final Failure EXPIRED = new Failure("ADMIN_LOGIN_EXPIRED", "로그인을 처음부터 다시 해 주세요 (5분이 지났거나 진행 중인 로그인이 없음).");
+
+    @PostConstruct
+    void init() {
+        dummyHash = passwordEncoder.encode("dummy-password-for-timing");
+    }
+
+    // ── ① 비밀번호
+
+    /** 성공이면 Next(OTP_SETUP 또는 OTP)와 함께 세션에 둘 Pending을 pendingOut[0]에 */
+    public Result login(String adminId, String password, String ip, Pending[] pendingOut) {
+        return actor.run("SYSTEM", ip, () -> {
+            AdminMapper.AdminLoginRow a = admins.lockForLogin(adminId);
+            if (a == null || !"사람".equals(a.accountType()) || a.passwordHash() == null) {
+                passwordEncoder.matches(password, dummyHash);
+                return BAD;
+            }
+            Failure blocked = blocked(a, ip);
+            if (blocked != null) return blocked;
+            if (!matches(password, a.passwordHash())) return fail(a, ip, "비번오류", "아이디 또는 비밀번호가 맞지 않습니다.");
+            if (!"재직".equals(a.adminStatus())) {
+                admins.insertLog(a.adminId(), "로그인실패", null, null, a.adminStatus(), null, ip);
+                return new Failure("ADMIN_INACTIVE", a.adminStatus() + " 상태인 계정은 로그인할 수 없습니다.");
+            }
+            if (a.otpEnabledAt() == null) {
+                String secret = Totp.newSecret();
+                pendingOut[0] = new Pending(a.adminId(), "OTP_SETUP", secret, Instant.now());
+                return new Next("OTP_SETUP", a.adminId(), a.adminName(), secret, Totp.uri(issuer, a.adminId(), secret), dev(secret));
+            }
+            pendingOut[0] = new Pending(a.adminId(), "OTP", null, Instant.now());
+            return new Next("OTP", a.adminId(), a.adminName(), null, null, dev(crypto.decrypt(a.otpSecretEnc())));
+        });
+    }
+
+    // ── ② 인증 앱 6자리 (등록도 여기서 끝냄)
+
+    public Result verifyOtp(Pending p, String code, String ip, Pending[] pendingOut) {
+        if (p == null || p.expired() || !(p.step().equals("OTP") || p.step().equals("OTP_SETUP"))) return EXPIRED;
+        return actor.run("SYSTEM", ip, () -> {
+            AdminMapper.AdminLoginRow a = admins.lockForLogin(p.adminId());
+            if (a == null) return EXPIRED;
+            Failure blocked = blocked(a, ip);
+            if (blocked != null) return blocked;
+            if (!"재직".equals(a.adminStatus())) return new Failure("ADMIN_INACTIVE", a.adminStatus() + " 상태인 계정은 로그인할 수 없습니다.");
+            boolean setup = p.step().equals("OTP_SETUP");
+            if (setup != (a.otpEnabledAt() == null)) return EXPIRED;   // 그 사이 다른 곳에서 등록·초기화됨
+            String secret = setup ? p.setupSecret() : crypto.decrypt(a.otpSecretEnc());
+            String typed = code == null ? "" : code.replaceAll("\\s", "");
+            long step = Totp.accept(secret, typed, replayGuard ? a.otpLastStep() : null, Instant.now());
+            if (step < 0) return fail(a, ip, "인증번호오류", "인증 앱의 6자리 번호가 맞지 않습니다.");
+            if (setup) {
+                admins.saveOtp(a.adminId(), crypto.encrypt(secret), step);
+                admins.insertTargetLog(a.adminId(), "수정", "관리자", a.adminId(), "2차인증", a.adminId(), null, "등록", null, ip);
+            } else {
+                admins.setOtpStep(a.adminId(), step);
+            }
+            if ("Y".equals(a.passwordTempYn())) {
+                admins.setLoginFail(a.adminId(), 0);
+                pendingOut[0] = new Pending(a.adminId(), "PASSWORD", null, Instant.now());
+                return new Next("PASSWORD", a.adminId(), a.adminName(), null, null, null);
+            }
+            return finish(a, ip);
+        });
+    }
+
+    // ── ③ 임시 비밀번호 → 새 비밀번호
+
+    public Result changeTempPassword(Pending p, String next, String ip) {
+        if (p == null || p.expired() || !p.step().equals("PASSWORD")) return EXPIRED;
+        return actor.run(p.adminId(), ip, () -> {
+            AdminMapper.AdminLoginRow a = admins.lockForLogin(p.adminId());
+            if (a == null || !"재직".equals(a.adminStatus())) return EXPIRED;
+            checkNewPassword(next, a.passwordHash());
+            admins.changeOwnPassword(a.adminId(), passwordEncoder.encode(next));
+            admins.insertTargetLog(a.adminId(), "수정", "관리자", a.adminId(), "비밀번호", a.adminId(), "임시", "본인 변경", null, ip);
+            return finish(admins.lockForLogin(a.adminId()), ip);
+        });
+    }
+
+    /** 로그인한 관리자가 자기 비밀번호를 바꿈. 새 stamp를 돌려줌 (이 세션은 유지, 다른 세션은 끊김) */
+    public String changeOwnPassword(LoginAdmin me, String current, String next, String ip) {
+        return actor.run(me.adminId(), ip, () -> {
+            AdminMapper.AdminLoginRow a = admins.lockForLogin(me.adminId());
+            if (!matches(current, a.passwordHash())) {
+                throw new AppException(HttpStatus.BAD_REQUEST, "PASSWORD_WRONG", "지금 비밀번호가 맞지 않습니다.");
+            }
+            checkNewPassword(next, a.passwordHash());
+            String hash = passwordEncoder.encode(next);
+            admins.changeOwnPassword(a.adminId(), hash);
+            admins.insertTargetLog(a.adminId(), "수정", "관리자", a.adminId(), "비밀번호", a.adminId(), null, "본인 변경", null, ip);
+            return LoginAdmin.stampOf(hash, a.otpEnabledAt());
+        });
+    }
+
+    /**
+     * 관리자 비밀번호 규칙: 10~64자, 영문·숫자·특수문자를 모두 (회원 8자보다 강하게), 지금 비밀번호와 다르게.
+     * 다른 관리자가 만들어 주는 임시 비밀번호도 같은 규칙.
+     */
+    public static void checkPasswordRule(String pw) {
+        if (pw == null || pw.length() < 10 || pw.length() > 64) {
+            throw new AppException(HttpStatus.BAD_REQUEST, "PASSWORD_RULE", "관리자 비밀번호는 10~64자입니다.");
+        }
+        if (!pw.matches(".*[A-Za-z].*") || !pw.matches(".*\\d.*") || !pw.matches(".*[^A-Za-z0-9].*")) {
+            throw new AppException(HttpStatus.BAD_REQUEST, "PASSWORD_RULE", "관리자 비밀번호에는 영문·숫자·특수문자가 모두 들어가야 합니다.");
+        }
+    }
+
+    private void checkNewPassword(String next, String currentHash) {
+        checkPasswordRule(next);
+        if (matches(next, currentHash)) throw new AppException(HttpStatus.BAD_REQUEST, "PASSWORD_SAME", "지금 비밀번호와 다른 비밀번호로 바꿔 주세요.");
+    }
+
+    private Success finish(AdminMapper.AdminLoginRow a, String ip) {
+        admins.loginOk(a.adminId());
+        admins.insertLog(a.adminId(), "로그인", null, null, null, null, ip);
+        Map<String, String> menus = new LinkedHashMap<>();
+        admins.findMenus(a.adminId()).forEach(m -> menus.put(m.menu(), m.accessLevel()));
+        AdminMapper.SessionState s = admins.sessionState(a.adminId());
+        return new Success(new LoginAdmin(a.adminId(), a.adminName(), Map.copyOf(menus), LoginAdmin.stampOf(s.passwordHash(), s.otpEnabledAt())));
+    }
+
+    private Failure blocked(AdminMapper.AdminLoginRow a, String ip) {
+        if (!"잠금".equals(a.adminStatus())) return null;
+        admins.insertLog(a.adminId(), "로그인실패", null, null, "잠금", null, ip);
+        return new Failure("ADMIN_LOCKED", "비밀번호·인증번호를 " + props.login().maxFail() + "번 틀려 잠긴 계정입니다. 다른 관리자에게 풀어 달라고 요청해 주세요.");
+    }
+
+    /** 비밀번호·6자리 실패: 횟수를 더하고 N번이면 잠금 */
+    private Failure fail(AdminMapper.AdminLoginRow a, String ip, String why, String message) {
+        int max = props.login().maxFail();
+        int fails = a.loginFailCount() + 1;
+        admins.setLoginFail(a.adminId(), fails);
+        admins.insertLog(a.adminId(), "로그인실패", null, null, why, null, ip);
+        if (fails >= max && "재직".equals(a.adminStatus())) {
+            admins.lockAccount(a.adminId());   // 상태변경 관리자기록은 DB가 남김
+            return new Failure("ADMIN_LOCKED", "비밀번호·인증번호를 " + max + "번 틀려 계정을 잠갔습니다. 다른 관리자에게 풀어 달라고 요청해 주세요.");
+        }
+        return new Failure("ADMIN_LOGIN_FAILED", message + " (" + fails + "/" + max + "회)");
+    }
+
+    private String dev(String secret) {
+        return exposeCode ? Totp.code(secret, Totp.stepOf(Instant.now())) : null;
+    }
+
+    /** 샘플 자리표시 해시({bcrypt}로 시작하지 않음)는 비교할 수 없으니 틀린 것으로 */
+    private boolean matches(String raw, String hash) {
+        try {
+            return raw != null && passwordEncoder.matches(raw, hash);
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+    }
+
+    public void logout(String adminId, String ip) {
+        actor.run(adminId, ip, () -> {
+            admins.insertLog(adminId, "로그아웃", null, null, null, null, ip);
+        });
+    }
+}

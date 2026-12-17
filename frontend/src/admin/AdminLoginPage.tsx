@@ -1,0 +1,171 @@
+import { useEffect, useState, type FormEvent } from 'react'
+import { Navigate, useSearchParams } from 'react-router-dom'
+import QRCode from 'qrcode'
+import { adminLogin, adminOtp, adminTempPassword, type LoginStep } from '../api/admin'
+import { ApiFailure } from '../api/client'
+import { useAdmin } from './useAdmin'
+
+type Pending = Exclude<LoginStep, { step: 'DONE' }>
+
+/**
+ * 관리자 로그인: 비밀번호 → 2차 인증(인증 앱 6자리) → (임시 비밀번호면) 새 비밀번호.
+ * 처음 로그인하면 인증 앱(Google Authenticator·Microsoft Authenticator 등)에 QR을 등록하고 나온 번호로 확인.
+ */
+export default function AdminLoginPage() {
+  const { admin, ready, step } = useAdmin()
+  const [params] = useSearchParams()
+  const [pending, setPending] = useState<Pending | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const next = params.get('next') ?? '/admin'
+  if (ready && admin) return <Navigate to={next.startsWith('/admin') ? next : '/admin'} replace />
+
+  async function run(call: () => Promise<LoginStep>) {
+    setBusy(true)
+    setError(null)
+    try {
+      const r = await step(call())
+      setPending(r.step === 'DONE' ? null : r)
+    } catch (err) {
+      setError(err instanceof ApiFailure ? err.message : '서버에 연결하지 못했습니다.')
+      // 단계 시간이 지났거나 잠기면 처음부터
+      if (err instanceof ApiFailure && ['ADMIN_LOGIN_EXPIRED', 'ADMIN_LOCKED', 'ADMIN_INACTIVE'].includes(err.error.code)) setPending(null)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="admin-login">
+      <div className="form narrow">
+        <h1>
+          포트폴리오 <span className="admin-badge">ADMIN</span>
+        </h1>
+        {!pending && <PasswordStep busy={busy} onSubmit={(id, pw) => run(() => adminLogin(id, pw))} />}
+        {pending && (pending.step === 'OTP' || pending.step === 'OTP_SETUP') && (
+          <OtpStep key={pending.step} p={pending} busy={busy} onSubmit={(code) => run(() => adminOtp(code))} />
+        )}
+        {pending?.step === 'PASSWORD' && <NewPasswordStep p={pending} busy={busy} onSubmit={(pw) => run(() => adminTempPassword(pw))} />}
+        {error && <p className="error">{error}</p>}
+        {pending && (
+          <button type="button" className="line-btn" onClick={() => (setPending(null), setError(null))}>
+            처음으로
+          </button>
+        )}
+        <p className="muted small">
+          비밀번호나 인증번호를 5번 틀리면 계정이 잠기고, 다른 관리자가 풀어 줘야 합니다. 로그인·조회·처리는 모두 관리자기록에 남습니다.
+        </p>
+      </div>
+    </div>
+  )
+}
+
+function PasswordStep({ busy, onSubmit }: { busy: boolean; onSubmit: (id: string, pw: string) => void }) {
+  const [id, setId] = useState('')
+  const [pw, setPw] = useState('')
+  return (
+    <form
+      onSubmit={(e: FormEvent) => {
+        e.preventDefault()
+        onSubmit(id, pw)
+      }}
+    >
+      <label>
+        관리자 아이디
+        <input value={id} onChange={(e) => setId(e.target.value)} autoComplete="username" autoFocus />
+      </label>
+      <label>
+        비밀번호
+        <input type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="current-password" />
+      </label>
+      <button type="submit" className="btn-block" disabled={busy || !id || !pw}>
+        {busy ? '확인하는 중…' : '다음'}
+      </button>
+      {import.meta.env.DEV && (
+        <p className="dev small">개발용: admin01 (주문 조회·배송 처리·통계 조회) / admin02 (전부) / admin03 (주문 조회만), 비밀번호 admin1234!</p>
+      )}
+    </form>
+  )
+}
+
+function OtpStep({ p, busy, onSubmit }: { p: Pending; busy: boolean; onSubmit: (code: string) => void }) {
+  const [code, setCode] = useState('')
+  const [qr, setQr] = useState<string | null>(null)
+  const setup = p.step === 'OTP_SETUP'
+  useEffect(() => {
+    if (!setup || !p.otpauthUri) return
+    QRCode.toDataURL(p.otpauthUri, { margin: 1, width: 200 }).then(setQr, () => setQr(null))
+  }, [setup, p.otpauthUri])
+  return (
+    <form
+      onSubmit={(e: FormEvent) => {
+        e.preventDefault()
+        onSubmit(code)
+      }}
+    >
+      <p>
+        <b>{p.adminName}</b>님, {setup ? '2차 인증을 등록해 주세요.' : '인증 앱의 6자리 번호를 넣어 주세요.'}
+      </p>
+      {setup && (
+        <div className="otp-setup">
+          <ol className="small">
+            <li>휴대폰에 인증 앱(Google Authenticator, Microsoft Authenticator 등)을 설치합니다.</li>
+            <li>앱에서 아래 QR을 찍거나, 키를 직접 넣습니다.</li>
+            <li>앱에 나온 6자리 번호를 넣으면 등록이 끝납니다. 다음부터는 로그인할 때마다 이 번호를 넣습니다.</li>
+          </ol>
+          {qr && <img src={qr} alt="인증 앱 등록 QR" width={200} height={200} />}
+          <p className="small">
+            직접 넣을 키: <code className="otp-key">{p.secret?.replace(/(.{4})/g, '$1 ').trim()}</code>
+          </p>
+        </div>
+      )}
+      <label>
+        인증번호 6자리
+        <input
+          value={code}
+          onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+          inputMode="numeric"
+          autoComplete="one-time-code"
+          autoFocus
+          placeholder="000000"
+        />
+      </label>
+      <button type="submit" className="btn-block" disabled={busy || code.length !== 6}>
+        {busy ? '확인하는 중…' : setup ? '등록하고 로그인' : '로그인'}
+      </button>
+      <p className="muted small">휴대폰을 잃어버렸으면 '관리자' 권한이 있는 다른 관리자에게 인증 앱 초기화를 부탁하세요.</p>
+      {p.devCode && <p className="dev small">개발용: 지금 번호 {p.devCode}</p>}
+    </form>
+  )
+}
+
+function NewPasswordStep({ p, busy, onSubmit }: { p: Pending; busy: boolean; onSubmit: (pw: string) => void }) {
+  const [pw, setPw] = useState('')
+  const [pw2, setPw2] = useState('')
+  const mismatch = pw2 !== '' && pw !== pw2
+  return (
+    <form
+      onSubmit={(e: FormEvent) => {
+        e.preventDefault()
+        onSubmit(pw)
+      }}
+    >
+      <p>
+        <b>{p.adminName}</b>님, 임시 비밀번호로 로그인했습니다. 새 비밀번호를 정해 주세요.
+      </p>
+      <label>
+        새 비밀번호
+        <input type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="new-password" autoFocus />
+      </label>
+      <label>
+        한 번 더
+        <input type="password" value={pw2} onChange={(e) => setPw2(e.target.value)} autoComplete="new-password" />
+      </label>
+      <p className="muted small">10~64자, 영문·숫자·특수문자를 모두 넣어 주세요. 임시 비밀번호와 달라야 합니다.</p>
+      {mismatch && <p className="error">두 비밀번호가 다릅니다.</p>}
+      <button type="submit" className="btn-block" disabled={busy || !pw || pw !== pw2}>
+        {busy ? '바꾸는 중…' : '바꾸고 로그인'}
+      </button>
+    </form>
+  )
+}

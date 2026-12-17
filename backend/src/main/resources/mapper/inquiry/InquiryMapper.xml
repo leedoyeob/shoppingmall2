@@ -1,0 +1,174 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.shop.inquiry.InquiryMapper">
+
+    <!-- ── 고객 ── -->
+
+    <sql id="mineCols">
+        SELECT C.CONSULT_ID, C.CONSULT_TYPE, C.CONSULT_STATUS, C.ORDER_NO, C.PRODUCT_ID, P.PRODUCT_NAME, C.SECRET_YN,
+               C.INQUIRY_CONTENT, C.ANSWER_CONTENT, C.STARTED_AT, C.ENDED_AT, C.UPDATED_AT
+          FROM CONSULTATION C LEFT JOIN PRODUCT P ON P.PRODUCT_ID = C.PRODUCT_ID
+    </sql>
+
+    <select id="findMine" resultType="com.shop.inquiry.InquiryMapper$Mine">
+        <include refid="mineCols"/>
+         WHERE C.MEMBER_ID = #{memberId}
+         ORDER BY C.STARTED_AT DESC, C.CONSULT_ID DESC
+    </select>
+
+    <select id="findMineOne" resultType="com.shop.inquiry.InquiryMapper$Mine">
+        <include refid="mineCols"/>
+         WHERE C.MEMBER_ID = #{memberId} AND C.CONSULT_ID = #{consultId}
+    </select>
+
+    <!-- 작성자: 닉네임, 없으면 아이디 앞 두 글자 + *** (후기와 같음). 비회원은 '비회원' -->
+    <select id="findForProduct" resultType="com.shop.inquiry.InquiryMapper$Qna">
+        SELECT C.CONSULT_ID,
+               CASE WHEN C.MEMBER_ID IS NULL THEN '비회원' ELSE IFNULL(M.NICKNAME, CONCAT(LEFT(IFNULL(M.LOGIN_ID, M.MEMBER_NAME), 2), '***')) END,
+               C.CONSULT_STATUS, C.SECRET_YN,
+               <choose>
+                   <when test="memberId != null">C.MEMBER_ID &lt;=&gt; #{memberId}</when>
+                   <otherwise>FALSE</otherwise>
+               </choose> AS MINE,
+               CASE WHEN C.SECRET_YN = 'N' <if test="memberId != null">OR C.MEMBER_ID = #{memberId}</if> THEN C.INQUIRY_CONTENT END,
+               CASE WHEN C.SECRET_YN = 'N' <if test="memberId != null">OR C.MEMBER_ID = #{memberId}</if> THEN C.ANSWER_CONTENT END,
+               C.STARTED_AT, C.ENDED_AT
+          FROM CONSULTATION C LEFT JOIN MEMBER M ON M.MEMBER_ID = C.MEMBER_ID
+         WHERE C.PRODUCT_ID = #{productId} AND C.CONSULT_TYPE = '상품문의'
+         ORDER BY C.STARTED_AT DESC, C.CONSULT_ID DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="countForProduct" resultType="int">
+        SELECT COUNT(*) FROM CONSULTATION WHERE PRODUCT_ID = #{productId} AND CONSULT_TYPE = '상품문의'
+    </select>
+
+    <select id="isMyOrder" resultType="boolean">
+        SELECT COUNT(*) > 0 FROM ORDERS WHERE ORDER_NO = #{orderNo} AND MEMBER_ID = #{memberId}
+    </select>
+
+    <select id="orderHasProduct" resultType="boolean">
+        SELECT COUNT(*) > 0 FROM ORDER_DETAIL WHERE ORDER_NO = #{orderNo} AND PRODUCT_ID = #{productId}
+    </select>
+
+    <select id="productVisible" resultType="boolean">
+        SELECT COUNT(*) > 0 FROM PRODUCT WHERE PRODUCT_ID = #{productId} AND PRODUCT_STATUS IN ('판매중', '품절')
+    </select>
+
+    <select id="countWaiting" resultType="int">
+        SELECT COUNT(*) FROM CONSULTATION WHERE MEMBER_ID = #{memberId} AND CONSULT_STATUS = '대기'
+    </select>
+
+    <insert id="insert">
+        INSERT INTO CONSULTATION (MEMBER_ID, ORDER_NO, PRODUCT_ID, CONSULT_STATUS, STARTED_AT, CONSULT_CHANNEL, CONSULT_TYPE,
+                                  SECRET_YN, INQUIRY_CONTENT, CREATED_BY, UPDATED_BY)
+        VALUES (#{memberId}, #{r.orderNo}, #{r.productId}, '대기', NOW(), '게시판', #{r.consultType}, #{r.secretYn}, #{r.content}, #{by}, #{by})
+    </insert>
+
+    <select id="lastId" resultType="long">SELECT LAST_INSERT_ID()</select>
+
+    <update id="updateMine">
+        UPDATE CONSULTATION SET INQUIRY_CONTENT = #{content}, SECRET_YN = #{secretYn}, UPDATED_BY = #{by}
+         WHERE CONSULT_ID = #{consultId} AND MEMBER_ID = #{memberId} AND CONSULT_STATUS = '대기'
+    </update>
+
+    <delete id="deleteMine">
+        DELETE FROM CONSULTATION WHERE CONSULT_ID = #{consultId} AND MEMBER_ID = #{memberId} AND CONSULT_STATUS = '대기'
+    </delete>
+
+    <!-- ── 비회원: 인증한 주문의 문의 ── -->
+
+    <select id="findGuest" resultType="com.shop.inquiry.InquiryMapper$Mine">
+        <include refid="mineCols"/>
+         WHERE C.GUEST_ID = #{guestId} AND C.ORDER_NO = #{orderNo}
+         ORDER BY C.STARTED_AT DESC, C.CONSULT_ID DESC
+    </select>
+
+    <select id="findGuestOne" resultType="com.shop.inquiry.InquiryMapper$Mine">
+        <include refid="mineCols"/>
+         WHERE C.GUEST_ID = #{guestId} AND C.ORDER_NO = #{orderNo} AND C.CONSULT_ID = #{consultId}
+    </select>
+
+    <select id="isGuestOrder" resultType="boolean">
+        SELECT COUNT(*) > 0 FROM ORDERS WHERE ORDER_NO = #{orderNo} AND GUEST_ID = #{guestId}
+    </select>
+
+    <select id="countGuestWaiting" resultType="int">
+        SELECT COUNT(*) FROM CONSULTATION WHERE GUEST_ID = #{guestId} AND CONSULT_STATUS = '대기'
+    </select>
+
+    <insert id="insertGuest">
+        INSERT INTO CONSULTATION (GUEST_ID, ORDER_NO, PRODUCT_ID, CONSULT_STATUS, STARTED_AT, CONSULT_CHANNEL, CONSULT_TYPE,
+                                  SECRET_YN, INQUIRY_CONTENT, CREATED_BY, UPDATED_BY)
+        VALUES (#{guestId}, #{r.orderNo}, #{r.productId}, '대기', NOW(), '게시판', #{r.consultType}, #{r.secretYn}, #{r.content}, 'GUEST', 'GUEST')
+    </insert>
+
+    <delete id="deleteGuest">
+        DELETE FROM CONSULTATION
+         WHERE CONSULT_ID = #{consultId} AND GUEST_ID = #{guestId} AND ORDER_NO = #{orderNo} AND CONSULT_STATUS = '대기'
+    </delete>
+
+    <!-- ── 관리자 ── -->
+
+    <sql id="adminCols">
+        SELECT C.CONSULT_ID, C.CONSULT_TYPE, C.CONSULT_STATUS, C.CONSULT_CHANNEL,
+               CASE WHEN C.MEMBER_ID IS NOT NULL THEN M.MEMBER_NAME WHEN C.GUEST_ID IS NOT NULL THEN '비회원' ELSE C.CONTACT_NAME END,
+               M.LOGIN_ID, C.ORDER_NO, C.PRODUCT_ID, P.PRODUCT_NAME, C.SECRET_YN, C.INQUIRY_CONTENT, C.ANSWER_CONTENT,
+               C.ADMIN_ID, A.ADMIN_NAME, C.STARTED_AT, C.ENDED_AT,
+               TIMESTAMPDIFF(HOUR, C.STARTED_AT, IFNULL(C.ENDED_AT, NOW()))
+          FROM CONSULTATION C
+          LEFT JOIN MEMBER M ON M.MEMBER_ID = C.MEMBER_ID
+          LEFT JOIN PRODUCT P ON P.PRODUCT_ID = C.PRODUCT_ID
+          LEFT JOIN ADMIN A ON A.ADMIN_ID = C.ADMIN_ID
+    </sql>
+
+    <sql id="adminWhere">
+        <where>
+            C.CONSULT_TYPE IN <foreach collection="f.types" item="t" open="(" separator="," close=")">#{t}</foreach>
+            <if test="f.status == '답변전'">AND C.CONSULT_STATUS &lt;&gt; '완료'</if>
+            <if test="f.status != null and f.status != '답변전'">AND C.CONSULT_STATUS = #{f.status}</if>
+            <if test="f.type != null">AND C.CONSULT_TYPE = #{f.type}</if>
+            <if test="f.q != null">AND (C.ORDER_NO = #{f.q} OR M.LOGIN_ID = #{f.q} OR P.PRODUCT_NAME LIKE CONCAT('%', #{f.q}, '%')
+                                     OR C.INQUIRY_CONTENT LIKE CONCAT('%', #{f.q}, '%'))</if>
+        </where>
+    </sql>
+
+    <!-- 답 안 한 것 먼저 (오래 기다린 순), 그다음 최근 완료 -->
+    <select id="findForAdmin" resultType="com.shop.inquiry.InquiryMapper$AdminRow">
+        <include refid="adminCols"/>
+        <include refid="adminWhere"/>
+         ORDER BY CASE WHEN C.CONSULT_STATUS = '완료' THEN 1 ELSE 0 END,
+                  CASE WHEN C.CONSULT_STATUS = '완료' THEN NULL ELSE C.STARTED_AT END,
+                  C.ENDED_AT DESC, C.CONSULT_ID DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="countForAdmin" resultType="int">
+        SELECT COUNT(*) FROM CONSULTATION C LEFT JOIN MEMBER M ON M.MEMBER_ID = C.MEMBER_ID LEFT JOIN PRODUCT P ON P.PRODUCT_ID = C.PRODUCT_ID
+        <include refid="adminWhere"/>
+    </select>
+
+    <select id="findAdminOne" resultType="com.shop.inquiry.InquiryMapper$AdminRow">
+        <include refid="adminCols"/>
+         WHERE C.CONSULT_ID = #{consultId}
+    </select>
+
+    <select id="counts" resultType="com.shop.inquiry.InquiryMapper$Counts">
+        SELECT IFNULL(SUM(CONSULT_STATUS = '대기'), 0), IFNULL(SUM(CONSULT_STATUS = '진행중'), 0),
+               IFNULL(SUM(CONSULT_STATUS &lt;&gt; '완료' AND STARTED_AT &lt; NOW() - INTERVAL 24 HOUR), 0)
+          FROM CONSULTATION
+         WHERE CONSULT_TYPE IN <foreach collection="types" item="t" open="(" separator="," close=")">#{t}</foreach>
+    </select>
+
+    <update id="take">
+        UPDATE CONSULTATION SET CONSULT_STATUS = '진행중', ADMIN_ID = #{adminId}, UPDATED_BY = #{adminId}
+         WHERE CONSULT_ID = #{consultId} AND CONSULT_STATUS = '대기'
+    </update>
+
+    <update id="answer">
+        UPDATE CONSULTATION
+           SET ANSWER_CONTENT = #{answer}, ADMIN_ID = #{adminId}, ENDED_AT = IFNULL(ENDED_AT, NOW()), CONSULT_STATUS = '완료',
+               UPDATED_BY = #{adminId}
+         WHERE CONSULT_ID = #{consultId}
+    </update>
+</mapper>

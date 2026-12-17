@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="ko">
+<head th:replace="~{fragments :: head('회원 탈퇴')}"></head>
+<body>
+<header th:replace="~{fragments :: store}"></header>
+<main class="wrap mypage">
+    <aside th:replace="~{fragments :: mynav(${tab})}"></aside>
+    <section class="mycontent">
+        <th:block th:replace="~{fragments :: flash}"></th:block>
+        <h1 class="my-title">회원 탈퇴</h1>
+        <div class="box">
+            <ul class="co-fine" style="margin:0">
+                <li>남은 적립금 <b th:text="${#numbers.formatInteger(p.TOTAL_POINT,1,'COMMA')} + '원'"></b>과 쿠폰 <b th:text="${couponCount} + '장'"></b>은 탈퇴하면 사라지고 되살릴 수 없어요.</li>
+                <li>진행 중인 주문(결제 대기~배송 완료)이나 교환·반품이 있으면 끝난 뒤 탈퇴할 수 있어요.</li>
+                <li>아이디는 바로 지워지고, 이름·연락처는 30일 뒤 파기해요. 주문·결제 기록은 전자상거래법에 따라 5년 보관해요.</li>
+            </ul>
+        </div>
+        <form method="post" th:action="@{/my/withdraw}" class="fm" style="margin-top:20px" onsubmit="return confirm('정말 탈퇴할까요?')">
+            <label class="f"><span>탈퇴 사유 (선택)</span>
+                <select name="reason"><option value="">선택 안 함</option><option>원하는 상품이 없어요</option><option>배송이 느려요</option>
+                    <option>가격이 비싸요</option><option>다른 쇼핑몰을 써요</option><option>개인정보가 걱정돼요</option></select></label>
+            <label class="f"><span>비밀번호 확인 *</span><input type="password" name="password" required autocomplete="current-password"></label>
+            <label class="chk"><input type="checkbox" name="confirm" value="true" required> 안내를 모두 읽었고 탈퇴에 동의해요</label>
+            <button class="btn warn">탈퇴하기</button>
+        </form>
+    </section>
+</main>
+<footer th:replace="~{fragments :: footer}"></footer>
+</body>
+</html>

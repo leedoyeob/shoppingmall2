@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.shop.auth.social.SocialMapper">
+
+    <select id="findLinked" resultType="com.shop.auth.social.SocialMapper$Linked">
+        SELECT S.SOCIAL_ACCOUNT_ID, M.MEMBER_ID, M.MEMBER_STATUS, M.MEMBER_NAME, M.LOGIN_ID, M.PASSWORD_CHANGED_AT
+          FROM SOCIAL_ACCOUNT S JOIN MEMBER M ON M.MEMBER_ID = S.MEMBER_ID
+         WHERE S.PROVIDER = #{provider} AND S.PROVIDER_USER_ID = #{providerUserId} AND S.LINK_STATUS = '연결중'
+    </select>
+
+    <select id="findLinks" resultType="com.shop.auth.social.SocialMapper$Link">
+        SELECT PROVIDER, SOCIAL_EMAIL, SOCIAL_NICKNAME, LINKED_AT, LAST_SOCIAL_LOGIN_AT
+          FROM SOCIAL_ACCOUNT WHERE MEMBER_ID = #{memberId} AND LINK_STATUS = '연결중'
+         ORDER BY LINKED_AT
+    </select>
+
+    <select id="hasPassword" resultType="boolean">
+        SELECT LOGIN_ID IS NOT NULL AND PASSWORD_HASH IS NOT NULL FROM MEMBER WHERE MEMBER_ID = #{memberId}
+    </select>
+
+    <insert id="insert">
+        INSERT INTO SOCIAL_ACCOUNT (MEMBER_ID, PROVIDER, PROVIDER_USER_ID, LINK_STATUS, LINKED_AT, LAST_SOCIAL_LOGIN_AT,
+                                    SOCIAL_EMAIL, SOCIAL_EMAIL_VERIFIED_YN, SOCIAL_NICKNAME, NAVER_AGE_RANGE, CREATED_BY, UPDATED_BY)
+        VALUES (#{memberId}, #{provider}, #{u.providerUserId}, '연결중', NOW(), NOW(),
+                LEFT(#{u.email}, 100), CASE WHEN #{u.emailVerified} IS NULL THEN NULL WHEN #{u.emailVerified} THEN 'Y' ELSE 'N' END,
+                LEFT(#{u.nickname}, 50), CASE WHEN #{provider} = 'NAVER' THEN LEFT(#{u.naverAgeRange}, 10) END, #{by}, #{by})
+    </insert>
+
+    <update id="touchLogin">
+        UPDATE SOCIAL_ACCOUNT SET LAST_SOCIAL_LOGIN_AT = NOW() WHERE SOCIAL_ACCOUNT_ID = #{id}
+    </update>
+
+    <update id="unlink">
+        UPDATE SOCIAL_ACCOUNT SET LINK_STATUS = '해제', UNLINKED_AT = NOW(), UPDATED_BY = #{by}
+         WHERE MEMBER_ID = #{memberId} AND PROVIDER = #{provider} AND LINK_STATUS = '연결중'
+    </update>
+
+    <update id="unlinkAll">
+        UPDATE SOCIAL_ACCOUNT SET LINK_STATUS = '해제', UNLINKED_AT = NOW(), UPDATED_BY = CONCAT('member:', #{memberId})
+         WHERE MEMBER_ID = #{memberId} AND LINK_STATUS = '연결중'
+    </update>
+
+    <insert id="insertLoginHistory">
+        INSERT INTO LOGIN_HISTORY (MEMBER_ID, LOGIN_AT, LOGIN_METHOD, LOGIN_SUCCESS_YN, FAIL_REASON, ACCESS_IP, USER_AGENT)
+        VALUES (#{memberId}, NOW(), #{method}, #{success}, #{failReason}, #{ip}, LEFT(#{userAgent}, 500))
+    </insert>
+
+    <select id="lockMember" resultType="long">
+        SELECT MEMBER_ID FROM MEMBER WHERE MEMBER_ID = #{memberId} FOR UPDATE
+    </select>
+</mapper>

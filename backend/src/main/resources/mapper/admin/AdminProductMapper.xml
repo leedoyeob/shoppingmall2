@@ -1,0 +1,200 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.shop.admin.product.AdminProductMapper">
+
+    <!-- 옵션 하나에서 결제됐지만 아직 나가지 않은 수 (주문 줄 수량 − 취소 − 나간 상자 수량). 상자에 담기만 했으면 아직 선반에 있음 -->
+    <sql id="unshipped">
+        (SELECT IFNULL(SUM(GREATEST(X.QUANTITY - X.CANCELED_QTY
+                   - IFNULL((SELECT SUM(I.QUANTITY) FROM DISPATCH_ITEM I JOIN DISPATCH D ON D.DISPATCH_ID = I.DISPATCH_ID
+                              WHERE I.ORDER_NO = X.ORDER_NO AND I.ORDER_CODE = X.ORDER_CODE AND D.SHIPMENT_TYPE = '출고'
+                                AND D.SHIPPED_AT IS NOT NULL AND D.SHIPMENT_STATUS &lt;&gt; '배송취소'), 0), 0)), 0)
+           FROM ORDER_DETAIL X JOIN ORDERS XO ON XO.ORDER_NO = X.ORDER_NO
+          WHERE X.PRODUCT_ID = O.PRODUCT_ID AND X.OPTION_SEQ = O.OPTION_SEQ AND XO.ORDER_STATUS IN ('상품준비중', '배송중'))
+    </sql>
+
+    <sql id="where">
+        <where>
+            <if test="f.q != null">AND (P.PRODUCT_CODE = #{f.q} OR P.PRODUCT_NAME LIKE CONCAT('%', #{f.q}, '%')
+                OR EXISTS (SELECT 1 FROM PRODUCT_OPTION Q WHERE Q.PRODUCT_ID = P.PRODUCT_ID AND Q.OPTION_CODE = #{f.q}))</if>
+            <if test="f.categoryId != null">AND (P.CATEGORY_ID = #{f.categoryId} OR C.PARENT_CATEGORY_ID = #{f.categoryId})</if>
+            <if test="f.status != null">AND P.PRODUCT_STATUS = #{f.status}</if>
+            <if test="f.saleType != null">AND P.SALE_TYPE = #{f.saleType}</if>
+            <if test="f.lowStock">AND EXISTS (SELECT 1 FROM PRODUCT_OPTION L WHERE L.PRODUCT_ID = P.PRODUCT_ID
+                AND L.OPTION_STATUS &lt;&gt; '숨김' AND L.STOCK_QTY &lt;= L.SAFETY_STOCK)</if>
+        </where>
+    </sql>
+
+    <select id="findProducts" resultType="com.shop.admin.product.AdminProductMapper$ProductRow">
+        SELECT P.PRODUCT_ID, P.PRODUCT_CODE, P.PRODUCT_NAME, C.CATEGORY_NAME, P.PRODUCT_STATUS, P.SALE_TYPE,
+               P.ORIGINAL_PRICE, P.SALE_PRICE,
+               (SELECT COUNT(*) FROM PRODUCT_OPTION O WHERE O.PRODUCT_ID = P.PRODUCT_ID) AS OPTION_COUNT,
+               (SELECT IFNULL(SUM(O.STOCK_QTY), 0) FROM PRODUCT_OPTION O WHERE O.PRODUCT_ID = P.PRODUCT_ID) AS TOTAL_STOCK,
+               (SELECT COUNT(*) FROM PRODUCT_OPTION O WHERE O.PRODUCT_ID = P.PRODUCT_ID AND O.OPTION_STATUS &lt;&gt; '숨김'
+                   AND O.STOCK_QTY &lt;= O.SAFETY_STOCK) AS LOW_STOCK,
+               (SELECT I.IMAGE_URL FROM PRODUCT_IMAGE I WHERE I.PRODUCT_ID = P.PRODUCT_ID AND I.IMAGE_TYPE = '대표') AS MAIN_IMAGE,
+               P.UPDATED_AT
+          FROM PRODUCT P JOIN CATEGORY C ON C.CATEGORY_ID = P.CATEGORY_ID
+        <include refid="where"/>
+         ORDER BY P.PRODUCT_ID DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="countProducts" resultType="int">
+        SELECT COUNT(*) FROM PRODUCT P JOIN CATEGORY C ON C.CATEGORY_ID = P.CATEGORY_ID
+        <include refid="where"/>
+    </select>
+
+    <select id="findLeafCategories" resultType="com.shop.admin.product.AdminProductMapper$Category">
+        SELECT C.CATEGORY_ID, C.CATEGORY_NAME, U.CATEGORY_NAME AS PARENT_NAME
+          FROM CATEGORY C JOIN CATEGORY U ON U.CATEGORY_ID = C.PARENT_CATEGORY_ID
+         WHERE C.DEPTH = 2 AND C.USE_YN = 'Y'
+         ORDER BY U.SORT_ORDER, C.SORT_ORDER
+    </select>
+
+    <select id="findProduct" resultType="com.shop.admin.product.AdminProductMapper$Product">
+        SELECT PRODUCT_ID, PRODUCT_CODE, CATEGORY_ID, PRODUCT_STATUS, SALE_TYPE, FREE_SHIPPING_YN = 'Y' AS FREE_SHIPPING,
+               PRODUCT_NAME, SUMMARY, GENDER, SEASON_CODE, PRODUCT_DESC, ORIGINAL_PRICE, SALE_PRICE, MATERIAL, MADE_IN,
+               MANUFACTURER, MADE_YM, CARE_INSTRUCTION, QUALITY_GUARANTEE, AS_PHONE, MODEL_HEIGHT, MODEL_WEIGHT,
+               MODEL_TOP_SIZE, MODEL_BOTTOM_SIZE, MODEL_SHOE_SIZE, MODEL_WEAR_SIZE, CREATED_AT, UPDATED_AT
+          FROM PRODUCT WHERE PRODUCT_ID = #{productId}
+    </select>
+
+    <select id="findOptions" resultType="com.shop.admin.product.AdminProductMapper$Option">
+        SELECT O.OPTION_SEQ, O.OPTION_CODE, O.COLOR_NAME, O.SIZE_NAME, O.OPTION_STATUS, O.SORT_ORDER, O.ADD_PRICE,
+               O.PURCHASE_COST, O.STOCK_QTY, O.SAFETY_STOCK, O.EXPECTED_SHIP_DATE, O.DELAY_NOTICE,
+               (SELECT IFNULL(SUM(N.REMAIN_QTY), 0) FROM NONSALE_STOCK N WHERE N.PRODUCT_ID = O.PRODUCT_ID AND N.OPTION_SEQ = O.OPTION_SEQ) AS NONSALE_QTY,
+               <include refid="unshipped"/> AS UNSHIPPED_QTY,
+               (SELECT IFNULL(SUM(L.EXPECTED_QTY), 0) FROM STOCK_RECEIPT_LINE L
+                 WHERE L.PRODUCT_ID = O.PRODUCT_ID AND L.OPTION_SEQ = O.OPTION_SEQ AND L.LINE_STATUS IN ('입고대기', '검수중')) AS INCOMING_QTY
+          FROM PRODUCT_OPTION O WHERE O.PRODUCT_ID = #{productId}
+         ORDER BY O.SORT_ORDER, O.OPTION_SEQ
+    </select>
+
+    <select id="findImages" resultType="com.shop.admin.product.AdminProductMapper$Image">
+        SELECT IMAGE_SEQ, IMAGE_TYPE, COLOR_NAME, IMAGE_URL, ALT_TEXT, SORT_ORDER, DISPLAY_YN
+          FROM PRODUCT_IMAGE WHERE PRODUCT_ID = #{productId}
+         ORDER BY FIELD(IMAGE_TYPE, '대표', '추가', '컬러', '상세'), SORT_ORDER, IMAGE_SEQ
+    </select>
+
+    <select id="findProductHistory" resultType="com.shop.admin.product.AdminProductMapper$History">
+        SELECT H.PRODUCT_HISTORY_ID, H.OCCURRED_AT, H.HISTORY_TYPE, H.OPTION_SEQ,
+               CASE WHEN H.OPTION_SEQ IS NOT NULL THEN CONCAT(O.COLOR_NAME, ' / ', O.SIZE_NAME) END AS OPTION_NAME,
+               H.ORIGINAL_PRICE, H.SALE_PRICE, H.BEFORE_STATUS, H.AFTER_STATUS, H.REASON, H.ADMIN_ID
+          FROM PRODUCT_HISTORY H
+          LEFT JOIN PRODUCT_OPTION O ON O.PRODUCT_ID = H.PRODUCT_ID AND O.OPTION_SEQ = H.OPTION_SEQ
+         WHERE H.PRODUCT_ID = #{productId} AND H.HISTORY_TYPE IN ('가격', '판매상태')
+         ORDER BY H.PRODUCT_HISTORY_ID DESC
+         LIMIT #{limit}
+    </select>
+
+    <select id="existsProductCode" resultType="boolean">
+        SELECT EXISTS (SELECT 1 FROM PRODUCT WHERE PRODUCT_CODE = #{code})
+    </select>
+
+    <select id="existsOptionCode" resultType="boolean">
+        SELECT EXISTS (SELECT 1 FROM PRODUCT_OPTION WHERE OPTION_CODE = #{code})
+    </select>
+
+    <insert id="insertProduct" useGeneratedKeys="true" keyProperty="productId" keyColumn="PRODUCT_ID">
+        INSERT INTO PRODUCT (PRODUCT_CODE, CATEGORY_ID, PRODUCT_STATUS, SALE_TYPE, FREE_SHIPPING_YN, PRODUCT_NAME, SUMMARY, GENDER,
+                             SEASON_CODE, PRODUCT_DESC, ORIGINAL_PRICE, SALE_PRICE, MATERIAL, MADE_IN, MANUFACTURER, MADE_YM,
+                             CARE_INSTRUCTION, QUALITY_GUARANTEE, AS_PHONE, MODEL_HEIGHT, MODEL_WEIGHT, MODEL_TOP_SIZE,
+                             MODEL_BOTTOM_SIZE, MODEL_SHOE_SIZE, MODEL_WEAR_SIZE, CREATED_BY, UPDATED_BY)
+        VALUES (#{f.productCode}, #{f.categoryId}, '판매중지', #{f.saleType}, IF(#{f.freeShipping}, 'Y', 'N'), #{f.productName},
+                #{f.summary}, #{f.gender}, #{f.seasonCode}, #{f.productDesc}, #{f.originalPrice}, #{f.salePrice}, #{f.material},
+                #{f.madeIn}, #{f.manufacturer}, #{f.madeYm}, #{f.careInstruction}, #{f.qualityGuarantee}, #{f.asPhone},
+                #{f.modelHeight}, #{f.modelWeight}, #{f.modelTopSize}, #{f.modelBottomSize}, #{f.modelShoeSize}, #{f.modelWearSize},
+                #{by}, #{by})
+    </insert>
+
+    <update id="updateProduct">
+        UPDATE PRODUCT SET CATEGORY_ID = #{f.categoryId}, SALE_TYPE = #{f.saleType}, FREE_SHIPPING_YN = IF(#{f.freeShipping}, 'Y', 'N'),
+               PRODUCT_NAME = #{f.productName}, SUMMARY = #{f.summary}, GENDER = #{f.gender}, SEASON_CODE = #{f.seasonCode},
+               PRODUCT_DESC = #{f.productDesc}, ORIGINAL_PRICE = #{f.originalPrice}, SALE_PRICE = #{f.salePrice},
+               MATERIAL = #{f.material}, MADE_IN = #{f.madeIn}, MANUFACTURER = #{f.manufacturer}, MADE_YM = #{f.madeYm},
+               CARE_INSTRUCTION = #{f.careInstruction}, QUALITY_GUARANTEE = #{f.qualityGuarantee}, AS_PHONE = #{f.asPhone},
+               MODEL_HEIGHT = #{f.modelHeight}, MODEL_WEIGHT = #{f.modelWeight}, MODEL_TOP_SIZE = #{f.modelTopSize},
+               MODEL_BOTTOM_SIZE = #{f.modelBottomSize}, MODEL_SHOE_SIZE = #{f.modelShoeSize}, MODEL_WEAR_SIZE = #{f.modelWearSize},
+               UPDATED_BY = #{by}
+         WHERE PRODUCT_ID = #{id}
+    </update>
+
+    <select id="lockProduct" resultType="com.shop.admin.product.AdminProductMapper$Locked">
+        SELECT PRODUCT_STATUS, ORIGINAL_PRICE, SALE_PRICE, PRODUCT_CODE FROM PRODUCT WHERE PRODUCT_ID = #{productId} FOR UPDATE
+    </select>
+
+    <update id="setProductStatus">
+        UPDATE PRODUCT SET PRODUCT_STATUS = #{status}, UPDATED_BY = #{by} WHERE PRODUCT_ID = #{id}
+    </update>
+
+    <insert id="insertPriceHistory">
+        INSERT INTO PRODUCT_HISTORY (PRODUCT_ID, HISTORY_TYPE, ORIGINAL_PRICE, SALE_PRICE, ACTOR, ADMIN_ID, REASON, OCCURRED_AT, CREATED_BY, UPDATED_BY)
+        VALUES (#{id}, '가격', #{original}, #{sale}, '관리자', #{by}, #{reason}, NOW(), #{by}, #{by})
+    </insert>
+
+    <insert id="insertStatusHistory">
+        INSERT INTO PRODUCT_HISTORY (PRODUCT_ID, OPTION_SEQ, HISTORY_TYPE, BEFORE_STATUS, AFTER_STATUS, ACTOR, ADMIN_ID, REASON, OCCURRED_AT, CREATED_BY, UPDATED_BY)
+        VALUES (#{id}, #{optionSeq}, '판매상태', #{before}, #{after}, '관리자', #{by}, #{reason}, NOW(), #{by}, #{by})
+    </insert>
+
+    <!-- ── 옵션 ── -->
+
+    <select id="nextOptionSeq" resultType="int">
+        SELECT IFNULL(MAX(OPTION_SEQ), 0) + 1 FROM PRODUCT_OPTION WHERE PRODUCT_ID = #{productId}
+    </select>
+
+    <!-- 재고는 0으로 시작 (입고로 늘림) -->
+    <insert id="insertOption">
+        INSERT INTO PRODUCT_OPTION (PRODUCT_ID, OPTION_SEQ, OPTION_CODE, COLOR_NAME, SIZE_NAME, OPTION_STATUS, SORT_ORDER, ADD_PRICE,
+                                    PURCHASE_COST, STOCK_QTY, SAFETY_STOCK, CREATED_BY, UPDATED_BY)
+        VALUES (#{id}, #{seq}, #{o.optionCode}, #{o.colorName}, #{o.sizeName}, '판매중', #{sort}, #{o.addPrice},
+                #{o.purchaseCost}, 0, #{o.safetyStock}, #{by}, #{by})
+    </insert>
+
+    <select id="lockOption" resultType="com.shop.admin.product.AdminProductMapper$OptionState">
+        SELECT OPTION_STATUS, COLOR_NAME FROM PRODUCT_OPTION WHERE PRODUCT_ID = #{id} AND OPTION_SEQ = #{seq} FOR UPDATE
+    </select>
+
+    <update id="updateOption">
+        UPDATE PRODUCT_OPTION SET OPTION_STATUS = #{o.optionStatus}, SORT_ORDER = #{o.sortOrder}, ADD_PRICE = #{o.addPrice},
+               PURCHASE_COST = #{o.purchaseCost}, SAFETY_STOCK = #{o.safetyStock}, EXPECTED_SHIP_DATE = #{o.expectedShipDate},
+               DELAY_NOTICE = #{o.delayNotice}, UPDATED_BY = #{by}
+         WHERE PRODUCT_ID = #{id} AND OPTION_SEQ = #{seq}
+    </update>
+
+    <!-- ── 사진 ── -->
+
+    <select id="nextImageSeq" resultType="int">
+        SELECT IFNULL(MAX(IMAGE_SEQ), 0) + 1 FROM PRODUCT_IMAGE WHERE PRODUCT_ID = #{productId}
+    </select>
+
+    <insert id="insertImage">
+        INSERT INTO PRODUCT_IMAGE (PRODUCT_ID, IMAGE_SEQ, IMAGE_TYPE, COLOR_NAME, IMAGE_URL, ALT_TEXT, SORT_ORDER, DISPLAY_YN, CREATED_BY, UPDATED_BY)
+        VALUES (#{id}, #{seq}, #{type}, #{color}, #{url}, #{alt},
+                (SELECT S FROM (SELECT IFNULL(MAX(SORT_ORDER), 0) + 1 AS S FROM PRODUCT_IMAGE WHERE PRODUCT_ID = #{id} AND IMAGE_TYPE = #{type}) T),
+                'Y', #{by}, #{by})
+    </insert>
+
+    <select id="findImage" resultType="com.shop.admin.product.AdminProductMapper$Image">
+        SELECT IMAGE_SEQ, IMAGE_TYPE, COLOR_NAME, IMAGE_URL, ALT_TEXT, SORT_ORDER, DISPLAY_YN
+          FROM PRODUCT_IMAGE WHERE PRODUCT_ID = #{id} AND IMAGE_SEQ = #{seq}
+    </select>
+
+    <select id="findMainImage" resultType="com.shop.admin.product.AdminProductMapper$Image">
+        SELECT IMAGE_SEQ, IMAGE_TYPE, COLOR_NAME, IMAGE_URL, ALT_TEXT, SORT_ORDER, DISPLAY_YN
+          FROM PRODUCT_IMAGE WHERE PRODUCT_ID = #{productId} AND IMAGE_TYPE = '대표'
+    </select>
+
+    <update id="updateImageUrl">
+        UPDATE PRODUCT_IMAGE SET IMAGE_URL = #{url}, UPDATED_BY = #{by} WHERE PRODUCT_ID = #{id} AND IMAGE_SEQ = #{seq}
+    </update>
+
+    <update id="updateImage">
+        UPDATE PRODUCT_IMAGE SET COLOR_NAME = #{color}, ALT_TEXT = #{alt}, SORT_ORDER = #{sort}, DISPLAY_YN = #{display}, UPDATED_BY = #{by}
+         WHERE PRODUCT_ID = #{id} AND IMAGE_SEQ = #{seq}
+    </update>
+
+    <delete id="deleteImage">
+        DELETE FROM PRODUCT_IMAGE WHERE PRODUCT_ID = #{id} AND IMAGE_SEQ = #{seq}
+    </delete>
+</mapper>

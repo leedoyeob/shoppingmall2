@@ -1,0 +1,16 @@
+# 로컬 개발: ./mvnw spring-boot:run -Dspring-boot.run.profiles=local
+# 문자 업체가 아직 없어서 휴대폰 인증번호를 응답(devCode)에 같이 돌려줌. 운영 프로필에서는 쓰지 않음
+shop:
+  phone:
+    expose-code: true
+  crypto:
+    key: bG9jYWwtZGV2LW9ubHkta2V5LW5vdC1mb3ItcHJvZCE=   # 로컬 개발 전용 (운영 키 아님)
+  pg:
+    webhook-secret: local-dev-webhook-secret   # 로컬 개발 전용 (tests/api/deposit_smoke.sh가 같은 값으로 서명)
+  admin:
+    dev-password: admin1234!   # 로컬 개발 전용: 샘플 관리자 비밀번호 (DevAdminPasswords)
+    otp:
+      expose-code: true      # 로컬 개발 전용: 인증 앱 대신 지금 6자리를 응답(devCode)·화면에 보여 줌
+      replay-guard: false    # 로컬 시험은 같은 계정으로 30초 안에 여러 번 로그인함 (운영은 켜짐, 규칙은 TotpTest)
+  social:
+    fake: true   # 로컬 개발 전용: 카카오·네이버·구글 대신 가짜 업체 (start?fakeId=아무글자 → 그 글자가 소셜 사용자 번호)

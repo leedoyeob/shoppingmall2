@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.shop.admin.DeliveryProblemMapper">
+
+    <select id="findTypes" resultType="com.shop.admin.DeliveryProblemMapper$Type">
+        SELECT PROBLEM_TYPE_CODE, PROBLEM_TYPE_NAME, CATEGORY, SCOPE, NEEDS_RESEND_YN = 'Y', DEFAULT_RESPONSIBLE, BEFORE_SHIP_YN = 'Y'
+          FROM DELIVERY_PROBLEM_TYPE
+         WHERE USE_YN = 'Y'
+         ORDER BY FIELD(CATEGORY, '수취인', '주소', '상품', '물류', '시스템'), PROBLEM_TYPE_NAME
+    </select>
+
+    <select id="findSteps" resultType="com.shop.admin.DeliveryProblemMapper$Step">
+        SELECT PROBLEM_TYPE_CODE, STEP_NO, ACTION_TYPE, DUE_HOURS, REQUIRED_YN = 'Y', GUIDE
+          FROM DELIVERY_PROBLEM_STEP
+         <where><if test="typeCode != null">PROBLEM_TYPE_CODE = #{typeCode}</if></where>
+         ORDER BY PROBLEM_TYPE_CODE, STEP_NO
+    </select>
+
+    <sql id="rowCols">
+        SELECT P.DELIVERY_PROBLEM_ID, S.ORDER_NO, P.DISPATCH_ID, D.SHIPMENT_TYPE, D.SHIPMENT_STATUS, C.CARRIER_NAME, D.TRACKING_NO,
+               P.DISPATCH_ITEM_ID, OD.PRODUCT_NAME, OD.OPTION_NAME, P.PROBLEM_TYPE_CODE, T.PROBLEM_TYPE_NAME, T.CATEGORY,
+               P.PROBLEM_DETAIL, P.OCCURRED_AT, P.PROBLEM_STATUS, P.NEXT_ACTION_AT, P.RESOLUTION_TYPE,
+               P.RESOLVED_AT, P.CANCEL_REASON, P.RESPONSIBLE, P.ADMIN_ID, A.ADMIN_NAME
+          FROM DELIVERY_PROBLEM P
+          JOIN DISPATCH D ON D.DISPATCH_ID = P.DISPATCH_ID
+          JOIN SHIPMENT S ON S.SHIPMENT_ID = D.SHIPMENT_ID
+          JOIN DELIVERY_PROBLEM_TYPE T ON T.PROBLEM_TYPE_CODE = P.PROBLEM_TYPE_CODE
+          LEFT JOIN CARRIER C ON C.CARRIER_CODE = D.CARRIER_CODE
+          LEFT JOIN DISPATCH_ITEM I ON I.DISPATCH_ITEM_ID = P.DISPATCH_ITEM_ID
+          LEFT JOIN ORDER_DETAIL OD ON OD.ORDER_NO = I.ORDER_NO AND OD.ORDER_CODE = I.ORDER_CODE
+          LEFT JOIN ADMIN A ON A.ADMIN_ID = P.ADMIN_ID
+    </sql>
+
+    <select id="findList" resultType="com.shop.admin.DeliveryProblemMapper$Row">
+        <include refid="rowCols"/>
+        <where>
+            <if test="status == 'open'">P.PROBLEM_STATUS IN ('접수', '처리중', '보류')</if>
+            <if test="status != null and status != '' and status != 'open'">P.PROBLEM_STATUS = #{status}</if>
+            <if test="q != null and q != ''">AND (S.ORDER_NO = #{q} OR D.TRACKING_NO = #{q})</if>
+        </where>
+         ORDER BY CASE WHEN P.PROBLEM_STATUS IN ('접수', '처리중', '보류') THEN 0 ELSE 1 END,
+                  IFNULL(P.NEXT_ACTION_AT, '9999-12-31'), P.OCCURRED_AT DESC, P.DELIVERY_PROBLEM_ID DESC
+         LIMIT #{limit}
+    </select>
+
+    <select id="findOne" resultType="com.shop.admin.DeliveryProblemMapper$Row">
+        <include refid="rowCols"/>
+         WHERE P.DELIVERY_PROBLEM_ID = #{id}
+    </select>
+
+    <select id="lock" resultType="com.shop.admin.DeliveryProblemMapper$Locked">
+        SELECT P.DELIVERY_PROBLEM_ID, D.SHIPMENT_ID, P.DISPATCH_ID, P.PROBLEM_TYPE_CODE, P.PROBLEM_STATUS, P.OCCURRED_AT
+          FROM DELIVERY_PROBLEM P JOIN DISPATCH D ON D.DISPATCH_ID = P.DISPATCH_ID
+         WHERE P.DELIVERY_PROBLEM_ID = #{id}
+           FOR UPDATE
+    </select>
+
+    <select id="findHistory" resultType="com.shop.admin.DeliveryProblemMapper$History">
+        SELECT OCCURRED_AT, SOURCE, ACTION_TYPE, OLD_STATUS, NEW_STATUS, CONTENT, ADMIN_ID
+          FROM SHIPMENT_HISTORY
+         WHERE DELIVERY_PROBLEM_ID = #{id}
+         ORDER BY OCCURRED_AT, SHIPMENT_HISTORY_ID
+    </select>
+
+    <select id="findBox" resultType="com.shop.admin.DeliveryProblemMapper$Box">
+        SELECT D.DISPATCH_ID, D.SHIPMENT_ID, S.ORDER_NO, D.SHIPMENT_STATUS
+          FROM DISPATCH D JOIN SHIPMENT S ON S.SHIPMENT_ID = D.SHIPMENT_ID
+         WHERE D.DISPATCH_ID = #{dispatchId}
+           FOR UPDATE
+    </select>
+
+    <select id="countOpenSame" resultType="int">
+        SELECT COUNT(*) FROM DELIVERY_PROBLEM
+         WHERE DISPATCH_ID = #{dispatchId} AND PROBLEM_TYPE_CODE = #{typeCode}
+           AND DISPATCH_ITEM_ID <![CDATA[<=>]]> #{itemId}
+           AND PROBLEM_STATUS IN ('접수', '처리중', '보류')
+    </select>
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="problemId" keyColumn="DELIVERY_PROBLEM_ID">
+        INSERT INTO DELIVERY_PROBLEM (DISPATCH_ID, DISPATCH_ITEM_ID, PROBLEM_TYPE_CODE, PROBLEM_DETAIL, OCCURRED_AT, PROBLEM_STATUS,
+                                      RESPONSIBLE, ADMIN_ID, CREATED_BY, UPDATED_BY)
+        VALUES (#{dispatchId}, #{dispatchItemId}, #{typeCode}, #{detail}, #{occurredAt}, '접수', #{responsible}, #{adminId}, #{adminId}, #{adminId})
+    </insert>
+
+    <!-- 처리 기록 한 줄 (배송이력: 관리자·할일). PR_SH_LOG가 @admin_id로 누가 했는지 채움 -->
+    <update id="logAction" statementType="CALLABLE">
+        { CALL PR_SH_LOG(#{shipmentId}, #{dispatchId}, #{problemId}, #{action}, NULL, NULL, #{content}) }
+    </update>
+
+    <update id="setState">
+        UPDATE DELIVERY_PROBLEM
+           SET PROBLEM_STATUS = #{status}, NEXT_ACTION_AT = #{nextActionAt}, UPDATED_BY = #{adminId}, UPDATED_AT = NOW()
+         WHERE DELIVERY_PROBLEM_ID = #{id}
+    </update>
+
+    <update id="resolve">
+        UPDATE DELIVERY_PROBLEM
+           SET PROBLEM_STATUS = '해결', RESOLUTION_TYPE = #{resolution}, RESPONSIBLE = #{responsible}, RESOLVED_AT = GREATEST(NOW(), OCCURRED_AT),
+               NEXT_ACTION_AT = NULL, UPDATED_BY = #{adminId}, UPDATED_AT = NOW()
+         WHERE DELIVERY_PROBLEM_ID = #{id}
+    </update>
+
+    <update id="cancel">
+        UPDATE DELIVERY_PROBLEM
+           SET PROBLEM_STATUS = '취소', CANCEL_REASON = #{reason}, NEXT_ACTION_AT = NULL, UPDATED_BY = #{adminId}, UPDATED_AT = NOW()
+         WHERE DELIVERY_PROBLEM_ID = #{id}
+    </update>
+
+    <select id="summary" resultType="com.shop.admin.DeliveryProblemMapper$Summary">
+        SELECT COUNT(*),
+               IFNULL(SUM(NEXT_ACTION_AT <![CDATA[<]]> NOW()), 0),
+               IFNULL(SUM(PROBLEM_STATUS = '보류'), 0)
+          FROM DELIVERY_PROBLEM
+         WHERE PROBLEM_STATUS IN ('접수', '처리중', '보류')
+    </select>
+</mapper>

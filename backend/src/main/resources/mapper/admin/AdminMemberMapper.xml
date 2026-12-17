@@ -1,0 +1,203 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.shop.admin.member.AdminMemberMapper">
+
+    <!-- ── 회원 ── -->
+
+    <sql id="paidAmount">
+        (SELECT IFNULL(SUM(O.FINAL_AMOUNT), 0) FROM ORDERS O JOIN PAYMENT P ON P.ORDER_NO = O.ORDER_NO
+          WHERE O.MEMBER_ID = M.MEMBER_ID AND P.PAID_AT IS NOT NULL)
+    </sql>
+
+    <sql id="memberWhere">
+        <where>
+            <if test="f.q != null">AND (M.LOGIN_ID = #{f.q} OR M.MEMBER_NAME = #{f.q} OR M.MEMBER_PHONE = #{f.q} OR M.MEMBER_EMAIL = #{f.q}
+                                     OR M.LOGIN_ID LIKE CONCAT(#{f.q}, '%') OR M.NICKNAME = #{f.q})</if>
+            <if test="f.status == '잠김'">AND M.LOCKED_AT IS NOT NULL</if>
+            <if test="f.status != null and f.status != '잠김'">AND M.MEMBER_STATUS = #{f.status}</if>
+            <if test="f.gradeId != null">AND M.GRADE_ID = #{f.gradeId}</if>
+        </where>
+    </sql>
+
+    <select id="findMembers" resultType="com.shop.admin.member.AdminMemberMapper$MemberRow">
+        SELECT M.MEMBER_ID, M.LOGIN_ID, M.MEMBER_NAME,
+               CASE WHEN M.MEMBER_PHONE IS NULL THEN NULL
+                    ELSE CONCAT(SUBSTRING_INDEX(M.MEMBER_PHONE, '-', 1), '-****-', SUBSTRING_INDEX(M.MEMBER_PHONE, '-', -1)) END,
+               CASE WHEN M.MEMBER_EMAIL IS NULL THEN NULL
+                    ELSE CONCAT(LEFT(M.MEMBER_EMAIL, 2), '***', SUBSTRING(M.MEMBER_EMAIL, LOCATE('@', M.MEMBER_EMAIL))) END,
+               G.GRADE_NAME, M.MEMBER_STATUS, M.JOINED_AT, M.LAST_LOGIN_AT, M.TOTAL_POINT, M.LOCKED_AT IS NOT NULL,
+               (SELECT COUNT(*) FROM ORDERS O WHERE O.MEMBER_ID = M.MEMBER_ID), <include refid="paidAmount"/>
+          FROM MEMBER M LEFT JOIN MEMBER_GRADE G ON G.GRADE_ID = M.GRADE_ID
+        <include refid="memberWhere"/>
+         ORDER BY M.MEMBER_ID DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="countMembers" resultType="int">
+        SELECT COUNT(*) FROM MEMBER M <include refid="memberWhere"/>
+    </select>
+
+    <select id="grades" resultType="com.shop.admin.member.AdminMemberMapper$Grade">
+        SELECT G.GRADE_ID, G.GRADE_NAME, G.GRADE_LEVEL, G.POINT_RATE, G.DISCOUNT_RATE, G.FREE_SHIPPING_YN, G.UPGRADE_AMOUNT, G.EVAL_MONTHS,
+               (SELECT COUNT(*) FROM MEMBER M WHERE M.GRADE_ID = G.GRADE_ID AND M.MEMBER_STATUS &lt;&gt; '탈퇴')
+          FROM MEMBER_GRADE G ORDER BY G.GRADE_LEVEL
+    </select>
+
+    <select id="findMember" resultType="com.shop.admin.member.AdminMemberMapper$MemberDetail">
+        SELECT M.MEMBER_ID, M.LOGIN_ID, M.MEMBER_NAME, M.NICKNAME, M.MEMBER_PHONE, M.MEMBER_EMAIL, M.BIRTH_DATE, M.GENDER, G.GRADE_NAME,
+               M.MEMBER_STATUS, M.JOIN_PATH, M.JOINED_AT, M.LAST_LOGIN_AT, M.TOTAL_POINT, M.LOGIN_FAIL_COUNT, M.LOCKED_AT,
+               M.SUSPEND_START_AT, M.SUSPEND_END_AT, M.SUSPEND_REASON, M.WITHDRAWN_AT,
+               (SELECT COUNT(*) FROM ORDERS O WHERE O.MEMBER_ID = M.MEMBER_ID), <include refid="paidAmount"/>,
+               (SELECT IFNULL(SUM(O.FINAL_AMOUNT), 0) FROM ORDERS O WHERE O.MEMBER_ID = M.MEMBER_ID AND O.ORDER_STATUS = '구매확정')
+          FROM MEMBER M LEFT JOIN MEMBER_GRADE G ON G.GRADE_ID = M.GRADE_ID
+         WHERE M.MEMBER_ID = #{memberId}
+    </select>
+
+    <select id="recentOrders" resultType="com.shop.admin.member.AdminMemberMapper$OrderLine">
+        SELECT O.ORDER_NO, O.ORDERED_AT, O.ORDER_STATUS, IFNULL(O.FINAL_AMOUNT, 0),
+               (SELECT D.PRODUCT_NAME FROM ORDER_DETAIL D WHERE D.ORDER_NO = O.ORDER_NO ORDER BY D.ORDER_CODE LIMIT 1),
+               (SELECT COUNT(*) FROM ORDER_DETAIL D WHERE D.ORDER_NO = O.ORDER_NO)
+          FROM ORDERS O WHERE O.MEMBER_ID = #{memberId}
+         ORDER BY O.ORDERED_AT DESC LIMIT #{limit}
+    </select>
+
+    <select id="memberCoupons" resultType="com.shop.admin.member.AdminMemberMapper$CouponLine">
+        SELECT MC.MEMBER_COUPON_ID, C.COUPON_NAME, MC.HOLD_STATUS, MC.ISSUE_PATH, MC.ISSUED_AT, MC.EXPIRES_AT, MC.USED_AT
+          FROM MEMBER_COUPON MC JOIN COUPON C ON C.COUPON_ID = MC.COUPON_ID
+         WHERE MC.MEMBER_ID = #{memberId}
+         ORDER BY MC.ISSUED_AT DESC, MC.MEMBER_COUPON_ID DESC LIMIT #{limit}
+    </select>
+
+    <select id="points" resultType="com.shop.admin.member.AdminMemberMapper$PointLine">
+        SELECT POINT_HISTORY_ID, POINT_TYPE, POINT_AMOUNT, BALANCE_AFTER, REASON, ORDER_NO, OCCURRED_AT, EXPIRE_DATE
+          FROM POINT_HISTORY WHERE MEMBER_ID = #{memberId}
+         ORDER BY OCCURRED_AT DESC, POINT_HISTORY_ID DESC LIMIT #{limit}
+    </select>
+
+    <select id="history" resultType="com.shop.admin.member.AdminMemberMapper$HistoryLine">
+        SELECT HISTORY_TYPE, TARGET_ITEM, BEFORE_VALUE, AFTER_VALUE, ACTOR, ADMIN_ID, REASON, OCCURRED_AT
+          FROM MEMBER_HISTORY WHERE MEMBER_ID = #{memberId}
+         ORDER BY OCCURRED_AT DESC, MEMBER_HISTORY_ID DESC LIMIT #{limit}
+    </select>
+
+    <select id="logins" resultType="com.shop.admin.member.AdminMemberMapper$LoginLine">
+        SELECT LOGIN_AT, LOGIN_SUCCESS_YN, FAIL_REASON, ACCESS_IP
+          FROM LOGIN_HISTORY WHERE MEMBER_ID = #{memberId}
+         ORDER BY LOGIN_AT DESC, LOGIN_HISTORY_ID DESC LIMIT #{limit}
+    </select>
+
+    <select id="lockStatus" resultType="string">
+        SELECT MEMBER_STATUS FROM MEMBER WHERE MEMBER_ID = #{memberId} FOR UPDATE
+    </select>
+
+    <update id="unlock">
+        UPDATE MEMBER SET LOGIN_FAIL_COUNT = 0, LOCKED_AT = NULL, UPDATED_BY = #{by}
+         WHERE MEMBER_ID = #{memberId} AND (LOCKED_AT IS NOT NULL OR LOGIN_FAIL_COUNT > 0)
+    </update>
+
+    <update id="suspend">
+        UPDATE MEMBER SET MEMBER_STATUS = '정지', SUSPEND_START_AT = NOW(), SUSPEND_END_AT = #{until}, SUSPEND_REASON = #{reason}, UPDATED_BY = #{by}
+         WHERE MEMBER_ID = #{memberId} AND MEMBER_STATUS = '정상'
+    </update>
+
+    <update id="resume">
+        UPDATE MEMBER SET MEMBER_STATUS = '정상', SUSPEND_START_AT = NULL, SUSPEND_END_AT = NULL, SUSPEND_REASON = NULL, UPDATED_BY = #{by}
+         WHERE MEMBER_ID = #{memberId} AND MEMBER_STATUS = '정지'
+    </update>
+
+    <insert id="insertLogWithReason">
+        INSERT INTO ADMIN_LOG (ADMIN_LOG_ID, ADMIN_ID, LOG_TYPE, MENU, TARGET_TYPE, TARGET_KEY, ROW_COUNT, OLD_VALUE, NEW_VALUE, REASON, ACCESS_IP, OCCURRED_AT, CREATED_BY)
+        VALUES (NEXTVAL('SEQ_ADMIN_LOG'), #{adminId}, #{type}, '회원', #{targetType}, #{targetKey}, #{rowCount}, #{oldValue}, #{newValue}, #{reason},
+                IFNULL(#{ip}, '-'), NOW(), #{adminId})
+    </insert>
+
+    <select id="lockPointBalance" resultType="long">
+        SELECT (SELECT IFNULL(SUM(H.POINT_AMOUNT), 0) FROM POINT_HISTORY H WHERE H.MEMBER_ID = M.MEMBER_ID AND H.POINT_TYPE &lt;&gt; '적립예정')
+          FROM MEMBER M WHERE M.MEMBER_ID = #{memberId} FOR UPDATE
+    </select>
+
+    <insert id="insertPointGrant">
+        INSERT INTO POINT_HISTORY (MEMBER_ID, POINT_TYPE, POINT_AMOUNT, BALANCE_AFTER, REASON, EXPIRE_DATE, OCCURRED_AT, CREATED_BY, UPDATED_BY)
+        VALUES (#{memberId}, '적립', #{amount}, #{balanceAfter}, #{reason}, #{expireDate}, NOW(), #{by}, #{by})
+    </insert>
+
+    <!-- ── 쿠폰 ── -->
+
+    <sql id="couponCols">
+        SELECT C.COUPON_ID, C.COUPON_NAME, C.COUPON_STATUS, C.AUTO_ISSUE_YN, C.MANUAL_ISSUE_YN, C.AUTO_ISSUE_CONDITION, C.TARGET_TYPE,
+               CASE C.TARGET_TYPE WHEN '카테고리' THEN CAT.CATEGORY_NAME WHEN '상품' THEN P.PRODUCT_NAME END,
+               C.DISCOUNT_TYPE, C.DISCOUNT_VALUE, C.MIN_ORDER_AMOUNT, C.MAX_DISCOUNT_AMOUNT, C.STACKABLE_YN, C.VALIDITY_TYPE,
+               C.VALID_FROM, C.VALID_TO, C.VALID_DAYS_AFTER_ISSUE, C.ISSUE_START_AT, C.ISSUE_END_AT, C.PER_MEMBER_LIMIT,
+               C.TOTAL_ISSUE_LIMIT, C.ISSUED_COUNT,
+               (SELECT COUNT(*) FROM MEMBER_COUPON MC WHERE MC.COUPON_ID = C.COUPON_ID AND MC.HOLD_STATUS IN ('사용가능', '예약중')),
+               (SELECT COUNT(*) FROM MEMBER_COUPON MC WHERE MC.COUPON_ID = C.COUPON_ID AND MC.HOLD_STATUS = '사용완료'),
+               C.CREATED_AT
+          FROM COUPON C
+          LEFT JOIN CATEGORY CAT ON CAT.CATEGORY_ID = C.TARGET_CATEGORY_ID
+          LEFT JOIN PRODUCT P ON P.PRODUCT_ID = C.TARGET_PRODUCT_ID
+    </sql>
+
+    <select id="findCoupons" resultType="com.shop.admin.member.AdminMemberMapper$CouponRow">
+        <include refid="couponCols"/>
+        <if test="status != null">WHERE C.COUPON_STATUS = #{status}</if>
+         ORDER BY CASE C.COUPON_STATUS WHEN '발급중' THEN 0 WHEN '준비중' THEN 1 WHEN '발급중지' THEN 2 ELSE 3 END, C.COUPON_ID DESC
+         LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="countCoupons" resultType="int">
+        SELECT COUNT(*) FROM COUPON <if test="status != null">WHERE COUPON_STATUS = #{status}</if>
+    </select>
+
+    <select id="findCoupon" resultType="com.shop.admin.member.AdminMemberMapper$CouponRow">
+        <include refid="couponCols"/>
+         WHERE C.COUPON_ID = #{couponId}
+    </select>
+
+    <!-- 관리자가 만드는 쿠폰 = 수동발급, 만들자마자 발급중 (발급 시작 = 지금) -->
+    <insert id="insertCoupon">
+        INSERT INTO COUPON (COUPON_NAME, COUPON_STATUS, AUTO_ISSUE_YN, MANUAL_ISSUE_YN, PER_MEMBER_LIMIT, TOTAL_ISSUE_LIMIT, ISSUE_START_AT, ISSUE_END_AT,
+                            TARGET_TYPE, TARGET_CATEGORY_ID, TARGET_PRODUCT_ID, STACKABLE_YN, DISCOUNT_TYPE, DISCOUNT_VALUE, MIN_ORDER_AMOUNT,
+                            MAX_DISCOUNT_AMOUNT, VALIDITY_TYPE, VALID_FROM, VALID_TO, VALID_DAYS_AFTER_ISSUE, CREATED_BY, UPDATED_BY)
+        VALUES (#{c.couponName}, '발급중', 'N', 'Y', #{c.perMemberLimit}, #{c.totalIssueLimit}, NOW() - INTERVAL 1 SECOND, #{c.issueEndAt},
+                #{c.targetType}, #{c.targetCategoryId}, #{c.targetProductId}, #{c.stackableYn}, #{c.discountType}, #{c.discountValue}, #{c.minOrderAmount},
+                #{c.maxDiscountAmount}, #{c.validityType}, #{c.validFrom}, #{c.validTo}, #{c.validDaysAfterIssue}, #{by}, #{by})
+    </insert>
+
+    <select id="lastId" resultType="long">SELECT LAST_INSERT_ID()</select>
+
+    <update id="setCouponStatus">
+        UPDATE COUPON SET COUPON_STATUS = #{to}, UPDATED_BY = #{by} WHERE COUPON_ID = #{couponId} AND COUPON_STATUS = #{from}
+    </update>
+
+    <select id="targetsByLoginIds" resultType="com.shop.admin.member.AdminMemberMapper$Target">
+        SELECT MEMBER_ID, LOGIN_ID FROM MEMBER
+         WHERE MEMBER_STATUS = '정상' AND LOGIN_ID IN <foreach collection="loginIds" item="i" open="(" separator="," close=")">#{i}</foreach>
+    </select>
+
+    <select id="targetsByGrade" resultType="com.shop.admin.member.AdminMemberMapper$Target">
+        SELECT MEMBER_ID, LOGIN_ID FROM MEMBER WHERE MEMBER_STATUS = '정상' AND GRADE_ID = #{gradeId} ORDER BY MEMBER_ID LIMIT #{limit}
+    </select>
+
+    <select id="heldCount" resultType="int">
+        SELECT COUNT(*) FROM MEMBER_COUPON WHERE COUPON_ID = #{couponId} AND MEMBER_ID = #{memberId}
+    </select>
+
+    <!-- 쿠폰 발급 시점의 만료일시. 발급 INSERT 안에서 COUPON을 읽으면 MySQL 1442 (트리거가 COUPON 발급수를 고침) → 먼저 따로 구함 -->
+    <select id="expiresAtNow" resultType="java.time.LocalDateTime">
+        SELECT CASE WHEN VALIDITY_TYPE = '고정기간' THEN VALID_TO ELSE NOW() + INTERVAL VALID_DAYS_AFTER_ISSUE DAY END
+          FROM COUPON WHERE COUPON_ID = #{couponId}
+    </select>
+
+    <insert id="issue">
+        INSERT INTO MEMBER_COUPON (MEMBER_ID, COUPON_ID, ISSUE_PATH, ISSUED_ADMIN_ID, ISSUE_REQUEST_KEY, HOLD_STATUS, ISSUED_AT, EXPIRES_AT, CREATED_BY, UPDATED_BY)
+        VALUES (#{memberId}, #{couponId}, '관리자수동', #{adminId}, #{requestKey}, '사용가능', NOW(), #{expiresAt}, #{adminId}, #{adminId})
+    </insert>
+
+    <select id="categoryExists" resultType="boolean">
+        SELECT COUNT(*) > 0 FROM CATEGORY WHERE CATEGORY_ID = #{categoryId} AND USE_YN = 'Y'
+    </select>
+
+    <select id="productExists" resultType="boolean">
+        SELECT COUNT(*) > 0 FROM PRODUCT WHERE PRODUCT_ID = #{productId}
+    </select>
+</mapper>

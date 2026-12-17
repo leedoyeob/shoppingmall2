@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.shop.admin.promo.PromoMapper">
+
+    <sql id="state">CASE WHEN X.USE_YN = 'N' THEN '멈춤' WHEN X.END_AT &lt;= NOW() THEN '끝남' WHEN X.START_AT &gt; NOW() THEN '예정' ELSE '진행중' END</sql>
+
+    <sql id="cols">
+        SELECT X.PROMOTION_ID, X.PROMOTION_NAME, X.PROMOTION_TYPE, X.USE_YN = 'Y', X.TARGET_PRODUCT_ID, TP.PRODUCT_NAME, TP.SALE_PRICE,
+               X.SPECIAL_PRICE, X.GIFT_PRODUCT_ID, X.GIFT_OPTION_SEQ, CONCAT(GP.PRODUCT_NAME, ' (', GO.COLOR_NAME, ' / ', GO.SIZE_NAME, ')'),
+               GO.STOCK_QTY, X.MIN_ORDER_AMOUNT, X.START_AT, X.END_AT, <include refid="state"/>,
+               (SELECT COUNT(*) FROM ORDER_DETAIL D WHERE D.PROMOTION_ID = X.PROMOTION_ID OR D.SPECIAL_PROMOTION_ID = X.PROMOTION_ID)
+          FROM PROMOTION X
+          LEFT JOIN PRODUCT TP ON TP.PRODUCT_ID = X.TARGET_PRODUCT_ID
+          LEFT JOIN PRODUCT GP ON GP.PRODUCT_ID = X.GIFT_PRODUCT_ID
+          LEFT JOIN PRODUCT_OPTION GO ON GO.PRODUCT_ID = X.GIFT_PRODUCT_ID AND GO.OPTION_SEQ = X.GIFT_OPTION_SEQ
+    </sql>
+
+    <select id="findList" resultType="com.shop.admin.promo.PromoMapper$Row">
+        <include refid="cols"/>
+        <if test="state != null and state != ''">WHERE <include refid="state"/> = #{state}</if>
+         ORDER BY FIELD(<include refid="state"/>, '진행중', '예정', '멈춤', '끝남'), X.END_AT DESC, X.PROMOTION_ID DESC
+         LIMIT 500
+    </select>
+
+    <select id="findOne" resultType="com.shop.admin.promo.PromoMapper$Row">
+        <include refid="cols"/>
+         WHERE X.PROMOTION_ID = #{id}
+    </select>
+
+    <select id="findOverlaps" resultType="string">
+        SELECT CONCAT(X.PROMOTION_TYPE, ' "', X.PROMOTION_NAME, '"') FROM PROMOTION X
+         WHERE X.TARGET_PRODUCT_ID = #{productId} AND X.USE_YN = 'Y'
+           AND X.START_AT &lt; #{endAt} AND X.END_AT &gt; #{startAt}
+           <if test="exceptId != null">AND X.PROMOTION_ID &lt;&gt; #{exceptId}</if>
+    </select>
+
+    <select id="findProduct" resultType="com.shop.admin.promo.PromoMapper$ProductPick">
+        SELECT PRODUCT_ID, PRODUCT_NAME, SALE_TYPE, PRODUCT_STATUS, SALE_PRICE FROM PRODUCT WHERE PRODUCT_ID = #{productId}
+    </select>
+
+    <select id="findGiftOptions" resultType="com.shop.admin.promo.PromoMapper$GiftOption">
+        SELECT O.PRODUCT_ID, O.OPTION_SEQ, P.PRODUCT_NAME, CONCAT(O.COLOR_NAME, ' / ', O.SIZE_NAME), O.STOCK_QTY, O.OPTION_STATUS
+          FROM PRODUCT P JOIN PRODUCT_OPTION O ON O.PRODUCT_ID = P.PRODUCT_ID
+         WHERE P.SALE_TYPE = '비매품' AND O.OPTION_STATUS &lt;&gt; '숨김'
+         ORDER BY P.PRODUCT_ID, O.SORT_ORDER, O.OPTION_SEQ
+    </select>
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="promotionId" keyColumn="PROMOTION_ID">
+        INSERT INTO PROMOTION (PROMOTION_NAME, PROMOTION_TYPE, USE_YN, TARGET_PRODUCT_ID, SPECIAL_PRICE, GIFT_PRODUCT_ID, GIFT_OPTION_SEQ,
+                               MIN_ORDER_AMOUNT, START_AT, END_AT, CREATED_BY, UPDATED_BY)
+        VALUES (#{name}, #{type}, 'Y', #{targetProductId}, #{specialPrice}, #{giftProductId}, #{giftOptionSeq},
+                #{minOrderAmount}, #{startAt}, #{endAt}, #{by}, #{by})
+    </insert>
+
+    <update id="update">
+        UPDATE PROMOTION
+           SET PROMOTION_NAME = #{name}, SPECIAL_PRICE = #{specialPrice}, MIN_ORDER_AMOUNT = #{minOrderAmount},
+               START_AT = #{startAt}, END_AT = #{endAt}, USE_YN = #{use}, UPDATED_BY = #{by}, UPDATED_AT = NOW()
+         WHERE PROMOTION_ID = #{id}
+    </update>
+</mapper>

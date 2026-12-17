@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.shop.admin.AdminMapper">
+
+    <select id="lockForLogin" resultType="com.shop.admin.AdminMapper$AdminLoginRow">
+        SELECT ADMIN_ID, ADMIN_NAME, PASSWORD_HASH, ADMIN_STATUS, ACCOUNT_TYPE, LOGIN_FAIL_COUNT,
+               PASSWORD_TEMP_YN, OTP_SECRET_ENC, OTP_ENABLED_AT, OTP_LAST_STEP
+          FROM ADMIN WHERE ADMIN_ID = #{adminId} FOR UPDATE
+    </select>
+
+    <update id="setLoginFail">
+        UPDATE ADMIN SET LOGIN_FAIL_COUNT = #{count}, UPDATED_BY = 'SYSTEM' WHERE ADMIN_ID = #{adminId}
+    </update>
+
+    <update id="lockAccount">
+        UPDATE ADMIN SET ADMIN_STATUS = '잠금', UPDATED_BY = 'SYSTEM' WHERE ADMIN_ID = #{adminId} AND ADMIN_STATUS = '재직'
+    </update>
+
+    <update id="loginOk">
+        UPDATE ADMIN SET LOGIN_FAIL_COUNT = 0, LAST_LOGIN_AT = NOW(), UPDATED_BY = #{adminId} WHERE ADMIN_ID = #{adminId}
+    </update>
+
+    <select id="findMenus" resultType="com.shop.admin.AdminMapper$MenuRow">
+        SELECT MENU, ACCESS_LEVEL FROM ADMIN_MENU WHERE ADMIN_ID = #{adminId} ORDER BY MENU
+    </select>
+
+    <insert id="insertLog">
+        INSERT INTO ADMIN_LOG (ADMIN_LOG_ID, ADMIN_ID, LOG_TYPE, MENU, TARGET_TYPE, TARGET_KEY, ROW_COUNT, ACCESS_IP, OCCURRED_AT, CREATED_BY)
+        VALUES (NEXTVAL('SEQ_ADMIN_LOG'), #{adminId}, #{type}, #{menu}, #{targetType}, #{targetKey}, #{rowCount}, IFNULL(#{ip}, '-'), NOW(), #{adminId})
+    </insert>
+
+    <update id="setActor">
+        SET @admin_id = #{adminId}, @access_ip = #{ip}
+    </update>
+
+    <update id="clearActor">
+        SET @admin_id = NULL, @access_ip = NULL, @admin_reason = NULL
+    </update>
+
+    <!-- 개발용: 샘플 관리자 해시는 자리표시(예 $2b$10$hashA)라 로그인할 수 없음 -->
+    <select id="findHumanAdminsWithoutHash" resultType="string">
+        SELECT ADMIN_ID FROM ADMIN WHERE ACCOUNT_TYPE = '사람' AND ADMIN_STATUS = '재직' AND PASSWORD_HASH NOT LIKE '{bcrypt}%' ORDER BY ADMIN_ID
+    </select>
+
+    <update id="setPasswordHash">
+        UPDATE ADMIN SET PASSWORD_HASH = #{hash}, UPDATED_BY = 'SYSTEM' WHERE ADMIN_ID = #{adminId}
+    </update>
+
+    <!-- 다음 DB 자동 기록(권한·상태 변경)에 같이 남길 이유. clearActor가 지움 -->
+    <update id="setReason">
+        SET @admin_reason = #{reason}
+    </update>
+
+    <!-- ── 2차 인증·비밀번호 (2026-12-17) ── -->
+
+    <update id="saveOtp">
+        UPDATE ADMIN SET OTP_SECRET_ENC = #{secretEnc}, OTP_ENABLED_AT = NOW(), OTP_LAST_STEP = #{step}, UPDATED_BY = #{adminId} WHERE ADMIN_ID = #{adminId}
+    </update>
+
+    <update id="setOtpStep">
+        UPDATE ADMIN SET OTP_LAST_STEP = #{step}, UPDATED_BY = #{adminId} WHERE ADMIN_ID = #{adminId}
+    </update>
+
+    <update id="changeOwnPassword">
+        UPDATE ADMIN SET PASSWORD_HASH = #{hash}, PASSWORD_TEMP_YN = 'N', UPDATED_BY = #{adminId} WHERE ADMIN_ID = #{adminId}
+    </update>
+
+    <insert id="insertTargetLog">
+        INSERT INTO ADMIN_LOG (ADMIN_LOG_ID, ADMIN_ID, LOG_TYPE, MENU, TARGET_ADMIN_ID, TARGET_TYPE, TARGET_KEY, OLD_VALUE, NEW_VALUE, REASON, ACCESS_IP, OCCURRED_AT, CREATED_BY)
+        VALUES (NEXTVAL('SEQ_ADMIN_LOG'), #{adminId}, #{type}, #{menu}, #{targetAdminId}, #{targetType}, #{targetKey}, #{oldValue}, #{newValue}, #{reason}, IFNULL(#{ip}, '-'), NOW(), #{adminId})
+    </insert>
+
+    <!-- 세션 확인 (AdminSessionGuard): 요청마다 상태·비밀번호·인증 앱·권한을 다시 봄 -->
+    <select id="sessionState" resultType="com.shop.admin.AdminMapper$SessionState">
+        SELECT ADMIN_STATUS, PASSWORD_HASH, OTP_ENABLED_AT, PASSWORD_TEMP_YN,
+               (SELECT GROUP_CONCAT(CONCAT(MENU, '=', ACCESS_LEVEL) ORDER BY MENU SEPARATOR ',') FROM ADMIN_MENU M WHERE M.ADMIN_ID = A.ADMIN_ID) MENUS
+          FROM ADMIN A WHERE ADMIN_ID = #{adminId}
+    </select>
+</mapper>

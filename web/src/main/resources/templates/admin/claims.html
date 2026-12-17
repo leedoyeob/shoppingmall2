@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="ko">
+<head th:replace="~{fragments :: head('교환·반품 관리')}"></head>
+<body>
+<header th:replace="~{fragments :: admin}"></header>
+<main class="wrap">
+    <th:block th:replace="~{fragments :: flash}"></th:block>
+    <h1>교환 · 반품</h1>
+    <div class="row" style="margin-bottom:16px">
+        <a th:each="s : ${ {'진행', '접수', '회수중', '완료', '거절', '철회', '전체'} }" th:href="@{/admin/claims(status=${s})}"
+           class="btn small" th:classappend="${s != status} ? 'line'" th:text="${s}"></a>
+    </div>
+    <table th:if="${!#lists.isEmpty(list)}">
+        <tr><th>신청</th><th>주문</th><th>고객</th><th>상품</th><th>사유</th><th>상태</th><th class="num">환불</th></tr>
+        <tr th:each="c : ${list}">
+            <td th:text="${c.CLAIM_TYPE} + ' ' + ${c.CLAIM_ID}"></td>
+            <td><a th:href="@{/admin/orders/{no}(no=${c.ORDER_NO}) + '#claims'}" style="text-decoration:underline" th:text="${c.ORDER_NO}"></a><div class="muted" th:text="${c.REQUESTED}"></div></td>
+            <td th:text="${c.ORDERER_NAME}"></td>
+            <td th:text="${c.PRODUCT_NAME} + ' · ' + ${c.OPTION_NAME} + ' · ' + ${c.CLAIM_QTY} + '개'"></td>
+            <td th:text="${c.REASON_TYPE} + ' (' + ${c.FAULT_PARTY} + ')'"></td>
+            <td><span class="badge" th:classappend="'cl-' + ${c.CLAIM_STATUS}" th:text="${c.CLAIM_STATUS == '회수중' and c.ARRIVED == 1} ? '검수 대기' : ${c.CLAIM_STATUS}"></span></td>
+            <td class="num" th:text="${c.REFUND_AMOUNT != null} ? ${#numbers.formatInteger(c.REFUND_AMOUNT,1,'COMMA')} : '-'"></td>
+        </tr>
+    </table>
+    <div class="box" th:if="${#lists.isEmpty(list)}">해당하는 신청이 없어요.</div>
+</main>
+</body>
+</html>

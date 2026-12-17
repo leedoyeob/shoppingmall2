@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.shop.order.ClaimFeeMapper">
+
+    <sql id="feeCols">
+        C.CLAIM_ID, C.ORDER_NO, C.ORDER_CODE, C.CLAIM_TYPE, C.CLAIM_STATUS, C.RETURN_FEE_METHOD AS FEE_METHOD,
+        IFNULL(C.RETURN_FEE, 0) + C.REMOTE_RETURN_FEE AS FEE, O.MEMBER_ID, O.GUEST_ID, P.PAYMENT_ID,
+        (SELECT IFNULL(SUM(D.PAY_AMOUNT), 0) FROM PAYMENT_DETAIL D
+          WHERE D.CLAIM_ID = C.CLAIM_ID AND D.PAY_PURPOSE IN ('반품배송비', '교환배송비') AND D.APPROVAL_STATUS = '승인')
+        - (SELECT IFNULL(SUM(X.CANCEL_AMOUNT), 0) FROM PAYMENT_CANCEL X JOIN PAYMENT_DETAIL D ON D.PAYMENT_DETAIL_ID = X.PAYMENT_DETAIL_ID
+            WHERE D.CLAIM_ID = C.CLAIM_ID AND D.PAY_PURPOSE IN ('반품배송비', '교환배송비') AND X.CANCEL_STATUS IN ('요청', '처리중', '완료')) AS PAID,
+        (SELECT COUNT(*) FROM PAYMENT_DETAIL D
+          WHERE D.CLAIM_ID = C.CLAIM_ID AND D.PAY_PURPOSE IN ('반품배송비', '교환배송비') AND D.APPROVAL_STATUS = '승인요청') AS PENDING
+    </sql>
+
+    <select id="lockFeeClaim" resultType="com.shop.order.ClaimFeeMapper$FeeClaim">
+        SELECT <include refid="feeCols"/>
+          FROM CLAIM C JOIN ORDERS O ON O.ORDER_NO = C.ORDER_NO JOIN PAYMENT P ON P.ORDER_NO = C.ORDER_NO
+         WHERE C.CLAIM_ID = #{claimId}
+           FOR UPDATE OF C
+    </select>
+
+    <select id="findFeeClaims" resultType="com.shop.order.ClaimFeeMapper$FeeClaim">
+        SELECT <include refid="feeCols"/>
+          FROM CLAIM C JOIN ORDERS O ON O.ORDER_NO = C.ORDER_NO JOIN PAYMENT P ON P.ORDER_NO = C.ORDER_NO
+         WHERE C.ORDER_NO = #{orderNo} AND C.RETURN_FEE_METHOD = '별도결제'
+         ORDER BY C.CLAIM_ID
+    </select>
+
+    <insert id="insertFeeDetail" useGeneratedKeys="true" keyProperty="paymentDetailId" keyColumn="PAYMENT_DETAIL_ID">
+        INSERT INTO PAYMENT_DETAIL (PAYMENT_ID, CLAIM_ID, IDEMPOTENCY_KEY, PAY_PURPOSE, PAY_METHOD, PAY_AMOUNT, REQUEST_IP,
+                                    APPROVAL_STATUS, PG_PROVIDER, EASY_PAY_PROVIDER, CARD_COMPANY_CODE, INSTALLMENT_MONTHS, INTEREST_FREE_YN)
+        VALUES (#{paymentId}, #{claimId}, #{idempotencyKey}, #{purpose}, #{payMethod}, #{amount}, #{ip},
+                '승인요청', #{pgProvider}, #{easyPayProvider}, #{cardCompanyCode},
+                IF(#{payMethod} = '카드', #{installmentMonths}, NULL), IF(#{payMethod} = '카드', 'N', NULL))
+    </insert>
+
+    <select id="findFeeDetailByKey" resultType="long">
+        SELECT PAYMENT_DETAIL_ID FROM PAYMENT_DETAIL WHERE IDEMPOTENCY_KEY = #{idempotencyKey} AND CLAIM_ID = #{claimId}
+    </select>
+
+    <select id="findPaidFees" resultType="com.shop.order.ClaimFeeMapper$PaidFee">
+        SELECT D.PAYMENT_DETAIL_ID, D.PG_TID,
+               D.PAY_AMOUNT - (SELECT IFNULL(SUM(X.CANCEL_AMOUNT), 0) FROM PAYMENT_CANCEL X
+                                WHERE X.PAYMENT_DETAIL_ID = D.PAYMENT_DETAIL_ID AND X.CANCEL_STATUS IN ('요청', '처리중', '완료')) AS LEFT_AMOUNT
+          FROM PAYMENT_DETAIL D
+         WHERE D.CLAIM_ID = #{claimId} AND D.PAY_PURPOSE IN ('반품배송비', '교환배송비') AND D.APPROVAL_STATUS = '승인'
+        HAVING LEFT_AMOUNT &gt; 0
+         ORDER BY D.PAYMENT_DETAIL_ID
+    </select>
+
+    <insert id="insertFeeRefund" useGeneratedKeys="true" keyProperty="paymentCancelId" keyColumn="PAYMENT_CANCEL_ID">
+        INSERT INTO PAYMENT_CANCEL (PAYMENT_DETAIL_ID, CLAIM_ID, CANCEL_REQUEST_KEY, CANCEL_TYPE, CANCEL_METHOD, CANCEL_REQUESTED_BY,
+                                    CANCEL_AMOUNT, CANCEL_REASON, CANCEL_STATUS, CREATED_BY, UPDATED_BY)
+        VALUES (#{paymentDetailId}, NULL, #{requestKey}, '주문취소', 'PG취소', #{requestedBy}, #{amount}, #{reason}, '요청', #{createdBy}, #{createdBy})
+    </insert>
+</mapper>

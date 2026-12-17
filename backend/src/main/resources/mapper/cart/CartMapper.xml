@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!-- 장바구니. 모든 줄 조회·수정·삭제에 주인 조건(<include refid="owner"/>)을 붙임 -->
+<mapper namespace="com.shop.cart.CartMapper">
+
+    <!-- 특가 중이면 특가가 판매가 (ProductMapper와 같은 기준) -->
+    <sql id="price">IFNULL((SELECT MIN(X.SPECIAL_PRICE) FROM PROMOTION X WHERE X.TARGET_PRODUCT_ID = P.PRODUCT_ID AND X.PROMOTION_TYPE = '특가'
+                              AND X.USE_YN = 'Y' AND X.START_AT &lt;= NOW() AND X.END_AT &gt; NOW()), P.SALE_PRICE)</sql>
+
+    <sql id="owner">
+        <choose>
+            <when test="o.memberId != null">C.MEMBER_ID = #{o.memberId}</when>
+            <otherwise>C.MEMBER_ID IS NULL AND C.GUEST_KEY = #{o.guestKey}</otherwise>
+        </choose>
+    </sql>
+
+    <select id="findOptionState" resultType="com.shop.cart.CartMapper$OptionState">
+        SELECT P.PRODUCT_STATUS, P.SALE_TYPE, O.OPTION_STATUS, O.STOCK_QTY, <include refid="price"/> + O.ADD_PRICE AS UNIT_PRICE
+          FROM PRODUCT_OPTION O JOIN PRODUCT P ON P.PRODUCT_ID = O.PRODUCT_ID
+         WHERE O.PRODUCT_ID = #{productId} AND O.OPTION_SEQ = #{optionSeq}
+    </select>
+
+    <select id="findQuantity" resultType="int">
+        SELECT C.QUANTITY FROM CART C
+         WHERE <include refid="owner"/> AND C.PRODUCT_ID = #{productId} AND C.OPTION_SEQ = #{optionSeq}
+    </select>
+
+    <insert id="upsert">
+        INSERT INTO CART (MEMBER_ID, GUEST_KEY, PRODUCT_ID, OPTION_SEQ, QUANTITY, PRICE_WHEN_ADDED, SELECTED_YN)
+        VALUES (#{o.memberId}, #{o.guestKey}, #{productId}, #{optionSeq}, #{quantity}, #{unitPrice}, 'Y') AS NEW
+        ON DUPLICATE KEY UPDATE QUANTITY = CART.QUANTITY + NEW.QUANTITY, PRICE_WHEN_ADDED = NEW.PRICE_WHEN_ADDED, SELECTED_YN = 'Y'
+    </insert>
+
+    <insert id="insertAddHistory">
+        INSERT INTO CART_ADD_HISTORY (MEMBER_ID, GUEST_KEY, PRODUCT_ID, OPTION_SEQ, QUANTITY, ADD_CHANNEL, ADDED_AT)
+        VALUES (#{o.memberId}, #{o.guestKey}, #{productId}, #{optionSeq}, #{quantity}, #{channel}, NOW())
+    </insert>
+
+    <!-- 사진: 그 색 사진이 있으면 그것, 없으면 대표 사진 -->
+    <select id="findItems" resultType="com.shop.cart.CartItem">
+        SELECT C.CART_ID, C.PRODUCT_ID, C.OPTION_SEQ, P.PRODUCT_NAME, O.COLOR_NAME, O.SIZE_NAME,
+               (SELECT I.IMAGE_URL FROM PRODUCT_IMAGE I
+                 WHERE I.PRODUCT_ID = C.PRODUCT_ID AND I.DISPLAY_YN = 'Y'
+                   AND (I.COLOR_NAME = O.COLOR_NAME OR (I.COLOR_NAME IS NULL AND I.IMAGE_TYPE = '대표'))
+                 ORDER BY I.COLOR_NAME IS NULL, I.IMAGE_TYPE = '대표' DESC, I.SORT_ORDER LIMIT 1) AS IMAGE_URL,
+               C.QUANTITY, <include refid="price"/> + O.ADD_PRICE AS UNIT_PRICE, P.ORIGINAL_PRICE + O.ADD_PRICE AS ORIGINAL_UNIT_PRICE,
+               C.PRICE_WHEN_ADDED, C.SELECTED_YN, P.FREE_SHIPPING_YN,
+               (P.SALE_TYPE = '판매' AND P.PRODUCT_STATUS = '판매중' AND O.OPTION_STATUS = '판매중' AND O.STOCK_QTY &gt; 0) AS BUYABLE,
+               O.STOCK_QTY,
+               CASE WHEN EXISTS (SELECT 1 FROM PROMOTION X WHERE X.TARGET_PRODUCT_ID = P.PRODUCT_ID AND X.PROMOTION_TYPE = '1+1'
+                                    AND X.USE_YN = 'Y' AND X.START_AT &lt;= NOW() AND X.END_AT &gt; NOW()) THEN '1+1'
+                    WHEN P.SALE_PRICE &lt;&gt; <include refid="price"/> THEN '특가' END AS PROMO_LABEL
+          FROM CART C
+          JOIN PRODUCT_OPTION O ON O.PRODUCT_ID = C.PRODUCT_ID AND O.OPTION_SEQ = C.OPTION_SEQ
+          JOIN PRODUCT P ON P.PRODUCT_ID = C.PRODUCT_ID
+         WHERE <include refid="owner"/>
+         ORDER BY C.CREATED_AT DESC, C.CART_ID DESC
+    </select>
+
+    <select id="countItems" resultType="int">
+        SELECT COUNT(*) FROM CART C WHERE <include refid="owner"/>
+    </select>
+
+    <update id="updateQuantity">
+        UPDATE CART C SET C.QUANTITY = #{quantity} WHERE <include refid="owner"/> AND C.CART_ID = #{cartId}
+    </update>
+
+    <!-- cartId가 없으면 전체 선택·해제 -->
+    <update id="updateSelected">
+        UPDATE CART C SET C.SELECTED_YN = #{selected}
+         WHERE <include refid="owner"/> <if test="cartId != null">AND C.CART_ID = #{cartId}</if>
+    </update>
+
+    <delete id="delete">
+        DELETE C FROM CART C
+         WHERE <include refid="owner"/> AND C.CART_ID IN
+         <foreach collection="cartIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </delete>
+
+    <insert id="mergeGuestIntoMember">
+        INSERT INTO CART (MEMBER_ID, GUEST_KEY, PRODUCT_ID, OPTION_SEQ, QUANTITY, PRICE_WHEN_ADDED, SELECTED_YN)
+        SELECT * FROM (SELECT #{memberId} AS M, NULL AS G, G.PRODUCT_ID AS P, G.OPTION_SEQ AS S, G.QUANTITY AS Q,
+                              G.PRICE_WHEN_ADDED AS W, 'Y' AS Y
+                         FROM CART G WHERE G.MEMBER_ID IS NULL AND G.GUEST_KEY = #{guestKey}) AS NEW
+        ON DUPLICATE KEY UPDATE QUANTITY = LEAST(CART.QUANTITY + NEW.Q, 99), SELECTED_YN = 'Y'
+    </insert>
+
+    <delete id="deleteGuest">
+        DELETE FROM CART WHERE MEMBER_ID IS NULL AND GUEST_KEY = #{guestKey}
+    </delete>
+
+    <select id="gradeFreeShipping" resultType="boolean">
+        SELECT G.FREE_SHIPPING_YN = 'Y' FROM MEMBER M JOIN MEMBER_GRADE G ON G.GRADE_ID = M.GRADE_ID WHERE M.MEMBER_ID = #{memberId}
+    </select>
+</mapper>

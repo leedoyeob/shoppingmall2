@@ -1,0 +1,185 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!-- 운영 설정 (2026-12-17): 회원 등급 기준 · 약관 버전 · 배송비 정책(기본 + 제주·도서산간). 고객 안내 화면도 같은 SQL -->
+<mapper namespace="com.shop.admin.setting.SettingMapper">
+
+    <!-- ══ 회원 등급 ══ -->
+
+    <select id="grades" resultType="com.shop.admin.setting.SettingMapper$Grade">
+        SELECT G.GRADE_ID, G.GRADE_NAME, G.GRADE_STATUS, G.GRADE_LEVEL, G.EVAL_MONTHS, G.UPGRADE_AMOUNT, G.POINT_RATE, G.DISCOUNT_RATE,
+               G.FREE_SHIPPING_YN, G.UPDATED_AT, G.UPDATED_BY,
+               (SELECT COUNT(*) FROM MEMBER M WHERE M.GRADE_ID = G.GRADE_ID AND M.MEMBER_STATUS &lt;&gt; '탈퇴') AS MEMBER_COUNT
+          FROM MEMBER_GRADE G
+        <if test="usedOnly">WHERE G.GRADE_STATUS = '사용'</if>
+         ORDER BY G.GRADE_LEVEL
+    </select>
+
+    <select id="lockGrades" resultType="com.shop.admin.setting.SettingMapper$Grade">
+        SELECT G.GRADE_ID, G.GRADE_NAME, G.GRADE_STATUS, G.GRADE_LEVEL, G.EVAL_MONTHS, G.UPGRADE_AMOUNT, G.POINT_RATE, G.DISCOUNT_RATE,
+               G.FREE_SHIPPING_YN, G.UPDATED_AT, G.UPDATED_BY, 0 AS MEMBER_COUNT
+          FROM MEMBER_GRADE G ORDER BY G.GRADE_LEVEL FOR UPDATE
+    </select>
+
+    <insert id="insertGrade" useGeneratedKeys="true" keyProperty="g.gradeId" keyColumn="GRADE_ID">
+        INSERT INTO MEMBER_GRADE (GRADE_NAME, GRADE_STATUS, GRADE_LEVEL, EVAL_MONTHS, UPGRADE_AMOUNT, POINT_RATE, DISCOUNT_RATE, FREE_SHIPPING_YN, CREATED_BY, UPDATED_BY)
+        VALUES (#{g.gradeName}, #{g.gradeStatus}, #{g.gradeLevel}, #{g.evalMonths}, #{g.upgradeAmount}, #{g.pointRate}, #{g.discountRate}, #{g.freeShippingYn}, #{by}, #{by})
+    </insert>
+
+    <update id="updateGrade">
+        UPDATE MEMBER_GRADE SET GRADE_NAME = #{g.gradeName}, GRADE_STATUS = #{g.gradeStatus}, GRADE_LEVEL = #{g.gradeLevel}, EVAL_MONTHS = #{g.evalMonths},
+               UPGRADE_AMOUNT = #{g.upgradeAmount}, POINT_RATE = #{g.pointRate}, DISCOUNT_RATE = #{g.discountRate}, FREE_SHIPPING_YN = #{g.freeShippingYn}, UPDATED_BY = #{by}
+         WHERE GRADE_ID = #{g.gradeId}
+    </update>
+
+    <select id="gradeChangeCount" resultType="int">
+        SELECT COUNT(*) FROM V_MEMBER_GRADE_BASIS WHERE CHANGE_NEEDED_YN = 'Y'
+    </select>
+
+    <!-- 등급 갱신 대상 (매일 밤 + 관리자 '지금 다시 계산'): 최근 N개월 구매확정 금액 기준 (뷰가 계산) -->
+    <select id="gradeChanges" resultType="com.shop.admin.setting.SettingMapper$GradeChange">
+        SELECT V.MEMBER_ID, M.GRADE_ID AS FROM_GRADE_ID, V.CURRENT_GRADE_NAME AS FROM_NAME, V.QUALIFIED_GRADE_ID AS TO_GRADE_ID, V.QUALIFIED_GRADE_NAME AS TO_NAME
+          FROM V_MEMBER_GRADE_BASIS V JOIN MEMBER M ON M.MEMBER_ID = V.MEMBER_ID
+         WHERE V.CHANGE_NEEDED_YN = 'Y' ORDER BY V.MEMBER_ID LIMIT #{limit}
+    </select>
+
+    <update id="moveGrade">
+        UPDATE MEMBER SET GRADE_ID = #{to}, UPDATED_BY = 'SYSTEM' WHERE MEMBER_ID = #{memberId} AND GRADE_ID = #{from}
+    </update>
+
+    <insert id="insertGradeHistory">
+        INSERT INTO MEMBER_HISTORY (MEMBER_HISTORY_ID, MEMBER_ID, HISTORY_TYPE, TARGET_ITEM, BEFORE_VALUE, AFTER_VALUE, ACTOR, REASON, OCCURRED_AT, CREATED_BY)
+        VALUES (NEXTVAL('SEQ_MEMBER_HISTORY'), #{memberId}, '등급변경', '등급', #{before}, #{after}, '시스템', '최근 구매확정 금액 기준 등급 갱신', NOW(), 'SYSTEM')
+    </insert>
+
+    <!-- ══ 약관 ══ -->
+
+    <select id="terms" resultType="com.shop.admin.setting.SettingMapper$Terms">
+        SELECT T.TERMS_ID, T.TERMS_TYPE, T.TERMS_VERSION, T.REQUIRED_YN, T.TERMS_STATUS, T.EFFECTIVE_DATE, CHAR_LENGTH(T.TERMS_CONTENT) AS CONTENT_LENGTH,
+               T.UPDATED_AT, T.UPDATED_BY, (SELECT COUNT(*) FROM TERMS_AGREEMENT A WHERE A.TERMS_ID = T.TERMS_ID) AS AGREEMENT_COUNT
+          FROM TERMS T
+         ORDER BY FIELD(T.TERMS_TYPE, '이용약관', '개인정보', '쇼핑정보 수신', '주문고지'), T.TERMS_VERSION DESC
+    </select>
+
+    <select id="lockTerms" resultType="com.shop.admin.setting.SettingMapper$TermsFull">
+        SELECT T.TERMS_ID, T.TERMS_TYPE, T.TERMS_VERSION, T.REQUIRED_YN, T.TERMS_STATUS, T.EFFECTIVE_DATE, T.TERMS_CONTENT,
+               (SELECT COUNT(*) FROM TERMS_AGREEMENT A WHERE A.TERMS_ID = T.TERMS_ID) AS AGREEMENT_COUNT
+          FROM TERMS T WHERE T.TERMS_ID = #{id} FOR UPDATE
+    </select>
+
+    <select id="termsOf" resultType="com.shop.admin.setting.SettingMapper$TermsFull">
+        SELECT T.TERMS_ID, T.TERMS_TYPE, T.TERMS_VERSION, T.REQUIRED_YN, T.TERMS_STATUS, T.EFFECTIVE_DATE, T.TERMS_CONTENT, 0 AS AGREEMENT_COUNT
+          FROM TERMS T WHERE T.TERMS_TYPE = #{type} AND T.TERMS_STATUS IN
+        <foreach collection="statuses" item="s" open="(" separator="," close=")">#{s}</foreach>
+         ORDER BY T.TERMS_VERSION DESC
+    </select>
+
+    <!-- 같은 종류의 행을 잠금 (버전 번호·동시 시행 다툼 막기) -->
+    <select id="lockTermsType" resultType="int">
+        SELECT IFNULL(MAX(TERMS_VERSION), 0) FROM (SELECT TERMS_VERSION FROM TERMS WHERE TERMS_TYPE = #{type} FOR UPDATE) X
+    </select>
+
+    <insert id="insertTerms" useGeneratedKeys="true" keyProperty="t.termsId" keyColumn="TERMS_ID">
+        INSERT INTO TERMS (TERMS_TYPE, TERMS_VERSION, REQUIRED_YN, TERMS_CONTENT, TERMS_STATUS, EFFECTIVE_DATE, CREATED_BY, UPDATED_BY)
+        VALUES (#{t.termsType}, #{t.termsVersion}, #{t.requiredYn}, #{t.termsContent}, '작성중', #{t.effectiveDate}, #{by}, #{by})
+    </insert>
+
+    <update id="updateTermsDraft">
+        UPDATE TERMS SET TERMS_CONTENT = #{content}, EFFECTIVE_DATE = #{effectiveDate}, UPDATED_BY = #{by}
+         WHERE TERMS_ID = #{id} AND TERMS_STATUS = '작성중'
+    </update>
+
+    <update id="setTermsStatus">
+        UPDATE TERMS SET TERMS_STATUS = #{status}, EFFECTIVE_DATE = IFNULL(#{effectiveDate}, EFFECTIVE_DATE), UPDATED_BY = #{by}
+         WHERE TERMS_ID = #{id} AND TERMS_STATUS = #{from}
+    </update>
+
+    <!-- 새 버전이 시행되면 같은 종류의 지금 버전은 종료 -->
+    <update id="endCurrentTerms">
+        UPDATE TERMS SET TERMS_STATUS = '종료', UPDATED_BY = #{by} WHERE TERMS_TYPE = #{type} AND TERMS_STATUS = '시행중' AND TERMS_ID &lt;&gt; #{exceptId}
+    </update>
+
+    <delete id="deleteTermsDraft">
+        DELETE FROM TERMS WHERE TERMS_ID = #{id} AND TERMS_STATUS = '작성중'
+          AND NOT EXISTS (SELECT 1 FROM TERMS_AGREEMENT A WHERE A.TERMS_ID = #{id})
+    </delete>
+
+    <select id="dueTerms" resultType="com.shop.admin.setting.SettingMapper$TermsFull">
+        SELECT T.TERMS_ID, T.TERMS_TYPE, T.TERMS_VERSION, T.REQUIRED_YN, T.TERMS_STATUS, T.EFFECTIVE_DATE, NULL AS TERMS_CONTENT, 0 AS AGREEMENT_COUNT
+          FROM TERMS T WHERE T.TERMS_STATUS = '시행예정' AND T.EFFECTIVE_DATE &lt;= NOW() ORDER BY T.EFFECTIVE_DATE
+    </select>
+
+    <!-- ══ 배송비 정책 (바꿀 때마다 새 행, 적용시작일시가 지난 것 중 최신을 씀 — FN_BASE_FEE·FN_REMOTE_FEE와 같은 기준) ══ -->
+
+    <sql id="policyCols">
+        SHIPPING_POLICY_ID, POLICY_TYPE, APPLIED_AT, BASE_FEE, FREE_THRESHOLD, RETURN_FEE, EXCHANGE_FEE, RETURN_ZIPCODE, RETURN_ADDRESS,
+        RETURN_RECEIVER, RETURN_PHONE, SHIPPING_GUIDE, RETURN_GUIDE, ZIPCODE_FROM, ZIPCODE_TO, AREA_NAME, EXTRA_FEE, EXTRA_RETURN_FEE,
+        CREATED_AT, CREATED_BY, (APPLIED_AT &gt; NOW()) AS SCHEDULED
+    </sql>
+
+    <select id="currentBase" resultType="com.shop.admin.setting.SettingMapper$Policy">
+        SELECT <include refid="policyCols"/> FROM SHIPPING_POLICY
+         WHERE POLICY_TYPE = '기본' AND APPLIED_AT &lt;= NOW() ORDER BY APPLIED_AT DESC, SHIPPING_POLICY_ID DESC LIMIT 1
+    </select>
+
+    <!-- 지역: (종류, 시작 우편번호)마다 지금 쓰는 행 -->
+    <select id="currentAreas" resultType="com.shop.admin.setting.SettingMapper$Policy">
+        SELECT <include refid="policyCols"/> FROM SHIPPING_POLICY P
+         WHERE P.POLICY_TYPE IN ('제주', '도서산간') AND P.APPLIED_AT &lt;= NOW()
+           AND P.SHIPPING_POLICY_ID = (SELECT Q.SHIPPING_POLICY_ID FROM SHIPPING_POLICY Q
+                                        WHERE Q.POLICY_TYPE = P.POLICY_TYPE AND Q.ZIPCODE_FROM = P.ZIPCODE_FROM AND Q.APPLIED_AT &lt;= NOW()
+                                        ORDER BY Q.APPLIED_AT DESC, Q.SHIPPING_POLICY_ID DESC LIMIT 1)
+        <if test="activeOnly">AND (P.EXTRA_FEE &gt; 0 OR P.EXTRA_RETURN_FEE &gt; 0)</if>
+         ORDER BY P.ZIPCODE_FROM
+    </select>
+
+    <select id="scheduled" resultType="com.shop.admin.setting.SettingMapper$Policy">
+        SELECT <include refid="policyCols"/> FROM SHIPPING_POLICY WHERE APPLIED_AT &gt; NOW() ORDER BY APPLIED_AT, SHIPPING_POLICY_ID
+    </select>
+
+    <select id="policyHistory" resultType="com.shop.admin.setting.SettingMapper$Policy">
+        SELECT <include refid="policyCols"/> FROM SHIPPING_POLICY ORDER BY APPLIED_AT DESC, SHIPPING_POLICY_ID DESC LIMIT #{limit}
+    </select>
+
+    <select id="lockPolicy" resultType="com.shop.admin.setting.SettingMapper$Policy">
+        SELECT <include refid="policyCols"/> FROM SHIPPING_POLICY WHERE SHIPPING_POLICY_ID = #{id} FOR UPDATE
+    </select>
+
+    <!-- 정책을 바꾸는 동안 다른 관리자와 겹치지 않게 (행이 적어 전부 잠금) -->
+    <select id="lockAllPolicies" resultType="int">
+        SELECT COUNT(*) FROM (SELECT SHIPPING_POLICY_ID FROM SHIPPING_POLICY FOR UPDATE) X
+    </select>
+
+    <!-- 바로 적용하는 새 행의 시작 시각: 지금, 단 같은 구간의 마지막 행과 같은 초가 되지 않게 그 뒤 1초 -->
+    <select id="immediateStart" resultType="java.time.LocalDateTime">
+        SELECT GREATEST(NOW(), IFNULL((SELECT MAX(APPLIED_AT) + INTERVAL 1 SECOND FROM SHIPPING_POLICY
+                                        WHERE POLICY_TYPE = #{type} AND (#{zip} IS NULL OR ZIPCODE_FROM = #{zip}) AND APPLIED_AT &lt;= NOW()), NOW()))
+    </select>
+
+    <insert id="insertPolicy" useGeneratedKeys="true" keyProperty="p.shippingPolicyId" keyColumn="SHIPPING_POLICY_ID">
+        INSERT INTO SHIPPING_POLICY (POLICY_TYPE, APPLIED_AT, BASE_FEE, FREE_THRESHOLD, RETURN_FEE, EXCHANGE_FEE, RETURN_ZIPCODE, RETURN_ADDRESS,
+                                     RETURN_RECEIVER, RETURN_PHONE, SHIPPING_GUIDE, RETURN_GUIDE, ZIPCODE_FROM, ZIPCODE_TO, AREA_NAME, EXTRA_FEE,
+                                     EXTRA_RETURN_FEE, CREATED_BY, UPDATED_BY)
+        VALUES (#{p.policyType}, IFNULL(#{p.appliedAt}, NOW()), #{p.baseFee}, #{p.freeThreshold}, #{p.returnFee}, #{p.exchangeFee}, #{p.returnZipcode},
+                #{p.returnAddress}, #{p.returnReceiver}, #{p.returnPhone}, #{p.shippingGuide}, #{p.returnGuide}, #{p.zipcodeFrom}, #{p.zipcodeTo},
+                #{p.areaName}, #{p.extraFee}, #{p.extraReturnFee}, #{by}, #{by})
+    </insert>
+
+    <!-- 아직 시작 안 한 예약만 지울 수 있음 (시작한 정책은 주문이 기준으로 썼을 수 있어 남김) -->
+    <delete id="deleteScheduled">
+        DELETE FROM SHIPPING_POLICY WHERE SHIPPING_POLICY_ID = #{id} AND APPLIED_AT &gt; NOW()
+    </delete>
+
+    <select id="remoteFee" resultType="com.shop.admin.setting.SettingMapper$RemoteFee">
+        SELECT #{zipcode} AS ZIPCODE, CAST(FN_REMOTE_FEE(#{zipcode}) AS SIGNED) AS EXTRA_FEE,
+               (SELECT IFNULL(MAX(X.EXTRA_RETURN_FEE), 0) FROM SHIPPING_POLICY X
+                 WHERE X.POLICY_TYPE IN ('제주', '도서산간') AND #{zipcode} BETWEEN X.ZIPCODE_FROM AND X.ZIPCODE_TO AND X.APPLIED_AT &lt;= NOW()
+                   AND X.APPLIED_AT = (SELECT MAX(Q.APPLIED_AT) FROM SHIPPING_POLICY Q WHERE Q.POLICY_TYPE = X.POLICY_TYPE
+                                          AND Q.ZIPCODE_FROM = X.ZIPCODE_FROM AND Q.APPLIED_AT &lt;= NOW())) AS EXTRA_RETURN_FEE,
+               (SELECT X.AREA_NAME FROM SHIPPING_POLICY X
+                 WHERE X.POLICY_TYPE IN ('제주', '도서산간') AND #{zipcode} BETWEEN X.ZIPCODE_FROM AND X.ZIPCODE_TO AND X.APPLIED_AT &lt;= NOW()
+                   AND X.APPLIED_AT = (SELECT MAX(Q.APPLIED_AT) FROM SHIPPING_POLICY Q WHERE Q.POLICY_TYPE = X.POLICY_TYPE
+                                          AND Q.ZIPCODE_FROM = X.ZIPCODE_FROM AND Q.APPLIED_AT &lt;= NOW())
+                   AND (X.EXTRA_FEE &gt; 0 OR X.EXTRA_RETURN_FEE &gt; 0)
+                 ORDER BY X.EXTRA_FEE DESC LIMIT 1) AS AREA_NAME
+    </select>
+</mapper>

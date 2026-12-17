@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="ko">
+<head th:replace="~{fragments :: head('결제')}"></head>
+<body>
+<header th:replace="~{fragments :: store}"></header>
+<main class="wrap checkout">
+    <div class="co-head">
+        <h1>PAYMENT</h1>
+        <ol class="steps"><li>01 장바구니</li><li>02 주문서 작성</li><li class="on">03 결제</li><li>04 주문 완료</li></ol>
+    </div>
+    <div class="pg">
+        <th:block th:replace="~{fragments :: flash}"></th:block>
+        <div class="pg-hd"><b>PORTFOLIO</b><span>토스페이먼츠 · 데모 결제창 (실제 결제·청구 없음)</span></div>
+
+        <div class="pg-sum">
+            <img th:if="${o.IMG}" th:src="${o.IMG}" alt="">
+            <div class="t">
+                <div class="muted" th:text="'주문번호 ' + ${o.ORDER_NO}"></div>
+                <div class="nm" th:text="${o.ITEMS}"></div>
+                <div class="muted small">
+                    상품 <span th:text="${#numbers.formatInteger(o.PRODUCT_AMOUNT,1,'COMMA')}"></span>
+                    <th:block th:if="${o.GRADE_DISCOUNT + o.COUPON_DISCOUNT > 0}"> · 할인 −<span th:text="${#numbers.formatInteger(o.GRADE_DISCOUNT + o.COUPON_DISCOUNT,1,'COMMA')}"></span></th:block>
+                    <th:block th:if="${o.USED_POINT > 0}"> · 적립금 −<span th:text="${#numbers.formatInteger(o.USED_POINT,1,'COMMA')}"></span></th:block>
+                    · 배송비 <span th:text="${#numbers.formatInteger(o.SHIP,1,'COMMA')}"></span>
+                </div>
+            </div>
+            <div class="amt" th:text="${#numbers.formatInteger(o.FINAL_AMOUNT,1,'COMMA')} + '원'">0원</div>
+        </div>
+
+        <!-- 입금 대기 (가상계좌·무통장입금) -->
+        <div th:if="${pending}" class="pg-wait">
+            <div class="badge st-주문접수">입금 대기</div>
+            <h2 th:text="${pending.PAY_METHOD} + ' 입금 안내'"></h2>
+            <dl class="co-dl">
+                <dt>입금 은행</dt><dd th:text="${pending.BANK}"></dd>
+                <dt>계좌번호</dt><dd class="acct" th:text="${pending.ACCOUNT_NO}"></dd>
+                <dt>예금주</dt><dd th:text="${pending.HOLDER}"></dd>
+                <dt>입금 금액</dt><dd><b th:text="${#numbers.formatInteger(pending.PAY_AMOUNT,1,'COMMA')} + '원'"></b></dd>
+                <dt>입금자명</dt><dd th:text="${pending.DEPOSITOR_NAME}"></dd>
+                <dt>입금 기한</dt><dd th:text="${pending.DUE} + ' 까지'"></dd>
+            </dl>
+            <p class="muted" th:if="${pending.PAY_METHOD == '가상계좌'}">이 주문 전용 계좌예요. 금액이 정확히 들어오면 자동으로 결제완료돼요. (데모: 아래 버튼이 은행 입금 알림 대신)</p>
+            <p class="muted" th:if="${pending.PAY_METHOD == '무통장입금'}">입금자명이 같아야 확인이 빨라요. 관리자가 통장 입금을 확인하면 결제완료돼요. (데모: 관리자 화면 주문 상세의 ‘입금 확인’)</p>
+            <div class="row" style="margin-top:14px">
+                <form th:if="${pending.PAY_METHOD == '가상계좌'}" method="post" th:action="@{/pay/{no}/deposit(no=${o.ORDER_NO})}">
+                    <button class="btn">입금하기 (데모)</button>
+                </form>
+                <form method="post" th:action="@{/pay/{no}/reset(no=${o.ORDER_NO})}" onsubmit="return confirm('입금 대기를 접고 다른 결제수단을 고를까요?')">
+                    <button class="btn line">결제수단 변경</button>
+                </form>
+                <a class="btn line" th:href="@{/my/orders/{no}(no=${o.ORDER_NO})}">주문 상세</a>
+            </div>
+        </div>
+
+        <!-- 0원 주문 (적립금·쿠폰으로 전부) -->
+        <form th:if="${pending == null and o.FINAL_AMOUNT == 0}" method="post" th:action="@{/pay/{no}(no=${o.ORDER_NO})}" class="pg-body">
+            <p>쿠폰·적립금으로 결제할 금액이 없어요.</p>
+            <button class="btn big">0원 주문 완료하기</button>
+        </form>
+
+        <!-- 결제수단 -->
+        <form th:if="${pending == null and o.FINAL_AMOUNT > 0}" method="post" th:action="@{/pay/{no}(no=${o.ORDER_NO})}" class="pg-body" id="pf">
+            <div class="pg-tabs">
+                <label th:each="mt : ${methods}"><input type="radio" name="method" th:value="${mt}" th:checked="${mt == method}"><span th:text="${mt}"></span></label>
+            </div>
+
+            <div class="panel" data-m="카드">
+                <div class="lbl">카드사</div>
+                <div class="tiles-s">
+                    <label th:each="c, i : ${cards}"><input type="radio" name="card" th:value="${c.INSTITUTION_CODE}" th:checked="${i.first}"><span th:text="${c.INSTITUTION_NAME}"></span></label>
+                </div>
+                <div class="two-s">
+                    <label class="f"><span>카드 종류</span>
+                        <select name="cardType" id="cardType"><option>신용</option><option>체크</option></select></label>
+                    <label class="f"><span>할부</span>
+                        <select name="installment" id="inst">
+                            <option value="0">일시불</option>
+                            <option value="2">2개월 (무이자)</option><option value="3">3개월 (무이자)</option>
+                            <option value="6">6개월</option><option value="12">12개월</option>
+                        </select></label>
+                </div>
+                <p class="muted" id="instNote" th:text="${o.FINAL_AMOUNT < 50000} ? '할부는 5만원 이상 결제할 때만 돼요' : '2~3개월 무이자 (전 카드사) · 체크카드는 일시불만'"></p>
+            </div>
+
+            <div class="panel" data-m="간편결제">
+                <div class="lbl">간편결제</div>
+                <div class="tiles-s big">
+                    <label th:each="e, i : ${easyPays}"><input type="radio" name="easy" th:value="${e}" th:checked="${i.first}"><span th:text="${e}"></span></label>
+                </div>
+                <p class="muted">선택한 앱에서 결제를 승인해요 (데모: 바로 승인). 등록된 카드·계좌·포인트로 결제돼요.</p>
+            </div>
+
+            <div class="panel" data-m="휴대폰">
+                <div class="lbl">통신사</div>
+                <div class="tiles-s">
+                    <label th:each="c, i : ${carriers}"><input type="radio" name="carrier" th:value="${c}" th:checked="${i.first}"><span th:text="${c}"></span></label>
+                </div>
+                <label class="f"><span>휴대폰 번호</span><input name="mphone" th:value="${o.MEMBER_PHONE}" placeholder="010-0000-0000"></label>
+                <p class="muted">이번 달 휴대폰 요금에 함께 청구돼요. 1회 100만원까지 · 휴대폰 결제는 부분 취소가 안 돼요.</p>
+            </div>
+
+            <div class="panel" data-m="계좌이체">
+                <p>결제하면 은행 앱 인증 뒤 계좌에서 바로 빠져나가요 (데모: 바로 승인).</p>
+            </div>
+
+            <div class="panel" data-m="가상계좌">
+                <label class="f"><span>입금할 은행</span>
+                    <select name="bank"><option th:each="b : ${banks}" th:value="${b.INSTITUTION_CODE}" th:text="${b.INSTITUTION_NAME}"></option></select></label>
+                <label class="f"><span>입금자명</span><input name="depositor" th:value="${o.MEMBER_NAME}" maxlength="50"></label>
+                <p class="muted">이 주문만의 계좌번호를 바로 만들어 드려요. 결제 기한(<span th:text="${o.DUE}"></span>)까지 입금하지 않으면 주문이 자동 취소돼요.</p>
+            </div>
+
+            <div class="panel" data-m="무통장입금">
+                <dl class="co-dl" th:if="${shopAccount}">
+                    <dt>입금 계좌</dt><dd><b th:text="${shopAccount.BANK} + ' ' + ${shopAccount.ACCOUNT_NO}"></b></dd>
+                    <dt>예금주</dt><dd th:text="${shopAccount.ACCOUNT_HOLDER}"></dd>
+                </dl>
+                <label class="f"><span>입금자명</span><input name="depositor" th:value="${o.MEMBER_NAME}" maxlength="50"></label>
+                <p class="muted">관리자가 통장 입금을 확인하면 결제완료돼요 (평일 1일 이내). 기한(<span th:text="${o.DUE}"></span>)이 지나면 자동 취소돼요.</p>
+            </div>
+
+            <div class="panel-receipt" id="receipt">
+                <div class="lbl">현금영수증</div>
+                <div class="seg">
+                    <label><input type="radio" name="receiptType" value="" checked><span>신청 안 함</span></label>
+                    <label><input type="radio" name="receiptType" value="소득공제"><span>소득공제</span></label>
+                    <label><input type="radio" name="receiptType" value="지출증빙"><span>지출증빙</span></label>
+                </div>
+                <input name="receiptNo" id="receiptNo" placeholder="휴대폰 번호 또는 사업자번호" hidden th:value="${o.MEMBER_PHONE}">
+            </div>
+
+            <label class="pg-agree"><input type="checkbox" required> [필수] 결제대행 서비스 이용약관·개인정보 처리에 동의해요</label>
+            <button class="btn big" id="payGo" th:text="${#numbers.formatInteger(o.FINAL_AMOUNT,1,'COMMA')} + '원 결제하기'"></button>
+            <p class="muted" style="margin-top:10px">결제하지 않고 두면 결제 기한(<span th:text="${o.DUE}"></span>)이 지나 자동으로 취소돼요. 주문 내역에서 바로 취소할 수도 있어요.</p>
+        </form>
+    </div>
+</main>
+<footer th:replace="~{fragments :: footer}"></footer>
+<script th:inline="javascript">
+(() => {
+  const f = document.getElementById('pf');
+  if (!f) return;
+  const amount = /*[[${o.FINAL_AMOUNT}]]*/ 0, cash = ['계좌이체', '가상계좌', '무통장입금'];
+  function show() {
+    const m = f.method.value;
+    f.querySelectorAll('.panel').forEach(p => {
+      const on = p.dataset.m === m;
+      p.hidden = !on;
+      p.querySelectorAll('input, select').forEach(i => { if (!i.closest('.keep')) i.disabled = !on; });
+    });
+    document.getElementById('receipt').hidden = !cash.includes(m);
+    f.querySelectorAll('#receipt input').forEach(i => i.disabled = !cash.includes(m));
+    document.getElementById('payGo').textContent = amount.toLocaleString('ko-KR') + '원 ' + (['가상계좌', '무통장입금'].includes(m) ? '입금 계좌 받기' : '결제하기');
+    inst();
+  }
+  function inst() {
+    const sel = document.getElementById('inst'), check = document.getElementById('cardType').value === '체크';
+    if (!sel) return;
+    sel.disabled = f.method.value !== '카드' || check || amount < 50000;
+    if (sel.disabled) sel.value = '0';
+  }
+  f.querySelectorAll('input[name=method]').forEach(r => r.onchange = show);
+  document.getElementById('cardType').onchange = inst;
+  f.querySelectorAll('input[name=receiptType]').forEach(r => r.onchange = () => { document.getElementById('receiptNo').hidden = !r.value || !r.checked; });
+  // 무통장입금 입금자명: 화면엔 보여 주되 보낼 때는 켜 둠
+  f.addEventListener('submit', () => { f.querySelectorAll('.panel:not([hidden]) input, .panel:not([hidden]) select').forEach(i => i.disabled = false);
+    const sel = document.getElementById('inst'); if (sel && f.method.value === '카드') sel.disabled = false; });
+  show();
+})();
+</script>
+</body>
+</html>

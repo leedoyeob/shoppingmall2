@@ -1,0 +1,163 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.shop.account.AccountMapper">
+
+    <!-- ── 아이디·비밀번호 찾기 ── -->
+
+    <select id="findLoginIds" resultType="com.shop.account.AccountMapper$FoundId">
+        SELECT LOGIN_ID, JOINED_AT, MEMBER_STATUS
+          FROM MEMBER
+         WHERE MEMBER_NAME = #{name} AND MEMBER_PHONE = #{phone}
+           AND LOGIN_ID IS NOT NULL AND MEMBER_STATUS &lt;&gt; '탈퇴'
+         ORDER BY JOINED_AT
+    </select>
+
+    <select id="findByLoginId" resultType="com.shop.account.AccountMapper$ResetTarget">
+        SELECT MEMBER_ID, MEMBER_PHONE FROM MEMBER
+         WHERE LOGIN_ID = #{loginId} AND MEMBER_STATUS &lt;&gt; '탈퇴' AND PASSWORD_HASH IS NOT NULL
+    </select>
+
+    <insert id="insertAuthHistory">
+        INSERT INTO AUTH_HISTORY (MEMBER_ID, AUTH_METHOD, AUTH_PURPOSE, AUTH_SUCCESS_YN, AUTH_AT)
+        VALUES (#{memberId}, '휴대폰', #{purpose}, #{success}, #{authAt})
+    </insert>
+
+    <update id="saveResetToken">
+        UPDATE MEMBER SET RESET_TOKEN_HASH = #{hash}, RESET_TOKEN_EXPIRES_AT = NOW() + INTERVAL #{minutes} MINUTE,
+               RESET_TOKEN_USED_AT = NULL, UPDATED_BY = 'SELF'
+         WHERE MEMBER_ID = #{memberId}
+    </update>
+
+    <select id="lockByResetToken" resultType="com.shop.account.AccountMapper$TokenOwner">
+        SELECT MEMBER_ID, PASSWORD_HASH FROM MEMBER
+         WHERE RESET_TOKEN_HASH = #{hash} AND RESET_TOKEN_USED_AT IS NULL AND RESET_TOKEN_EXPIRES_AT &gt; NOW()
+           AND MEMBER_STATUS &lt;&gt; '탈퇴'
+           FOR UPDATE
+    </select>
+
+    <update id="resetPassword">
+        UPDATE MEMBER SET PASSWORD_HASH = #{hash}, PASSWORD_CHANGED_AT = NOW(), LOGIN_FAIL_COUNT = 0, LOCKED_AT = NULL,
+               RESET_TOKEN_USED_AT = NOW(), UPDATED_BY = 'SELF'
+         WHERE MEMBER_ID = #{memberId}
+    </update>
+
+    <!-- ── 내 정보 ── -->
+
+    <select id="findProfile" resultType="com.shop.account.AccountMapper$Profile">
+        SELECT LOGIN_ID, MEMBER_NAME, MEMBER_PHONE, MEMBER_EMAIL, DATE(BIRTH_DATE) AS BIRTH_DATE, GENDER, NICKNAME,
+               HEIGHT, WEIGHT, SHOE_SIZE, JOIN_PATH, JOINED_AT, PASSWORD_CHANGED_AT
+          FROM MEMBER WHERE MEMBER_ID = #{memberId}
+    </select>
+
+    <select id="existsNickname" resultType="boolean">
+        SELECT EXISTS (SELECT 1 FROM MEMBER WHERE NICKNAME = #{nickname} AND MEMBER_ID &lt;&gt; #{memberId})
+    </select>
+
+    <update id="updateProfile">
+        UPDATE MEMBER SET MEMBER_NAME = #{p.memberName}, MEMBER_EMAIL = #{p.memberEmail},
+               EMAIL_VERIFIED_YN = CASE WHEN MEMBER_EMAIL &lt;=&gt; #{p.memberEmail} THEN EMAIL_VERIFIED_YN ELSE 'N' END,
+               EMAIL_VERIFIED_AT = CASE WHEN MEMBER_EMAIL &lt;=&gt; #{p.memberEmail} THEN EMAIL_VERIFIED_AT END,
+               BIRTH_DATE = #{p.birthDate}, GENDER = #{p.gender}, NICKNAME = #{p.nickname},
+               HEIGHT = #{p.height}, WEIGHT = #{p.weight}, SHOE_SIZE = #{p.shoeSize}, UPDATED_BY = 'SELF'
+         WHERE MEMBER_ID = #{memberId}
+    </update>
+
+    <update id="updatePhone">
+        UPDATE MEMBER SET MEMBER_PHONE = #{phone}, PHONE_VERIFIED_YN = 'Y', PHONE_VERIFIED_AT = #{verifiedAt}, UPDATED_BY = 'SELF'
+         WHERE MEMBER_ID = #{memberId}
+    </update>
+
+    <select id="lockMember" resultType="com.shop.account.AccountMapper$Locked">
+        SELECT MEMBER_ID, MEMBER_STATUS, PASSWORD_HASH, TOTAL_POINT FROM MEMBER WHERE MEMBER_ID = #{memberId} FOR UPDATE
+    </select>
+
+    <update id="updatePassword">
+        UPDATE MEMBER SET PASSWORD_HASH = #{hash}, PASSWORD_CHANGED_AT = NOW(), UPDATED_BY = 'SELF'
+         WHERE MEMBER_ID = #{memberId}
+    </update>
+
+    <insert id="insertHistory">
+        INSERT INTO MEMBER_HISTORY (MEMBER_HISTORY_ID, MEMBER_ID, HISTORY_TYPE, TARGET_ITEM, BEFORE_VALUE, AFTER_VALUE,
+                                    ACTOR, ACCESS_IP, OCCURRED_AT, CREATED_BY)
+        VALUES (NEXTVAL('SEQ_MEMBER_HISTORY'), #{memberId}, '정보변경', #{item}, #{before}, #{after}, '본인', #{ip}, NOW(), 'SELF')
+    </insert>
+
+    <!-- ── 탈퇴 ── -->
+
+    <select id="findOpenOrders" resultType="string">
+        SELECT ORDER_NO FROM ORDERS
+         WHERE MEMBER_ID = #{memberId} AND ORDER_STATUS IN ('주문접수', '상품준비중', '배송중', '배송완료')
+         ORDER BY ORDER_NO
+    </select>
+
+    <select id="findOpenClaims" resultType="string">
+        SELECT DISTINCT C.ORDER_NO FROM CLAIM C JOIN ORDERS O ON O.ORDER_NO = C.ORDER_NO
+         WHERE O.MEMBER_ID = #{memberId} AND C.CLAIM_STATUS IN ('접수', '승인', '회수중')
+         ORDER BY C.ORDER_NO
+    </select>
+
+    <select id="findTotalPoint" resultType="long">
+        SELECT TOTAL_POINT FROM MEMBER WHERE MEMBER_ID = #{memberId}
+    </select>
+
+    <select id="countUsableCoupons" resultType="int">
+        SELECT COUNT(*) FROM MEMBER_COUPON WHERE MEMBER_ID = #{memberId} AND HOLD_STATUS = '사용가능' AND EXPIRES_AT &gt; NOW()
+    </select>
+
+    <insert id="insertPointExpire" useGeneratedKeys="true" keyProperty="pointHistoryId" keyColumn="POINT_HISTORY_ID">
+        INSERT INTO POINT_HISTORY (MEMBER_ID, POINT_TYPE, POINT_AMOUNT, BALANCE_AFTER, REASON, OCCURRED_AT)
+        VALUES (#{memberId}, '소멸', -#{amount}, 0, '회원 탈퇴', NOW())
+    </insert>
+
+    <!-- 주문 사용과 같은 순서 (만료일이 빠른 것부터) -->
+    <select id="findPointSources" resultType="com.shop.account.AccountMapper$PointSource">
+        SELECT H.POINT_HISTORY_ID,
+               H.POINT_AMOUNT - IFNULL((SELECT SUM(U.DEDUCT_AMOUNT) FROM POINT_USE_DETAIL U WHERE U.SOURCE_POINT_HISTORY_ID = H.POINT_HISTORY_ID), 0) AS REMAIN
+          FROM POINT_HISTORY H
+         WHERE H.MEMBER_ID = #{memberId} AND H.POINT_TYPE IN ('적립', '복원')
+        HAVING REMAIN &gt; 0
+         ORDER BY H.EXPIRE_DATE IS NULL, H.EXPIRE_DATE, H.OCCURRED_AT, H.POINT_HISTORY_ID
+    </select>
+
+    <insert id="insertPointUseDetail">
+        INSERT INTO POINT_USE_DETAIL (USE_POINT_HISTORY_ID, SOURCE_POINT_HISTORY_ID, DEDUCT_AMOUNT, PROCESSED_AT)
+        VALUES (#{useId}, #{sourceId}, #{amount}, NOW())
+    </insert>
+
+    <!-- 쿠폰이력(회수)은 DB가 넣음 -->
+    <update id="revokeCoupons">
+        UPDATE MEMBER_COUPON SET HOLD_STATUS = '회수', UPDATED_BY = 'SELF'
+         WHERE MEMBER_ID = #{memberId} AND HOLD_STATUS = '사용가능'
+    </update>
+
+    <update id="deleteBankAccounts">
+        UPDATE MEMBER_BANK_ACCOUNT SET ACCOUNT_STATUS = '삭제', DEFAULT_YN = 'N', UPDATED_BY = 'SELF'
+         WHERE MEMBER_ID = #{memberId} AND ACCOUNT_STATUS &lt;&gt; '삭제'
+    </update>
+
+    <delete id="deleteAddresses">
+        DELETE FROM ADDRESS_BOOK WHERE MEMBER_ID = #{memberId}
+    </delete>
+
+    <delete id="deleteCart">
+        DELETE FROM CART WHERE MEMBER_ID = #{memberId}
+    </delete>
+
+    <!-- 재입고 알림은 취소로 남김 (알림 기록이 가리킬 수 있음), 찜·최근 본 상품은 지움 -->
+    <update id="cancelRestockAlerts">
+        UPDATE INTEREST SET ALERT_STATUS = '취소', UPDATED_BY = 'SELF'
+         WHERE MEMBER_ID = #{memberId} AND INTEREST_TYPE = '재입고알림' AND ALERT_STATUS = '대기'
+    </update>
+
+    <delete id="deleteInterests">
+        DELETE FROM INTEREST WHERE MEMBER_ID = #{memberId} AND INTEREST_TYPE IN ('찜', '최근본상품')
+    </delete>
+
+    <!-- 개인정보파기예정일 = 탈퇴 + keepDays (그날 MemberJobs가 이름·연락처를 지움). 아이디는 남김 (다른 사람이 같은 아이디로 가입하지 못하게), 비밀번호·닉네임·재설정값은 지움. 회원이력(상태변경)은 DB가 넣음 -->
+    <update id="withdraw">
+        UPDATE MEMBER SET MEMBER_STATUS = '탈퇴', WITHDRAWN_AT = NOW(), WITHDRAW_REASON = #{reason}, PRIVACY_PURGE_DATE = NOW() + INTERVAL #{keepDays} DAY,
+               PASSWORD_HASH = NULL, NICKNAME = NULL, LOGIN_FAIL_COUNT = 0, LOCKED_AT = NULL,
+               RESET_TOKEN_HASH = NULL, RESET_TOKEN_EXPIRES_AT = NULL, RESET_TOKEN_USED_AT = NULL, UPDATED_BY = 'SELF'
+         WHERE MEMBER_ID = #{memberId} AND MEMBER_STATUS = '정상'
+    </update>
+</mapper>
