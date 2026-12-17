@@ -70,7 +70,7 @@ public class MemberService {
                     INSERT INTO MEMBER (MEMBER_ID, MEMBER_NAME, MEMBER_PHONE, MEMBER_EMAIL, BIRTH_DATE, GENDER, PHONE_VERIFIED_YN, EMAIL_VERIFIED_YN,
                                         GRADE_ID, MEMBER_STATUS, JOIN_PATH, JOINED_AT, LOGIN_ID, PASSWORD_HASH, PASSWORD_CHANGED_AT, LOGIN_FAIL_COUNT, TOTAL_POINT)
                     VALUES (?, ?, ?, ?, ?, ?, 'N', 'N', ?, '정상', '자체가입', NOW(), ?, ?, NOW(), 0, 0)""",
-                    memberId, name, phone, email, birth, g, grade, id, Auth.BCRYPT.encode(j.password()));
+                    memberId, name, phone, email, birth, g, grade, id, Auth.hash(j.password()));
             // 약관 동의 이력: 필수 2개 동의 + 쇼핑정보 수신 동의/거부 (거부도 남김)
             for (var t : db.list("SELECT TERMS_ID, TERMS_TYPE FROM TERMS WHERE TERMS_STATUS = '시행중' AND TERMS_TYPE IN ('이용약관', '개인정보', '쇼핑정보 수신')")) {
                 boolean mk = "쇼핑정보 수신".equals(t.get("TERMS_TYPE"));
@@ -144,11 +144,11 @@ public class MemberService {
         guardDemo(memberId, "비밀번호 변경");
         db.txRun(null, ip, () -> {
             Map<String, Object> m = db.one("SELECT LOGIN_ID, PASSWORD_HASH FROM MEMBER WHERE MEMBER_ID = ? FOR UPDATE", memberId);
-            if (current == null || !Auth.BCRYPT.matches(current, (String) m.get("PASSWORD_HASH"))) throw new ShopException("지금 비밀번호가 맞지 않아요");
+            if (current == null || !Auth.matches(current, m.get("PASSWORD_HASH"))) throw new ShopException("지금 비밀번호가 맞지 않아요");
             checkPassword(next, next2, (String) m.get("LOGIN_ID"));
-            if (Auth.BCRYPT.matches(next, (String) m.get("PASSWORD_HASH"))) throw new ShopException("지금과 다른 비밀번호를 적어 주세요");
+            if (Auth.matches(next, m.get("PASSWORD_HASH"))) throw new ShopException("지금과 다른 비밀번호를 적어 주세요");
             db.update("UPDATE MEMBER SET PASSWORD_HASH = ?, PASSWORD_CHANGED_AT = NOW(), LOGIN_FAIL_COUNT = 0, LOCKED_AT = NULL WHERE MEMBER_ID = ?",
-                    Auth.BCRYPT.encode(next), memberId);
+                    Auth.hash(next), memberId);
         });
     }
 
@@ -165,7 +165,7 @@ public class MemberService {
         guardDemo(memberId, "탈퇴");
         db.txRun(null, ip, () -> {
             Map<String, Object> m = db.one("SELECT PASSWORD_HASH, MEMBER_STATUS FROM MEMBER WHERE MEMBER_ID = ? FOR UPDATE", memberId);
-            if (password == null || !Auth.BCRYPT.matches(password, (String) m.get("PASSWORD_HASH"))) throw new ShopException("비밀번호가 맞지 않아요");
+            if (password == null || !Auth.matches(password, m.get("PASSWORD_HASH"))) throw new ShopException("비밀번호가 맞지 않아요");
             long busy = db.num("SELECT COUNT(*) FROM ORDERS WHERE MEMBER_ID = ? AND ORDER_STATUS IN ('주문접수', '상품준비중', '배송중', '배송완료')", memberId);
             if (busy > 0) throw new ShopException("진행 중인 주문이 " + busy + "건 있어요. 배송이 끝나고 구매확정(또는 취소)한 뒤 탈퇴할 수 있어요");
             if (db.num("SELECT COUNT(*) FROM CLAIM c JOIN ORDERS o ON o.ORDER_NO = c.ORDER_NO WHERE o.MEMBER_ID = ? AND c.CLAIM_STATUS IN ('접수', '승인', '회수중')", memberId) > 0)

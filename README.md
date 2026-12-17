@@ -28,6 +28,21 @@ cd frontend && npm install && npm run dev
 
 - 관리자: http://localhost:5173/admin — 샘플 관리자 `admin02` / `admin1234!` (local 프로필이 시작할 때 이 비밀번호로 맞춤. DB를 다시 만들면 백엔드도 다시 시작). 관리자는 2차 인증(인증 앱 6자리)도 넣음: 처음 로그인하면 QR로 인증 앱을 등록, local 프로필은 지금 번호를 화면에 보여 줌
 - 고객: 화면에서 가입 (local 프로필은 인증번호를 화면에 보여 줌)
+### 소비자는 web/, 관리자는 React로 같이 쓰기 (2026-12-17~ 이 방향으로 옮기는 중)
+
+두 앱이 DB `shopweb` 하나를 같이 씀 (web/에서 한 주문을 React 관리자가 처리 → web/ 마이페이지에 반영). 시험용 `shop`은 그대로.
+
+```bash
+bash web/db/setup.sh                       # DB shopweb 처음 상태로 (지금 설계 + 데모 데이터)
+WEB_PORT=8090 bash web/run.sh              # 소비자 http://localhost:8090  (user1 / user1234)
+cd backend && DB_URL='jdbc:mysql://localhost:3307/shopweb?serverTimezone=Asia/Seoul&characterEncoding=UTF-8&connectionCollation=utf8mb4_0900_as_cs' \
+  ./mvnw spring-boot:run -Dspring-boot.run.profiles=local
+cd frontend && npm run dev                 # 관리자 http://localhost:5173/admin  (admin02 / admin1234!)
+```
+
+- 비밀번호 해시는 두 앱 모두 `{bcrypt}$2a$…`로 저장하고, 접두어 없는 예전 `$2a$…`도 읽음. 관리자 비밀번호는 백엔드(DevAdminPasswords)만 넣고 web/은 회원 데모 비밀번호만 넣음
+- 백엔드를 `shopweb`에 붙여 둔 채로 `tests/api` 시험을 돌리면 안 됨 (시험은 `shop`을 직접 조회함)
+
 - 운영 실행에 꼭 필요한 환경 변수: `SHOP_CRYPTO_KEY`(연락처 암호화 키), `PG_WEBHOOK_SECRET`(PG 알림 서명), DB는 `DB_URL`·`DB_USER`·`DB_PASSWORD`, 포트 `PORT`. 배포 묶음은 `deploy/`
 
 ### 주요 기능

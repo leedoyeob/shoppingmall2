@@ -11,7 +11,9 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.factory.PasswordEncoderFactories;
+import org.springframework.security.crypto.password.DelegatingPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
@@ -80,9 +82,12 @@ public class SecurityConfig {
         return new HttpSessionSecurityContextRepository();
     }
 
-    /** 비밀번호 해시: {bcrypt}… (나중에 방식을 바꿔도 예전 해시를 읽을 수 있게 접두어 방식) */
+    /** 비밀번호 해시: {bcrypt}… (나중에 방식을 바꿔도 예전 해시를 읽을 수 있게 접두어 방식).
+     *  소비자 화면(web/)과 DB를 같이 써서, 접두어 없는 예전 $2a$… 도 bcrypt로 읽음 */
     @Bean
     PasswordEncoder passwordEncoder() {
-        return PasswordEncoderFactories.createDelegatingPasswordEncoder();
+        var encoder = (DelegatingPasswordEncoder) PasswordEncoderFactories.createDelegatingPasswordEncoder();
+        encoder.setDefaultPasswordEncoderForMatches(new BCryptPasswordEncoder());
+        return encoder;
     }
 }

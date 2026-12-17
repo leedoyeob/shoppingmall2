@@ -120,8 +120,16 @@ public class Auth {
         return new Admin((String) a.get("ADMIN_ID"), (String) a.get("ADMIN_NAME"), perms);
     }
 
-    private static boolean matches(String raw, Object hash) {
-        return raw != null && hash instanceof String h && h.startsWith("$2a$") && BCRYPT.matches(raw, h);
+    /** 비밀번호 해시는 관리자·백엔드(React)와 같은 모양 {bcrypt}$2a$… 로 저장 (같은 DB를 같이 씀) */
+    public static final String PREFIX = "{bcrypt}";
+
+    public static String hash(String raw) { return PREFIX + BCRYPT.encode(raw); }
+
+    /** 접두어가 있든 없든(예전 $2a$…) 읽음 */
+    public static boolean matches(String raw, Object hash) {
+        if (raw == null || !(hash instanceof String h)) return false;
+        if (h.startsWith(PREFIX)) h = h.substring(PREFIX.length());
+        return h.startsWith("$2a$") && BCRYPT.matches(raw, h);
     }
 
     public static Member member(HttpSession s) { return (Member) s.getAttribute(MEMBER); }
