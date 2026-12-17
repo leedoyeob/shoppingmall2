@@ -53,7 +53,9 @@ docker compose ps                # db healthy, app·caddy Up
 docker compose logs -f app       # 'Started ShopApplication' 이 보이면 끝
 ```
 
-→ `https://<DOMAIN>` (쇼핑몰), `https://<DOMAIN>/admin` (관리자). 로그인 화면의 데모 계정 버튼으로 바로 들어갈 수 있습니다.
+→ `https://<DOMAIN>` (쇼핑몰). 로그인 화면의 데모 계정 버튼으로 바로 들어갈 수 있습니다.
+
+> 2026-12-17: 관리자 화면을 web/에서 React(`frontend/` + `backend/`)로 옮김. 이 배포 묶음은 아직 web/만 올리므로 `/admin`은 `ADMIN_URL`로 넘어감 — React 관리자 배포를 더해야 함 (할 일).
 
 ## 5. 매일 초기화 (권장)
 
@@ -77,7 +79,7 @@ cd deploy && docker compose up -d --build app      # 프로그램만
 ## 데모 모드에서 다른 점 (`SHOP_DEMO=true`)
 
 - 맨 위 파란 안내 띠: 포트폴리오 데모 · 실제 결제·배송 없음 · 초기화 시각 · 소스 링크
-- 로그인 화면에 데모 계정 버튼 (회원 user1·2·6, 관리자 admin01·02·03)
+- 로그인 화면에 데모 계정 버튼 (회원 user1·2·6)
 - 함께 쓰는 샘플 계정(user1~)은 비밀번호 변경·탈퇴를 막음 (직접 가입한 계정은 됨)
 - 결제는 데모 결제창 (실제 PG 연동 없음)
 

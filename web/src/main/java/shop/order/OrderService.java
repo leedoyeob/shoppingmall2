@@ -458,26 +458,6 @@ public class OrderService {
         });
     }
 
-    /** 무통장입금 확인 (관리자): 은행 입금 1건 등록(관리자입력·매칭완료) → 결제상세 승인 → 주문 완료 */
-    public void confirmDeposit(Who w, String orderNo) {
-        db.txRun(w.adminId(), w.ip(), () -> {
-            Map<String, Object> o = lockOrder(orderNo, w);
-            Map<String, Object> d = db.one("""
-                    SELECT PAYMENT_DETAIL_ID, PAY_AMOUNT, BANK_ACCOUNT_ID, DEPOSITOR_NAME FROM PAYMENT_DETAIL
-                     WHERE PAYMENT_ID = ? AND PAY_METHOD = '무통장입금' AND APPROVAL_STATUS = '승인대기'""", o.get("PAYMENT_ID"));
-            if (d == null) throw new ShopException("입금을 기다리는 무통장입금 결제가 없어요");
-            db.update("""
-                    INSERT INTO BANK_DEPOSIT (BANK_DEPOSIT_ID, BANK_ACCOUNT_ID, PAYMENT_DETAIL_ID, DEPOSITED_AT, DEPOSIT_AMOUNT, DEPOSITOR_NAME,
-                                              BANK_MEMO, REGISTER_METHOD, MATCH_STATUS, PROCESSED_AT, PROCESS_MEMO, CREATED_BY, UPDATED_BY)
-                    VALUES (?, ?, ?, NOW(), ?, ?, ?, '관리자입력', '매칭완료', NOW(), '관리자 입금 확인 (웹)', ?, ?)""",
-                    db.next("SEQ_WEB_BANK_DEPOSIT"), d.get("BANK_ACCOUNT_ID"), d.get("PAYMENT_DETAIL_ID"), d.get("PAY_AMOUNT"), d.get("DEPOSITOR_NAME"),
-                    orderNo, w.adminId(), w.adminId());
-            db.update("UPDATE PAYMENT_DETAIL SET APPROVAL_STATUS = '승인', APPROVED_AT = NOW(), DEPOSIT_CONFIRMED_BY = ? WHERE PAYMENT_DETAIL_ID = ? AND APPROVAL_STATUS = '승인대기'",
-                    w.adminId(), d.get("PAYMENT_DETAIL_ID"));
-            complete(orderNo, ((Number) o.get("PAYMENT_ID")).longValue());
-        });
-    }
-
     /** 입금 대기 결제를 접고 다른 수단으로 (승인대기 → 실패·사용자취소). 실패 5번이면 DB가 더 못 하게 막음 (-20017) */
     public void resetPending(Who w, String orderNo) {
         db.txRun(null, w.ip(), () -> {

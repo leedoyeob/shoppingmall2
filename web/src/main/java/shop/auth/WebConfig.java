@@ -11,7 +11,7 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
-/** 로그인이 필요한 주소: 회원 = 주문·결제·마이페이지, 관리자 = /admin (로그인 화면 빼고) */
+/** 로그인이 필요한 주소: 회원 = 주문·결제·마이페이지 */
 @Configuration
 public class WebConfig implements WebMvcConfigurer {
     @Override
@@ -25,14 +25,5 @@ public class WebConfig implements WebMvcConfigurer {
                 return false;
             }
         }).addPathPatterns("/order/**", "/pay/**", "/my/**");
-
-        r.addInterceptor(new HandlerInterceptor() {
-            @Override
-            public boolean preHandle(HttpServletRequest req, HttpServletResponse res, Object h) throws Exception {
-                if (Auth.admin(req.getSession()) != null) return true;
-                res.sendRedirect("/admin/login");
-                return false;
-            }
-        }).addPathPatterns("/admin/**").excludePathPatterns("/admin/login");
     }
 }

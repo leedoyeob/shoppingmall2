@@ -22,7 +22,6 @@ public class CommonModel {
         m.addAttribute("demoReset", demoReset);
         m.addAttribute("me", Auth.member(s));
         m.addAttribute("csrf", Security.token(s));
-        m.addAttribute("adm", Auth.admin(s));
         m.addAttribute("cartCount", StoreController.cart(s).stream().mapToInt(l -> l.qty()).sum());
         m.addAttribute("nav", StoreController.MENU.keySet());
     }

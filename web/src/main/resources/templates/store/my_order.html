@@ -5,7 +5,7 @@
 <header th:replace="~{fragments :: store}"></header>
 <main class="wrap">
     <th:block th:replace="~{fragments :: flash}"></th:block>
-    <th:block th:replace="~{order_detail :: detail(false)}"></th:block>
+    <th:block th:replace="~{order_detail :: detail}"></th:block>
     <p class="muted" th:if="${o.ORDER_STATUS == '배송완료'}" style="margin-top:14px">받은 상품에 문제가 있나요? 아래에서 교환·반품을 신청할 수 있어요. 문제없으면 구매확정을 눌러 주세요 (배송완료 7일 뒤 자동 확정).</p>
 
     <div class="row" style="margin-top:22px">

@@ -39,23 +39,6 @@
 </header>
 </th:block>
 
-<th:block th:fragment="admin">
-<div class="demobar" th:if="${demo}">포트폴리오 데모 사이트예요 · 실제 결제·배송은 일어나지 않아요<th:block th:if="${!#strings.isEmpty(demoReset)}"> · 데이터는 <span th:text="${demoReset}"></span> 처음으로 돌아가요</th:block> · <a href="https://github.com/leedoyeob/shoppingmall2" target="_blank" rel="noopener">소스 보기 ↗</a></div>
-<header class="top admin">
-    <div class="wrap hd">
-        <div class="left adm-nav" th:if="${adm != null}">
-            <a href="/admin">현황</a><a href="/admin/orders">주문</a><a href="/admin/claims">교환·반품</a><a href="/admin/products">상품·재고</a><a href="/admin/coupons">쿠폰</a><a href="/admin/members">회원</a><a href="/" target="_blank">쇼핑몰 ↗</a>
-        </div>
-        <div class="left" th:unless="${adm != null}"></div>
-        <a class="logo" href="/admin">PORTFOLIO ADMIN</a>
-        <div class="right" th:if="${adm != null}">
-            <span th:text="${adm.name} + ' (' + ${adm.id} + ')'">이름</span>
-            <form method="post" th:action="@{/admin/logout}" style="display:inline"><button class="linkbtn">LOGOUT</button></form>
-        </div>
-    </div>
-</header>
-</th:block>
-
 <!-- 마이페이지 왼쪽 메뉴: tab = home·orders·claims·coupons·points·profile·addresses·withdraw -->
 <aside th:fragment="mynav(tab)" class="mynav">
     <a href="/my" class="hd">MY PAGE</a>

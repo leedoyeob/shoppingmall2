@@ -1,8 +1,6 @@
 package shop.auth;
 
 import java.util.Map;
-import java.util.Set;
-import java.util.stream.Collectors;
 
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -10,17 +8,12 @@ import org.springframework.stereotype.Service;
 import jakarta.servlet.http.HttpSession;
 import shop.Db;
 
-/** 로그인: 회원(MEMBER.LOGIN_ID)과 관리자(ADMIN.ADMIN_ID)는 따로. 세션에 담아 둠 */
+/** 회원 로그인 (MEMBER.LOGIN_ID). 세션에 담아 둠. 관리자 로그인은 관리자 화면(React)이 맡음 */
 @Service
 public class Auth {
     public record Member(long id, String loginId, String name, String grade) {}
-    public record Admin(String id, String name, Set<String> perms) {
-        /** 관리자메뉴권한: 메뉴(주문·배송…)마다 조회/처리. 처리 권한이 있어야 바꿀 수 있음 */
-        public boolean can(String menu) { return perms.contains(menu + ":처리"); }
-        public boolean canView(String menu) { return can(menu) || perms.contains(menu + ":조회"); }
-    }
 
-    public static final String MEMBER = "member", ADMIN = "admin";
+    public static final String MEMBER = "member";
     public static final BCryptPasswordEncoder BCRYPT = new BCryptPasswordEncoder();
     private final Db db;
 
@@ -93,34 +86,7 @@ public class Auth {
                 db.next("SEQ_WEB_LOGIN_HISTORY"), memberId, fail == null ? "Y" : "N", fail, ip, ua == null ? null : ua.substring(0, Math.min(500, ua.length())));
     }
 
-    // 관리자: 아이디+IP마다 5번 틀리면 15분 막음 (메모리. 관리자 잠금 상태는 다른 관리자가 풀어야 해서 자동 잠금에는 안 씀)
-    private final java.util.concurrent.ConcurrentHashMap<String, long[]> adminFails = new java.util.concurrent.ConcurrentHashMap<>();
-
-    public String adminBlocked(String adminId, String ip) {
-        long[] f = adminFails.get(adminId + "|" + ip);
-        if (f == null || f[0] < MAX_FAIL) return null;
-        long left = f[1] + 15 * 60_000L - System.currentTimeMillis();
-        if (left <= 0) { adminFails.remove(adminId + "|" + ip); return null; }
-        return "로그인을 " + MAX_FAIL + "번 틀려 " + (left / 60_000 + 1) + "분 동안 막혔어요";
-    }
-
-    public void adminResult(String adminId, String ip, boolean ok) {
-        String k = adminId + "|" + ip;
-        if (ok) { adminFails.remove(k); return; }
-        adminFails.compute(k, (x, f) -> f == null ? new long[] { 1, System.currentTimeMillis() } : new long[] { f[0] + 1, System.currentTimeMillis() });
-    }
-
-    public Admin loginAdmin(String adminId, String password) {
-        Map<String, Object> a = db.one("SELECT ADMIN_ID, ADMIN_NAME, PASSWORD_HASH, ADMIN_STATUS FROM ADMIN WHERE ADMIN_ID = ? AND ACCOUNT_TYPE = '사람'", adminId);
-        if (a == null) { BCRYPT.matches(password == null ? "" : password, DUMMY); return null; }
-        if (!matches(password, a.get("PASSWORD_HASH"))) return null;
-        if (!"재직".equals(a.get("ADMIN_STATUS"))) return null;     // 휴직·잠금·퇴사는 로그인 못 함
-        Set<String> perms = db.list("SELECT MENU, ACCESS_LEVEL FROM ADMIN_MENU WHERE ADMIN_ID = ?", adminId).stream()
-                .map(r -> r.get("MENU") + ":" + r.get("ACCESS_LEVEL")).collect(Collectors.toSet());
-        return new Admin((String) a.get("ADMIN_ID"), (String) a.get("ADMIN_NAME"), perms);
-    }
-
-    /** 비밀번호 해시는 관리자·백엔드(React)와 같은 모양 {bcrypt}$2a$… 로 저장 (같은 DB를 같이 씀) */
+    /** 비밀번호 해시는 관리자 화면(React) 백엔드와 같은 모양 {bcrypt}$2a$… 로 저장 (같은 DB를 같이 씀) */
     public static final String PREFIX = "{bcrypt}";
 
     public static String hash(String raw) { return PREFIX + BCRYPT.encode(raw); }
@@ -133,5 +99,4 @@ public class Auth {
     }
 
     public static Member member(HttpSession s) { return (Member) s.getAttribute(MEMBER); }
-    public static Admin admin(HttpSession s) { return (Admin) s.getAttribute(ADMIN); }
 }

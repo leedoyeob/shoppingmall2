@@ -1,8 +1,8 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" lang="ko">
 <body>
-<!-- 주문 상세 (고객·관리자 공통). admin=true면 내부 정보(원가·처리자)도 -->
-<th:block th:fragment="detail(admin)">
+<!-- 주문 상세 (고객 마이페이지) -->
+<th:block th:fragment="detail">
     <div class="row" style="justify-content:space-between">
         <h1 style="margin:0">주문 <span th:text="${o.ORDER_NO}"></span>
             <span class="badge" th:classappend="'st-' + ${o.ORDER_STATUS}" th:text="${o.ORDER_STATUS}"></span></h1>
@@ -12,7 +12,7 @@
     <h2>상품</h2>
     <table>
         <tr><th>줄</th><th>상품</th><th class="num">판매가</th><th class="num">수량</th><th class="num">할인 (등급·쿠폰·적립금)</th><th class="num">실결제</th>
-            <th class="num">취소</th><th>상태</th><th th:if="${admin}" class="num">원가</th></tr>
+            <th class="num">취소</th><th>상태</th></tr>
         <tr th:each="d : ${lines}">
             <td th:text="${d.ORDER_CODE}"></td>
             <td><div class="item"><div class="thumb-s" th:if="${d.IMAGE_URL}"><img th:src="${d.IMAGE_URL}" alt=""></div>
@@ -24,7 +24,6 @@
             <td class="num" th:text="${#numbers.formatInteger(d.ITEM_PAY_AMOUNT,1,'COMMA')}"></td>
             <td class="num" th:text="${d.CANCELED_QTY}"></td>
             <td><span th:text="${d.ITEM_STATUS}"></span><div class="muted" th:if="${d.ITEM_CONFIRMED_AT}">구매확정</div></td>
-            <td th:if="${admin}" class="num" th:text="${#numbers.formatInteger(d.UNIT_COST,1,'COMMA')}"></td>
         </tr>
     </table>
 
@@ -35,7 +34,6 @@
                 <b th:text="${o.RECEIVER_NAME}"></b> · <span th:text="${o.RECEIVER_PHONE}"></span><br>
                 (<span th:text="${o.ZIPCODE}"></span>) <span th:text="${o.ROAD_ADDRESS}"></span> <span th:text="${o.ADDRESS_DETAIL}"></span>
                 <div class="muted" th:if="${o.DELIVERY_MESSAGE}" th:text="'요청: ' + ${o.DELIVERY_MESSAGE}"></div>
-                <div class="muted" th:if="${admin}" th:text="'주문자 ' + ${o.ORDERER_NAME} + (${o.LOGIN_ID} != null ? ' (회원 ' + ${o.LOGIN_ID} + ')' : ' (비회원)') + ' · ' + ${o.ORDER_CHANNEL} + ' · ' + ${o.ENTRY_PATH} + ' · IP ' + ${o.ORDER_IP}"></div>
             </div>
             <h2>배송</h2>
             <table th:if="${!#lists.isEmpty(dispatches)}">
@@ -86,7 +84,7 @@
             <td th:text="${h.AT}"></td>
             <td th:text="${h.HISTORY_TYPE} + (${h.TARGET_ITEM} != null ? ' · ' + ${h.TARGET_ITEM} : '')"></td>
             <td th:text="(${h.BEFORE_VALUE} ?: '없음') + ' → ' + ${h.AFTER_VALUE}"></td>
-            <td th:text="${h.ACTOR} + (${admin} and ${h.ADMIN_ID} != null ? ' ' + ${h.ADMIN_ID} : '')"></td>
+            <td th:text="${h.ACTOR}"></td>
             <td th:text="${h.REASON}"></td>
         </tr>
     </table>
