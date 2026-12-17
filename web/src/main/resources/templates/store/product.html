@@ -16,6 +16,7 @@
             <div class="crumb"><a href="/">HOME</a> / <span th:text="${p.CATEGORY_NAME}"></span></div>
             <h1><span class="tag" th:if="${p.TAG}" th:classappend="${p.TAG == '강력추천' or p.TAG == '1+1'} ? 'red'" th:text="${p.TAG}"></span><span th:text="${p.NAME}"></span></h1>
             <div class="sm" th:text="${p.SUMMARY}"></div>
+            <a class="rv-link" href="#review" th:if="${rsum.CNT > 0}"><span class="stars" th:text="'★ ' + ${rsum.AVG}"></span> <span class="muted" th:text="'후기 ' + ${rsum.CNT} + '개'"></span></a>
             <div class="pr">
                 <span class="dc" th:if="${p.DISCOUNT > 0}" th:text="${p.DISCOUNT} + '%'"></span>
                 <span th:text="${#numbers.formatInteger(p.SALE_PRICE,1,'COMMA')} + '원'"></span>
@@ -46,13 +47,14 @@
                 <div class="actions">
                     <button class="btn line" name="action" value="cart" id="b1">ADD TO CART</button>
                     <button class="btn" name="action" value="buy" id="b2">BUY NOW</button>
+                    <button class="btn line wish" type="submit" th:formaction="@{/wish/{id}(id=${p.PRODUCT_ID})}" formnovalidate th:classappend="${wished} ? 'on'" th:title="${wished} ? '찜 빼기' : '찜하기'" th:text="${wished} ? '♥' : '♡'">♡</button>
                 </div>
                 <div class="benefit">골드 회원은 이 상품도 10% 추가 할인 + 무료배송 · 주문서에서 자동 적용<br>교환·반품은 받은 날부터 7일 안에 (착용·세탁·택 제거 후 불가)</div>
             </form>
         </div>
     </div>
 
-    <nav class="tabs-d"><a href="#detail">DETAIL</a><a href="#info">INFO</a><a href="#guide">SHIPPING</a><a href="#related">RELATED</a></nav>
+    <nav class="tabs-d"><a href="#detail">DETAIL</a><a href="#info">INFO</a><a href="#review" th:text="'REVIEW (' + ${rsum.CNT} + ')'">REVIEW</a><a href="#qna" th:text="'Q&amp;A (' + ${qcount} + ')'">Q&amp;A</a><a href="#guide">SHIPPING</a></nav>
 
     <div class="detail" id="detail">
         <h4>DETAIL</h4>
@@ -79,6 +81,66 @@
             <tr><th>교환·반품</th><td>받은 날부터 7일 안에 신청 · 단순 변심 반품비 3,000원 · 착용·세탁·택 제거 후 불가</td></tr>
         </table>
     </div>
+
+    <section class="rv" id="review">
+        <div class="sec-hd"><div class="eyebrow">CUSTOMER REVIEW</div><h3 th:text="'REVIEW (' + ${rsum.CNT} + ')'">REVIEW</h3></div>
+        <div class="rv-sum" th:if="${rsum.CNT > 0}">
+            <div class="avg"><b th:text="${rsum.AVG}"></b><span class="stars" th:text="${#strings.repeat('★', rsum.STARS)} + ${#strings.repeat('☆', 5 - rsum.STARS)}"></span></div>
+            <div class="bars">
+                <div th:each="n : ${ {5,4,3,2,1} }" class="bar"><span th:text="${n} + '점'"></span>
+                    <i><em th:style="'width:' + ${rsum['S' + n] * 100 / rsum.CNT} + '%'"></em></i><span class="muted" th:text="${rsum['S' + n]}"></span></div>
+            </div>
+            <div class="fit">
+                <div class="muted">사이즈 느낌</div>
+                <div>작아요 <b th:text="${rsum.SMALL}"></b> · 정사이즈 <b th:text="${rsum.FIT}"></b> · 커요 <b th:text="${rsum.LARGE}"></b></div>
+            </div>
+        </div>
+        <div class="rv-tools" th:if="${rsum.CNT > 0}">
+            <a th:each="o : ${ {'new','high','low'} }" th:href="@{/products/{id}(id=${p.PRODUCT_ID}, rsort=${o}, rphoto=${rphoto}) + '#review'}"
+               th:classappend="${rsort == o} ? 'on'" th:text="${o == 'new'} ? '최신순' : (${o == 'high'} ? '별점 높은순' : '별점 낮은순')"></a>
+            <a th:href="@{/products/{id}(id=${p.PRODUCT_ID}, rsort=${rsort}, rphoto=${!rphoto}) + '#review'}" th:classappend="${rphoto} ? 'on'"
+               th:text="'사진 후기만 (' + ${rsum.WITH_PHOTO} + ')'"></a>
+        </div>
+        <div class="rv-item" th:each="r : ${reviews}">
+            <div class="hd"><span class="stars" th:text="${#strings.repeat('★', r.RATING)} + ${#strings.repeat('☆', 5 - r.RATING)}"></span>
+                <span th:text="${r.WRITER}"></span><span class="muted" th:text="${r.CREATED}"></span></div>
+            <div class="muted" th:text="${r.OPTION_NAME} + (${r.SIZE_FEEDBACK} != null ? ' · ' + ${r.SIZE_FEEDBACK} : '') + (${r.HEIGHT} != null ? ' · ' + ${r.HEIGHT} + 'cm' : '') + (${r.WEIGHT} != null ? ' ' + ${r.WEIGHT} + 'kg' : '')"></div>
+            <p th:text="${r.CONTENT}"></p>
+            <div class="rv-ph" th:if="${!#lists.isEmpty(r.PHOTOS)}"><a th:each="u : ${r.PHOTOS}" th:href="${u}" target="_blank"><img th:src="${u}" alt="후기 사진" loading="lazy"></a></div>
+            <div class="reply" th:if="${r.ADMIN_REPLY}"><b>판매자 답변</b> <span th:text="${r.ADMIN_REPLY}"></span></div>
+        </div>
+        <div class="box empty" th:if="${#lists.isEmpty(reviews)}">아직 후기가 없어요. 구매확정 뒤 마이페이지에서 첫 후기를 남겨 주세요.</div>
+        <div class="pager" th:if="${rpage > 0 or rmore}">
+            <a th:if="${rpage > 0}" th:href="@{/products/{id}(id=${p.PRODUCT_ID}, rsort=${rsort}, rphoto=${rphoto}, rpage=${rpage - 1}) + '#review'}">← 이전</a>
+            <span th:text="${rpage + 1}"></span>
+            <a th:if="${rmore}" th:href="@{/products/{id}(id=${p.PRODUCT_ID}, rsort=${rsort}, rphoto=${rphoto}, rpage=${rpage + 1}) + '#review'}">다음 →</a>
+        </div>
+    </section>
+
+    <section class="rv" id="qna">
+        <div class="sec-hd"><div class="eyebrow">QUESTION · ANSWER</div><h3 th:text="'Q&amp;A (' + ${qcount} + ')'">Q&amp;A</h3></div>
+        <div class="flash ok" th:if="${qmsg}" th:text="${qmsg}"></div>
+        <div class="flash err" th:if="${qerr}" th:text="${qerr}"></div>
+        <form method="post" th:action="@{/products/{id}/qna(id=${p.PRODUCT_ID})}" class="qna-form">
+            <textarea name="content" rows="3" minlength="10" maxlength="2000" required th:text="${qform}"
+                      th:placeholder="${me != null} ? '사이즈·소재·배송 등 궁금한 점을 10자 이상 남겨 주세요' : '로그인하면 문의를 남길 수 있어요'"></textarea>
+            <div class="row"><label><input type="checkbox" name="secret" value="true"> 비밀글 (나와 판매자만 봐요)</label>
+                <button class="btn small" th:text="${me != null} ? '문의 남기기' : '로그인하고 문의하기'"></button></div>
+        </form>
+        <div class="qa-item" th:each="q : ${qna}">
+            <div class="hd"><span class="badge" th:classappend="${q.CONSULT_STATUS == '완료'} ? 'done'" th:text="${q.CONSULT_STATUS == '완료'} ? '답변완료' : '답변대기'"></span>
+                <span th:text="${q.WRITER}"></span><span class="muted" th:text="${q.CREATED}"></span><span class="badge" th:if="${q.MINE == 1}">내 문의</span></div>
+            <p th:if="${q.CONTENT}" th:text="${q.CONTENT}"></p>
+            <p th:unless="${q.CONTENT}" class="muted">🔒 비밀글이에요</p>
+            <div class="reply" th:if="${q.ANSWER}"><b>답변</b> <span th:text="${q.ANSWER}"></span></div>
+        </div>
+        <div class="box empty" th:if="${#lists.isEmpty(qna)}">아직 문의가 없어요.</div>
+        <div class="pager" th:if="${qpage > 0 or qmore}">
+            <a th:if="${qpage > 0}" th:href="@{/products/{id}(id=${p.PRODUCT_ID}, qpage=${qpage - 1}) + '#qna'}">← 이전</a>
+            <span th:text="${qpage + 1}"></span>
+            <a th:if="${qmore}" th:href="@{/products/{id}(id=${p.PRODUCT_ID}, qpage=${qpage + 1}) + '#qna'}">다음 →</a>
+        </div>
+    </section>
 
     <section class="blk" id="related" th:if="${!#lists.isEmpty(related)}">
         <div class="sec-hd"><div class="eyebrow">YOU MAY ALSO LIKE</div><h3>RELATED</h3></div>

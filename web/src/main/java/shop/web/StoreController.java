@@ -18,6 +18,7 @@ import jakarta.servlet.http.HttpSession;
 import shop.Db;
 import shop.auth.Auth;
 import shop.auth.Security;
+import shop.member.CommunityService;
 import shop.order.OrderService.Line;
 
 /** 고객 사이트: 상품 목록·상세, 장바구니(세션), 로그인 */
@@ -25,10 +26,18 @@ import shop.order.OrderService.Line;
 public class StoreController {
     private final Db db;
     private final Auth auth;
+    private final CommunityService community;
 
-    public StoreController(Db db, Auth auth) {
+    public StoreController(Db db, Auth auth, CommunityService community) {
         this.db = db;
         this.auth = auth;
+        this.community = community;
+    }
+
+    /** 찜 목록 (찜한 순서, 판매중지·비매품은 빠짐) */
+    public List<Map<String, Object>> wishCards(long memberId) {
+        return cards(" AND p.SALE_TYPE = '판매' AND EXISTS (SELECT 1 FROM INTEREST w WHERE w.PRODUCT_ID = p.PRODUCT_ID AND w.MEMBER_ID = ? AND w.INTEREST_TYPE = '찜')",
+                "(SELECT MAX(w.INTEREST_ID) FROM INTEREST w WHERE w.PRODUCT_ID = p.PRODUCT_ID AND w.MEMBER_ID = " + memberId + " AND w.INTEREST_TYPE = '찜') DESC", 200, memberId);
     }
 
     /** 메뉴 키 → (영문 제목, 한글 설명, 카테고리 번호). 카테고리는 자기 또는 하위 분류까지 */
@@ -127,7 +136,8 @@ public class StoreController {
     }
 
     @GetMapping("/products/{id}")
-    public String product(@PathVariable long id, Model m) {
+    public String product(@PathVariable long id, @RequestParam(defaultValue = "new") String rsort, @RequestParam(defaultValue = "false") boolean rphoto,
+                          @RequestParam(defaultValue = "0") int rpage, @RequestParam(defaultValue = "0") int qpage, HttpSession s, Model m) {
         Map<String, Object> p = db.one("""
                 SELECT p.*, k.CATEGORY_NAME, k.CATEGORY_CODE, ROUND((p.ORIGINAL_PRICE - p.SALE_PRICE) * 100 / NULLIF(p.ORIGINAL_PRICE, 0)) DISCOUNT
                   FROM PRODUCT p JOIN CATEGORY k ON k.CATEGORY_ID = p.CATEGORY_ID
@@ -143,6 +153,17 @@ public class StoreController {
         m.addAttribute("colors", options.stream().map(o -> (String) o.get("COLOR_NAME")).distinct().toList());
         m.addAttribute("point", db.one("SELECT MIN(POINT_RATE) R FROM MEMBER_GRADE WHERE GRADE_STATUS = '사용'").get("R"));
         m.addAttribute("related", cards(" AND k.CATEGORY_ID = ? AND p.PRODUCT_ID <> ?", BEST, 4, p.get("CATEGORY_ID"), id));
+        // 후기·Q&A·찜 (2026-12-17)
+        Auth.Member me = Auth.member(s);
+        List<Map<String, Object>> rv = community.reviews(id, rsort, rphoto, rpage), qa = community.qna(id, me == null ? null : me.id(), qpage);
+        m.addAttribute("rsum", community.reviewSummary(id));
+        m.addAttribute("reviews", rv.size() > 10 ? rv.subList(0, 10) : rv);
+        m.addAttribute("rmore", rv.size() > 10);
+        m.addAttribute("rsort", rsort); m.addAttribute("rphoto", rphoto); m.addAttribute("rpage", rpage);
+        m.addAttribute("qna", qa.size() > 10 ? qa.subList(0, 10) : qa);
+        m.addAttribute("qmore", qa.size() > 10); m.addAttribute("qpage", qpage);
+        m.addAttribute("qcount", community.qnaCount(id));
+        m.addAttribute("wished", me != null && community.wished(me.id(), id));
         return "store/product";
     }
 

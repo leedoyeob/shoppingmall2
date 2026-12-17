@@ -12,8 +12,11 @@ docker network inspect shopnet --format '{{range .Containers}}{{.Name}} {{end}}'
 docker rm -f shopweb >/dev/null 2>&1 || true   # 켜진 프로그램이 jar 파일을 잡고 있으면 빌드가 실패함
 echo "[빌드] maven (처음에는 라이브러리를 받느라 몇 분 걸림)"
 MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd -W 2>/dev/null || pwd)":/app -v shop-m2:/root/.m2 -w /app maven:3.9-eclipse-temurin-21 mvn -q -B package -DskipTests
+# 후기 사진 폴더: 관리자 화면(React) 백엔드와 같이 씀 (backend/uploads → 컨테이너 /uploads)
+mkdir -p ../backend/uploads
+UPLOADS=${UPLOADS:-$(cd ../backend/uploads && (pwd -W 2>/dev/null || pwd))}
 MSYS_NO_PATHCONV=1 docker run -d --name shopweb --network shopnet -p ${WEB_PORT:-8080}:8080 -e TZ=Asia/Seoul \
-  -v "$(pwd -W 2>/dev/null || pwd)/target":/app eclipse-temurin:21-jre java -jar /app/shop-web.jar >/dev/null
+  -v "$(pwd -W 2>/dev/null || pwd)/target":/app -v "$UPLOADS":/uploads eclipse-temurin:21-jre java -jar /app/shop-web.jar >/dev/null
 echo "[실행] 켜지는 중… (docker logs -f shopweb)"
 for i in $(seq 1 60); do
   if curl -s -o /dev/null http://localhost:${WEB_PORT:-8080}/; then echo "[완료] http://localhost:${WEB_PORT:-8080}  (관리자 화면은 React: http://localhost:5173/admin)"; exit 0; fi

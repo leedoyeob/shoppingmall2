@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="ko">
+<head th:replace="~{fragments :: head(${r.REVIEW_ID} != null ? '후기 고치기' : '후기 쓰기')}"></head>
+<body>
+<header th:replace="~{fragments :: store}"></header>
+<main class="wrap mypage">
+    <aside th:replace="~{fragments :: mynav(${tab})}"></aside>
+    <section class="mycontent">
+        <th:block th:replace="~{fragments :: flash}"></th:block>
+        <h1 class="my-title" th:text="${r.REVIEW_ID} != null ? '후기 고치기' : '후기 쓰기'"></h1>
+        <div class="item" style="margin-bottom:20px">
+            <div class="thumb-s"><img th:if="${line.IMAGE_URL}" th:src="${line.IMAGE_URL}" alt=""></div>
+            <div><b th:text="${line.PRODUCT_NAME}"></b><div class="muted" th:text="${line.OPTION_NAME} + ' · 주문 ' + ${line.ORDER_NO}"></div></div>
+        </div>
+        <!-- 사진이 있는 폼(multipart)이라 CSRF 토큰을 주소에 붙임 -->
+        <form method="post" enctype="multipart/form-data" class="fm"
+              th:action="${r.REVIEW_ID} != null ? @{/my/reviews/{id}(id=${r.REVIEW_ID}, _csrf=${csrf})} : @{/my/reviews(_csrf=${csrf})}"
+              th:with="rating=${form != null ? form.rating : (r.RATING ?: 5)}, content=${form != null ? form.content : r.CONTENT}, size=${form != null ? form.size : r.SIZE_FEEDBACK}">
+            <input type="hidden" name="order" th:value="${line.ORDER_NO}" th:if="${r.REVIEW_ID == null}">
+            <input type="hidden" name="code" th:value="${line.ORDER_CODE}" th:if="${r.REVIEW_ID == null}">
+            <div class="f"><span>별점 *</span>
+                <div class="star-pick"><label th:each="n : ${ {5,4,3,2,1} }"><input type="radio" name="rating" th:value="${n}" th:checked="${rating == n}" required><span th:text="${#strings.repeat('★', n)} + ' ' + ${n}"></span></label></div></div>
+            <label class="f"><span>후기 * <em>10~2,000자</em></span><textarea name="content" rows="6" minlength="10" maxlength="2000" required th:text="${content}" placeholder="착용감·사이즈·색감 등을 알려 주세요"></textarea></label>
+            <div class="f"><span>사이즈 느낌</span>
+                <div class="chips"><label><input type="radio" name="size" value="" th:checked="${size == null or size == ''}"><span>선택 안 함</span></label>
+                    <label th:each="z : ${sizes}"><input type="radio" name="size" th:value="${z}" th:checked="${size == z}"><span th:text="${z}"></span></label></div></div>
+            <div class="co-row">
+                <label class="f"><span>키 (cm)</span><input type="number" name="height" min="100" max="230" th:value="${r.HEIGHT}"></label>
+                <label class="f"><span>몸무게 (kg)</span><input type="number" name="weight" min="20" max="200" th:value="${r.WEIGHT}"></label>
+            </div>
+            <div class="f" th:if="${r.PHOTOS != null and !#lists.isEmpty(r.PHOTOS)}"><span>지금 사진 (체크를 풀면 빠져요)</span>
+                <div class="rv-ph"><label th:each="u : ${r.PHOTOS}" class="keep"><img th:src="${u}" alt=""><input type="checkbox" name="keep" th:value="${u}" checked> 남기기</label></div></div>
+            <label class="f"><span>사진 <em>JPG·PNG·WEBP, 한 장 5MB, 모두 3장까지</em></span>
+                <input type="file" name="photo" accept="image/jpeg,image/png,image/webp" multiple></label>
+            <div class="row" style="gap:10px"><button class="btn" th:text="${r.REVIEW_ID} != null ? '고치기' : '올리기'"></button><a class="btn line" href="/my/reviews">취소</a></div>
+        </form>
+    </section>
+</main>
+<footer th:replace="~{fragments :: footer}"></footer>
+</body>
+</html>
