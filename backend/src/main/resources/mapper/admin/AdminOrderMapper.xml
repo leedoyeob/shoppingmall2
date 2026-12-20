@@ -10,6 +10,12 @@
                                 AND D.SHIPMENT_STATUS &lt;&gt; '배송취소'), 0), 0)), 0)
            FROM ORDER_DETAIL X WHERE X.ORDER_NO = O.ORDER_NO)
     </sql>
+    <!-- 아직 안 보낸 것 (발송지연): 상자에 안 넣은 수량, 또는 상자에 넣고 아직 안 보낸 상자. 대시보드 운영 확인 '출고지연'과 같은 주문이 보이게 -->
+    <sql id="notSent">
+        (<include refid="unsent"/> &gt; 0
+         OR EXISTS (SELECT 1 FROM DISPATCH D WHERE D.SHIPMENT_ID = S.SHIPMENT_ID AND D.SHIPMENT_TYPE = '출고'
+                       AND D.SHIPMENT_STATUS &lt;&gt; '배송취소' AND D.SHIPPED_AT IS NULL))
+    </sql>
     <!-- 다시 해야 할 실패 환불: 실패했고, 같은 신청(없으면 같은 결제)에 그 뒤 요청·처리중·완료 환불이 없음 -->
     <sql id="refundFail">
         (SELECT COUNT(*) FROM PAYMENT_CANCEL F JOIN PAYMENT_DETAIL PD ON PD.PAYMENT_DETAIL_ID = F.PAYMENT_DETAIL_ID
@@ -28,7 +34,7 @@
         <where>
             <choose>
                 <when test="view == '발송대기'">O.ORDER_STATUS IN ('상품준비중', '배송중') AND P.PAY_STATUS IN ('결제완료', '부분취소') AND <include refid="unsent"/> &gt; 0</when>
-                <when test="view == '발송지연'">O.ORDER_STATUS IN ('상품준비중', '배송중') AND P.PAY_STATUS IN ('결제완료', '부분취소') AND <include refid="unsent"/> &gt; 0
+                <when test="view == '발송지연'">O.ORDER_STATUS IN ('상품준비중', '배송중') AND P.PAY_STATUS IN ('결제완료', '부분취소') AND <include refid="notSent"/>
                     AND IFNULL(S.NEW_SHIP_DATE, S.PROMISED_SHIP_DATE) &lt; CURDATE()</when>
                 <when test="view == '반품교환'"><include refid="openClaims"/> &gt; 0</when>
                 <when test="view == '환불지연'"><include refid="refundFail"/> &gt; 0</when>
@@ -68,11 +74,12 @@
     </select>
 
     <select id="findCounts" resultType="com.shop.admin.AdminOrderMapper$Counts">
-        SELECT IFNULL(SUM(T.SHIP_WAIT), 0) AS TO_SHIP, IFNULL(SUM(T.SHIP_WAIT AND T.LATE), 0) AS OVERDUE,
+        SELECT IFNULL(SUM(T.SHIP_WAIT), 0) AS TO_SHIP, IFNULL(SUM(T.NOT_SENT AND T.LATE), 0) AS OVERDUE,
                IFNULL(SUM(T.ORDER_STATUS = '배송중'), 0) AS SHIPPING, IFNULL(SUM(T.REFUND_FAIL &gt; 0), 0) AS REFUND_FAILED,
                IFNULL(SUM(T.OPEN_CLAIM &gt; 0), 0) AS OPEN_CLAIMS
           FROM (SELECT O.ORDER_STATUS,
                        O.ORDER_STATUS IN ('상품준비중', '배송중') AND P.PAY_STATUS IN ('결제완료', '부분취소') AND <include refid="unsent"/> &gt; 0 AS SHIP_WAIT,
+                       O.ORDER_STATUS IN ('상품준비중', '배송중') AND P.PAY_STATUS IN ('결제완료', '부분취소') AND <include refid="notSent"/> AS NOT_SENT,
                        IFNULL(S.NEW_SHIP_DATE, S.PROMISED_SHIP_DATE) &lt; CURDATE() AS LATE,
                        <include refid="refundFail"/> AS REFUND_FAIL,
                        <include refid="openClaims"/> AS OPEN_CLAIM

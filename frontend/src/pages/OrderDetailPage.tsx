@@ -555,7 +555,8 @@ export default function OrderDetailPage({ guest = false }: { guest?: boolean }) 
                         : h.payMethod}
                     <br />
                     <span className="muted small">
-                      승인번호 {h.approvalNo} · {when(h.paidAt)}
+                      {h.approvalNo && `승인번호 ${h.approvalNo} · `}
+                      {when(h.paidAt)}
                     </span>
                   </td>
                 </tr>

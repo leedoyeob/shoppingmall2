@@ -10,7 +10,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     prepareCsrf()
-      .then(() => adminApi.fetchAdminMe())
+      .then(() => adminApi.fetchAdminSession())
       .then(setAdmin)
       .catch(() => setAdmin(null))
       .finally(() => setReady(true))

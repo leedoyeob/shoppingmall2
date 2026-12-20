@@ -38,13 +38,14 @@ public class SecurityConfig {
             .securityContext(s -> s.securityContextRepository(contextRepository))
             .authorizeHttpRequests(a -> a
                 .requestMatchers(HttpMethod.GET, "/api/health", "/api/demo", "/api/home", "/api/categories", "/api/shipping-policy", "/api/shipping-policy/**", "/api/grades", "/api/products", "/api/products/**", "/api/terms/**",
-                                 "/api/members/login-id-available", "/api/auth/csrf", "/api/auth/dormant", "/api/auth/social/**", "/api/orders/card-companies", "/api/orders/banks", "/api/files/**").permitAll()
+                                 "/api/members/login-id-available", "/api/auth/csrf", "/api/auth/session", "/api/auth/dormant", "/api/auth/social/**", "/api/orders/card-companies", "/api/orders/banks", "/api/files/**").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/members", "/api/auth/login", "/api/auth/logout",
                                  "/api/auth/phone/send", "/api/auth/phone/verify", "/api/auth/dormant/**", "/api/auth/social/signup", "/api/account/**").permitAll()
                 .requestMatchers("/api/cart", "/api/cart/**").permitAll()   // 비회원도 장바구니 (쿠키로 구분)
                 .requestMatchers("/api/guest/**").permitAll()               // 비회원 주문·조회 (조회 권한은 GuestAccess가 세션으로 봄)
                 .requestMatchers(HttpMethod.POST, "/api/pg/webhook").permitAll()
                 .requestMatchers("/error").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/admin/auth/session").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/admin/auth/login", "/api/admin/auth/otp", "/api/admin/auth/password", "/api/admin/auth/logout").permitAll()
                 .requestMatchers("/api/admin/**").hasRole("ADMIN")          // 메뉴별 조회·처리 권한은 LoginAdmin이 다시 봄
                 .requestMatchers("/api/dev/**").permitAll()                // DevPgController: local 프로필에만 있음

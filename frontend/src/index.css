@@ -967,3 +967,11 @@ a.line-btn { display: inline-block; text-decoration: none; padding: 6px 10px; fo
 .demo-box { border: 1px dashed #b8a46a; background: #fffbea; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
 .demo-box .demo-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
 .demo-box button { flex: 1 1 auto; }
+
+/* 좁은 화면: 위 카테고리 줄이 화면보다 길면 옆으로 밀어서 봄 (펼침 메뉴는 넓은 화면에서만) */
+@media (max-width: 900px) {
+  .category-bar { overflow-x: auto; overflow-y: hidden; justify-content: flex-start; gap: 22px; padding: 0 16px; scrollbar-width: none; }
+  .category-bar::-webkit-scrollbar { display: none; }
+  .category-bar > a, .cat-item { flex: none; }
+  .cat-item:hover .cat-drop, .cat-item:focus-within .cat-drop { display: none; }
+}

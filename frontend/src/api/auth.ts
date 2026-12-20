@@ -39,6 +39,8 @@ const post = (body: unknown) => ({ method: 'POST', body: JSON.stringify(body) })
 export const prepareCsrf = () => api<unknown>('/auth/csrf')
 
 export const fetchMe = () => api<MemberProfile>('/auth/me')
+/** 로그인 상태 확인 (손님이면 member: null, 401이 아님) */
+export const fetchSession = () => api<{ member: MemberProfile | null }>('/auth/session').then((s) => s.member)
 export const login = (loginId: string, password: string) => api<MemberProfile>('/auth/login', post({ loginId, password }))
 export const logout = () => api<void>('/auth/logout', { method: 'POST' })
 

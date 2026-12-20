@@ -86,6 +86,14 @@ public class AdminAuthController {
         new SecurityContextLogoutHandler().logout(http, res, holder.getContext().getAuthentication());
     }
 
+    /** 로그인 화면이 처음 물어보는 용도: 로그인 전이면 401 대신 {admin: null} (브라우저 콘솔에 빨간 줄이 안 남게) */
+    @GetMapping("/session")
+    public Map<String, Object> session(@AuthenticationPrincipal LoginAdmin a) {
+        Map<String, Object> body = new java.util.HashMap<>();
+        body.put("admin", a);
+        return body;
+    }
+
     @GetMapping("/me")
     public LoginAdmin me(@AuthenticationPrincipal LoginAdmin a) {
         return a;

@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react'
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { AuthProvider } from './auth/AuthProvider'
 import { SiteProvider } from './site/SiteProvider'
@@ -16,30 +17,8 @@ import SignupPage from './pages/SignupPage'
 import GuestLookupPage from './pages/GuestLookupPage'
 import AddressesPage from './pages/AddressesPage'
 import PointsPage from './pages/PointsPage'
-import { AdminProvider } from './admin/AdminProvider'
-import AdminLayout from './admin/AdminLayout'
-import AdminLoginPage from './admin/AdminLoginPage'
-import AdminOrdersPage from './admin/AdminOrdersPage'
-import AdminOrderDetailPage from './admin/AdminOrderDetailPage'
-import AdminReviewsPage from './admin/AdminReviewsPage'
-import AdminDashboardPage from './admin/AdminDashboardPage'
-import AdminInquiriesPage from './admin/AdminInquiriesPage'
-import { AdminMemberDetailPage, AdminMembersPage } from './admin/AdminMembersPage'
-import { AdminCouponsPage } from './admin/AdminCouponsPage'
-import AdminNotificationsPage from './admin/AdminNotificationsPage'
-import AdminPaymentsPage from './admin/AdminPaymentsPage'
-import AdminCostsPage from './admin/AdminCostsPage'
-import AdminAccountsPage, { AdminLogsPage, AdminMyPasswordPage } from './admin/AdminAccountsPage'
-import { AdminGradesPage, AdminShippingPage, AdminTermsPage } from './admin/AdminSettingsPages'
 import { GradeGuidePage, ShippingGuidePage, TermsPage } from './pages/GuidePages'
-import AdminPromosPage from './admin/AdminPromosPage'
-import AdminDeliveryProblemsPage, { AdminDeliveryProblemPage } from './admin/AdminDeliveryProblemsPage'
 import MyNotificationsPage from './pages/MyNotificationsPage'
-import { AdminHome } from './admin/AdminLayout'
-import AdminProductsPage from './admin/AdminProductsPage'
-import AdminProductEditPage from './admin/AdminProductEditPage'
-import { AdminCategoriesPage, AdminProductImportPage } from './admin/AdminCatalogPages'
-import { AdminMovesPage, AdminNonsalePage, AdminReceiptPage, AdminReceiptsPage, AdminStockPage, AdminStocktakePage, AdminStocktakesPage } from './admin/AdminStockPages'
 import ProfilePage from './pages/ProfilePage'
 import WithdrawPage from './pages/WithdrawPage'
 import MySocialPage from './pages/MySocialPage'
@@ -48,66 +27,25 @@ import MyReviewsPage from './pages/MyReviewsPage'
 import MyInquiriesPage from './pages/MyInquiriesPage'
 import DormantPage from './pages/DormantPage'
 
+// 관리자 화면은 따로 묶어 /admin에 들어갈 때만 내려받음 (고객 화면 첫 로딩을 가볍게)
+const AdminApp = lazy(() => import('./admin/AdminApp'))
+
 // 화면 목록: 고객 구매 흐름(첫 화면·목록 → 상세 → 장바구니 → 주문 → 결제 → 주문내역) + 관리자(/admin, 틀이 따로)
 export default function App() {
   return (
     <BrowserRouter>
       <Routes>
-        <Route path="/admin/*" element={<AdminApp />} />
+        <Route
+          path="/admin/*"
+          element={
+            <Suspense fallback={<p className="muted center" style={{ padding: 40 }}>관리자 화면을 불러오는 중…</p>}>
+              <AdminApp />
+            </Suspense>
+          }
+        />
         <Route path="*" element={<ShopApp />} />
       </Routes>
     </BrowserRouter>
-  )
-}
-
-function AdminApp() {
-  return (
-    <AdminProvider>
-      <Routes>
-        <Route path="login" element={<AdminLoginPage />} />
-        <Route
-          path="*"
-          element={
-            <AdminLayout>
-              <Routes>
-                <Route path="dashboard" element={<AdminDashboardPage />} />
-                <Route path="orders" element={<AdminOrdersPage />} />
-                <Route path="orders/:orderNo" element={<AdminOrderDetailPage />} />
-                <Route path="reviews" element={<AdminReviewsPage />} />
-                <Route path="inquiries" element={<AdminInquiriesPage />} />
-                <Route path="members" element={<AdminMembersPage />} />
-                <Route path="members/:id" element={<AdminMemberDetailPage />} />
-                <Route path="coupons" element={<AdminCouponsPage />} />
-                <Route path="notifications" element={<AdminNotificationsPage />} />
-                <Route path="payments" element={<AdminPaymentsPage />} />
-                <Route path="costs" element={<AdminCostsPage />} />
-                <Route path="admins" element={<AdminAccountsPage />} />
-                <Route path="logs" element={<AdminLogsPage />} />
-                <Route path="my-password" element={<AdminMyPasswordPage />} />
-                <Route path="grades" element={<AdminGradesPage />} />
-                <Route path="terms" element={<AdminTermsPage />} />
-                <Route path="shipping" element={<AdminShippingPage />} />
-                <Route path="promotions" element={<AdminPromosPage />} />
-                <Route path="delivery-problems" element={<AdminDeliveryProblemsPage />} />
-                <Route path="delivery-problems/:id" element={<AdminDeliveryProblemPage />} />
-                <Route path="products" element={<AdminProductsPage />} />
-                <Route path="products/import" element={<AdminProductImportPage />} />
-                <Route path="categories" element={<AdminCategoriesPage />} />
-                <Route path="products/:id" element={<AdminProductEditPage />} />
-                <Route path="stock" element={<AdminStockPage />} />
-                <Route path="stock/:pid/:seq" element={<AdminMovesPage />} />
-                <Route path="receipts" element={<AdminReceiptsPage />} />
-                <Route path="receipts/:id" element={<AdminReceiptPage />} />
-                <Route path="nonsale" element={<AdminNonsalePage />} />
-                <Route path="stocktakes" element={<AdminStocktakesPage />} />
-                <Route path="stocktakes/:id" element={<AdminStocktakePage />} />
-                <Route path="*" element={<AdminHome />} />
-              </Routes>
-            </AdminLayout>
-          }
-        />
-      </Routes>
-    </AdminProvider>
   )
 }
 

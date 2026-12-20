@@ -194,7 +194,11 @@ export default function AdminOrderDetailPage() {
               <>
                 <dt>결제 수단</dt>
                 <dd>
-                  {h.payMethod === '간편결제' ? `간편결제 · ${h.cardName}` : `${h.cardName} ${h.maskedCardNo ?? ''} ${h.installmentMonths ? `${h.installmentMonths}개월` : '일시불'}`}
+                  {h.payMethod === '간편결제'
+                    ? `간편결제 · ${h.cardName ?? ''}`
+                    : h.payMethod === '카드'
+                      ? `${h.cardName ?? '카드'} ${h.maskedCardNo ?? ''} ${h.installmentMonths ? `${h.installmentMonths}개월` : '일시불'}`
+                      : h.payMethod}
                   {h.approvalNo && <span className="muted small"> · 승인 {h.approvalNo}</span>}
                 </dd>
               </>

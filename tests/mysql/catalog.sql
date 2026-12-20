@@ -9682,10 +9682,14 @@ INSERT INTO RELATED_PRODUCT (PRODUCT_ID, RELATED_PRODUCT_ID, RELATION_TYPE, SORT
 -- 판매 시작 (+ 일부 품절)
 UPDATE PRODUCT SET PRODUCT_STATUS = '판매중', UPDATED_AT = CREATED_AT WHERE PRODUCT_ID BETWEEN 1001 AND 1250;
 UPDATE PRODUCT SET PRODUCT_STATUS = '품절', UPDATED_AT = CREATED_AT WHERE PRODUCT_ID IN (1008, 1064, 1122, 1189, 1241);
--- 시험 상품(101~106) 대표 사진 경로를 사진으로 (판매중 상품의 대표 사진은 경로만 바꿀 수 있음)
+-- 시험 상품(101~107) 대표 사진 경로를 사진으로 (판매중 상품의 대표 사진은 경로만 바꿀 수 있음)
 UPDATE PRODUCT_IMAGE SET IMAGE_URL = 'https://images.unsplash.com/photo-1716541424935-e28adbd63ca3?w=800&h=1067&fit=crop&crop=entropy&q=80&auto=format' WHERE PRODUCT_ID = 101 AND IMAGE_TYPE = '대표' AND IMAGE_URL = '/img/TS001.jpg';
 UPDATE PRODUCT_IMAGE SET IMAGE_URL = 'https://images.unsplash.com/photo-1789110854331-6d3cabfef781?w=800&h=1067&fit=crop&crop=entropy&q=80&auto=format' WHERE PRODUCT_ID = 102 AND IMAGE_TYPE = '대표' AND IMAGE_URL = '/img/PT001.jpg';
 UPDATE PRODUCT_IMAGE SET IMAGE_URL = 'https://images.unsplash.com/photo-1773747608434-b58e044c4210?w=800&h=1067&fit=crop&crop=entropy&q=80&auto=format' WHERE PRODUCT_ID = 103 AND IMAGE_TYPE = '대표' AND IMAGE_URL = '/img/SK001.jpg';
 UPDATE PRODUCT_IMAGE SET IMAGE_URL = 'https://images.unsplash.com/photo-1775326521356-39f0ea9a2e5e?w=800&h=1067&fit=crop&crop=entropy&q=80&auto=format' WHERE PRODUCT_ID = 104 AND IMAGE_TYPE = '대표' AND IMAGE_URL = '/img/CP001.jpg';
 UPDATE PRODUCT_IMAGE SET IMAGE_URL = 'https://images.unsplash.com/photo-1781145822880-ab30339ac274?w=800&h=1067&fit=crop&crop=entropy&q=80&auto=format' WHERE PRODUCT_ID = 105 AND IMAGE_TYPE = '대표' AND IMAGE_URL = '/img/SH001.jpg';
 UPDATE PRODUCT_IMAGE SET IMAGE_URL = 'https://images.unsplash.com/photo-1721637222188-fa7bf56ceaf5?w=800&h=1067&fit=crop&crop=entropy&q=80&auto=format' WHERE PRODUCT_ID = 106 AND IMAGE_TYPE = '대표' AND IMAGE_URL = '/img/PT002.jpg';
+UPDATE PRODUCT_IMAGE SET IMAGE_URL = 'https://images.unsplash.com/photo-1642886513308-d21acc15057d?w=800&h=1067&fit=crop&crop=entropy&q=80&auto=format' WHERE PRODUCT_ID = 107 AND IMAGE_TYPE = '대표' AND IMAGE_URL = '/img/GF001.jpg';
+-- 시험 주문(flow.sql) 줄은 주문 당시 사진을 안 남겨 빈칸 → 그 상품 대표 사진으로 (화면에 회색 칸 대신)
+UPDATE ORDER_DETAIL D JOIN PRODUCT_IMAGE I ON I.PRODUCT_ID = D.PRODUCT_ID AND I.IMAGE_TYPE = '대표' AND I.IMAGE_SEQ = 1
+   SET D.IMAGE_URL = I.IMAGE_URL WHERE D.IMAGE_URL IS NULL AND D.PRODUCT_ID BETWEEN 101 AND 107;

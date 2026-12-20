@@ -7,7 +7,7 @@
 |---|---|
 | `docker-compose.yml` | `db` MySQL 8.4 · `app` 백엔드(`backend/Dockerfile`, demo 프로필) · `web` 화면(`frontend/Dockerfile`: React 빌드 + Caddy, HTTPS 자동) |
 | `initdb/shop.sql.gz` | 처음 켤 때 넣는 DB (스키마·트리거 258개·프로시저·이벤트·샘플 주문·상품 250개) |
-| `initdb/zz_demo_history.sql.gz` | 그다음 넣는 통계용 이력: 넣는 날 기준 **어제까지 90일** 회원 약 1,500명·주문 약 4,300건(취소·입금기한만료·반품·구매확정·후기·장바구니·로그인·비용) (`tools/demo/history.mjs`가 만듦) |
+| `initdb/zz_demo_history.sql.gz` | 그다음 넣는 통계용 이력: 넣는 날 기준 **어제까지 90일** 회원 약 1,500명·주문 약 4,300건(취소·입금기한만료·반품·구매확정·후기·장바구니·로그인·비용, 비회원 주문 약 6%, 배송 문제 60여 건) (`tools/demo/history.mjs`가 만듦) |
 | `Caddyfile` | 화면 파일은 바로 보여 주고 `/api`는 백엔드로. 인증서는 Let's Encrypt에서 자동 발급·갱신 |
 | `reset.sh` | 데모 데이터를 처음 상태로 (cron으로 매일) |
 | `make_dump.sh` | (내 PC) DB 설계·샘플을 바꿨을 때 `initdb/shop.sql.gz`·`zz_demo_history.sql.gz` 다시 만들기 (시험용 DB `shop`은 안 건드림) |

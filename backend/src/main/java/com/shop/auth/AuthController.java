@@ -106,6 +106,17 @@ public class AuthController {
         new SecurityContextLogoutHandler().logout(http, res, holder.getContext().getAuthentication());
     }
 
+    /**
+     * 화면이 처음 켤 때 로그인 상태만 확인 (손님이면 member: null, 200).
+     * /me는 "로그인 필요" 약속(401)을 그대로 두고, 손님 방문마다 브라우저 콘솔에 401이 찍히지 않게 따로 둠
+     */
+    @GetMapping("/session")
+    public Map<String, Object> session(@AuthenticationPrincipal LoginMember m) {
+        Map<String, Object> body = new HashMap<>();
+        body.put("member", m == null ? null : members.findProfile(m.memberId()));
+        return body;
+    }
+
     /** 지금 로그인한 회원 (없으면 401) */
     @GetMapping("/me")
     public MemberProfile me(@AuthenticationPrincipal LoginMember m) {

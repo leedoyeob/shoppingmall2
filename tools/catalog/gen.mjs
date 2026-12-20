@@ -88,6 +88,7 @@ const SAMPLES = [
   { id: 104, code: 'CP001', kind: '볼캡' },
   { id: 105, code: 'SH001', kind: '옥스포드 셔츠' },
   { id: 106, code: 'PT002', kind: '치노 팬츠' },
+  { id: 107, code: 'GF001', kind: '로고 에코백' },   // 사은품
 ].map((s) => {
   // 카탈로그 상품이 안 쓴 사진이 있으면 그것, 없으면 그 종류 마지막 사진
   const pick = PHOTOS[s.kind].find((x) => !used.has(x.id)) ?? PHOTOS[s.kind].at(-1)
@@ -170,9 +171,12 @@ SET @load_mode = 0;`)
   s.push(`-- 판매 시작 (+ 일부 품절)
 UPDATE PRODUCT SET PRODUCT_STATUS = '판매중', UPDATED_AT = CREATED_AT WHERE PRODUCT_ID BETWEEN 1001 AND ${1000 + products.length};
 UPDATE PRODUCT SET PRODUCT_STATUS = '품절', UPDATED_AT = CREATED_AT WHERE PRODUCT_ID IN (${products.filter((p) => p.soldOut).map((p) => p.id).join(', ')});`)
-  s.push('-- 시험 상품(101~106) 대표 사진 경로를 사진으로 (판매중 상품의 대표 사진은 경로만 바꿀 수 있음)')
+  s.push('-- 시험 상품(101~107) 대표 사진 경로를 사진으로 (판매중 상품의 대표 사진은 경로만 바꿀 수 있음)')
   for (const x of SAMPLES)
     s.push(`UPDATE PRODUCT_IMAGE SET IMAGE_URL = ${q(x.src)} WHERE PRODUCT_ID = ${x.id} AND IMAGE_TYPE = '대표' AND IMAGE_URL = ${q(`/img/${x.code}.jpg`)};`)
+  s.push(`-- 시험 주문(flow.sql) 줄은 주문 당시 사진을 안 남겨 빈칸 → 그 상품 대표 사진으로 (화면에 회색 칸 대신)
+UPDATE ORDER_DETAIL D JOIN PRODUCT_IMAGE I ON I.PRODUCT_ID = D.PRODUCT_ID AND I.IMAGE_TYPE = '대표' AND I.IMAGE_SEQ = 1
+   SET D.IMAGE_URL = I.IMAGE_URL WHERE D.IMAGE_URL IS NULL AND D.PRODUCT_ID BETWEEN 101 AND 107;`)
   fs.writeFileSync(SQL_FILE, s.join('\n') + '\n')
   return { products: products.length, options: optRows.length, images: imgRows.length, specs: specRows.length, related: relRows.length }
 }

@@ -5,6 +5,7 @@
 cd "$(dirname "$0")"
 bad=0
 for f in *_smoke.sh; do
+  [ "$f" = deploy_smoke.sh ] && continue   # 공개 데모 서버 주소로 따로 돌리는 것 (bash tests/api/deploy_smoke.sh https://...)
   bash reset_stock.sh "$1"
   out=$(bash "$f" "$1" 2>&1)
   last=$(echo "$out" | tail -1)

@@ -18,6 +18,8 @@ export const adminTempPassword = (password: string) => api<LoginStep>('/admin/au
 export const changeMyPassword = (current: string, password: string) => api<void>('/admin/auth/my-password', post({ current, password }))
 export const adminLogout = () => api<void>('/admin/auth/logout', post())
 export const fetchAdminMe = () => api<LoginAdmin>('/admin/auth/me')
+/** 로그인 전이면 null (401 없이) */
+export const fetchAdminSession = () => api<{ admin: LoginAdmin | null }>('/admin/auth/session').then((s) => s.admin)
 
 export const VIEWS = ['발송대기', '발송지연', '배송중', '반품교환', '환불지연', '주문접수', '상품준비중', '배송완료', '주문취소', '전체'] as const
 export type View = (typeof VIEWS)[number]
