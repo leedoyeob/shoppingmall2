@@ -12,7 +12,8 @@ import { fileURLToPath } from 'node:url'
 import { buildCatalog, rng } from '../catalog/catalog.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
-const R = rng(20261217)
+const RG = rng(20261217)
+const R = RG.next
 const DAYS = 90
 const DAY = 1440
 const SAFE = -15 // 발송·배송·취소·반품·후기 같은 뒷일은 "오늘 0시 15분 전"까지만 (언제 넣어도 미래 시각이 안 생기게)
@@ -68,7 +69,7 @@ const MESSAGES = [null, null, '문 앞에 놓아 주세요', '부재 시 경비�
 // ── 상품 인기도 (카탈로그 250개: 상의·하의가 더 잘 팔림, 몇 개는 특히 인기)
 const catalog = buildCatalog()
 const TOP_W = { TOP: 1.4, BOTTOM: 1.2, OUTER: 1.0, SHOES: 0.8, ACC: 0.7 }
-const order = [...catalog].sort(() => R() - 0.5)
+const order = RG.shuffle(catalog.filter((p) => p.options.some((o) => o.status === '판매중')))
 const productW = order.map((p, i) => [p, TOP_W[p.top] / Math.pow(i + 1, 0.75)])
 const pickProduct = () => wpick(productW)
 
@@ -76,7 +77,7 @@ const pickProduct = () => wpick(productW)
 const members = []
 function addMember(abs) { const m = { k: members.length + 1, ...makePerson(), abs, orders: 0, loyal: 0.3 + R() * 2.5 }; members.push(m); return m }
 for (let i = 0; i < 330; i++) addMember(-(int(91, 175) * DAY) + minuteOfDay())
-for (let d = DAYS - 1; d >= 0; d--) {
+for (let d = DAYS; d >= 1; d--) { // 어제까지 (오늘 날짜는 넣는 시각보다 뒤일 수 있어 비움)
   const joins = Math.round((9 + 7 * (1 - d / DAYS)) * (0.7 + R() * 0.6) * (d >= 21 && d <= 24 ? 1.8 : 1))
   for (let i = 0; i < joins; i++) addMember(-d * DAY + minuteOfDay())
 }
@@ -87,12 +88,12 @@ const orders = []
 const lines = []
 const extraCarts = []
 const logins = []
-const PAY = [['카드', 52], ['간편결제', 30], ['가상계좌', 9], ['계좌이체', 6], ['휴대폰', 3]]
+const PAY = [['카드', 55], ['간편결제', 33], ['가상계좌', 12]] // 앱이 받는 수단만 (계좌이체·휴대폰은 앱에 없음)
 const CARDS = [['C01', 20], ['C02', 18], ['C03', 14], ['C04', 16], ['C05', 8], ['C06', 9], ['C07', 6], ['C08', 9]]
 const CARD_BIN = { C01: '451842', C02: '540926', C03: '433290', C04: '536148', C05: '467309', C06: '405753', C07: '944541', C08: '625104' }
 const EASY = [['카카오페이', 45], ['네이버페이', 35], ['토스페이', 20]]
 const BANKS = ['004', '011', '020', '081', '088']
-const CARRIERS = [['04', 70], ['05', 15], ['08', 10], ['06', 5]]
+const CARRIERS = [['04', 70], ['05', 15], ['01', 10], ['06', 5]] // 계약 중인 택배사만 (롯데 08은 2026-06 계약 끝)
 const FAIL = [['카드거절', 4], ['한도초과', 3], ['사용자취소', 5], ['인증실패', 2]]
 const FAIL_TEXT = { 카드거절: '카드사 승인 거절', 한도초과: '한도 초과', 사용자취소: '결제창에서 취소', 인증실패: '본인 인증 실패' }
 
@@ -102,7 +103,7 @@ function nextShipSlot(payAbs) { // 오후 2시 전 결제는 그날 16~18시 발
   return (tod < 14 * 60 ? day : day + 1) * DAY + 16 * 60 + int(0, 120)
 }
 
-for (let d = DAYS - 1; d >= 0; d--) {
+for (let d = DAYS; d >= 1; d--) {
   const trend = 34 + 24 * (1 - d / DAYS)
   const promo = d >= 21 && d <= 24 ? 1.75 : 1 // 시즌 세일 나흘
   const count = Math.round(trend * promo * (0.78 + R() * 0.44))
@@ -134,13 +135,13 @@ for (let d = DAYS - 1; d >= 0; d--) {
     }
     // 결제
     if (method === '가상계좌') {
-      if (d === 0) o.va = 'pending' // 오늘 주문: 아직 입금 전 (기한 24시간)
-      else if (d === 1) { o.method = '카드'; o.card = wpick(CARDS); o.ctype = '신용'; o.inst = 0 } // 어제 주문은 넣는 시각에 따라 기한이 애매해서 카드로
+      // 어제 주문: 아직 입금 전 (기한 = 주문 + 24시간. 넣는 시각에 기한이 지났으면 앱의 자동취소 배치가 취소함)
+      if (d === 1) o.va = 'pending'
       else if (R() < 0.22) o.va = 'expired'
       else { o.va = 'paid'; o.payAbs = abs + int(20, 20 * 60) }
     } else o.payAbs = abs + int(1, 4)
-    if (o.payAbs != null && o.payAbs > SAFE && d > 0) o.payAbs = Math.min(o.payAbs, abs + 4)
-    if (o.va === 'paid' && o.payAbs > SAFE) o.payAbs = abs + int(1, 4)
+    if (o.payAbs != null) o.payAbs = Math.min(o.payAbs, Math.max(abs, -1)) // 결제가 오늘 0시를 넘지 않게
+    if (o.card) o.masked = CARD_BIN[o.card] + '******' + String(int(0, 9999)).padStart(4, '0')
     // 결제 뒤: 취소(카드·간편결제만, 발송 전) 또는 발송 → 배송완료 → 구매확정
     if (o.payAbs != null) {
       const ship = nextShipSlot(o.payAbs)
@@ -180,7 +181,8 @@ for (let d = DAYS - 1; d >= 0; d--) {
 // 반품 (배송완료 주문의 3.5%, 한 줄)
 const returns = []
 for (const o of orders) {
-  if (o.deliverAbs == null || R() >= 0.035) continue
+  // 카드·간편결제만 (입금 결제의 반품 환불은 고객이 환불 계좌를 1원 인증해야 해서 이력 데이터에서는 뺌)
+  if (o.deliverAbs == null || R() >= 0.035 || !(o.method === '카드' || o.method === '간편결제')) continue
   const req = o.deliverAbs + int(6 * 60, 5 * DAY)
   const pickShip = (Math.floor(req / DAY) + 1) * DAY + int(13 * 60, 17 * 60)
   const received = pickShip + DAY + int(-120, 180)
@@ -222,7 +224,7 @@ for (const l of lines) {
 // 사고 끝나지 않은 장바구니 담기 (전환 안 된 담기: 회원 70%, 비회원 30%)
 const converted = lines.filter((l) => l.cartAbs != null).length
 for (let i = 0; i < Math.round(converted * 1.6); i++) {
-  const abs = -int(0, DAYS - 1) * DAY + minuteOfDay()
+  const abs = -int(1, DAYS) * DAY + minuteOfDay()
   const joined = members.filter((m) => m.abs < abs)
   const asMember = R() < 0.7 && joined.length
   const p = pickProduct()
@@ -233,12 +235,12 @@ for (let i = 0; i < Math.round(converted * 1.6); i++) {
 // 둘러보기 로그인 (주문 없이) + 가끔 비밀번호 틀림
 for (const m of members) {
   const visits = Math.round(((0 - Math.max(m.abs, -DAYS * DAY)) / DAY / 7) * (0.4 + R() * 1.2))
-  for (let i = 0; i < visits; i++) {
+  for (let i = 0; i < visits && m.abs + 5 < -30; i++) {
     const abs = int(Math.max(m.abs + 5, -DAYS * DAY), -30)
     if (R() < 0.04) logins.push({ m: m.k, abs: abs - 1, ok: 0 })
     logins.push({ m: m.k, abs, ok: 1 })
   }
-  logins.push({ m: m.k, abs: m.abs + int(1, 5), ok: 1 }) // 가입 직후 첫 로그인
+  logins.push({ m: m.k, abs: Math.min(m.abs + int(1, 5), -1), ok: 1 }) // 가입 직후 첫 로그인
 }
 
 // 비용 계획: 광고비(거의 매일) · 포장재(1주마다). 택배운임·결제수수료·인건비는 SQL이 실제 데이터로 계산
@@ -264,7 +266,7 @@ SET NAMES utf8mb4 COLLATE utf8mb4_0900_as_cs;
 SET SESSION sql_mode = CONCAT(@@SESSION.sql_mode, ',PIPES_AS_CONCAT');
 DROP TABLE IF EXISTS DEMO_M, DEMO_O, DEMO_L, DEMO_R, DEMO_C, DEMO_G, DEMO_K;
 CREATE TABLE DEMO_M (k INT PRIMARY KEY, name VARCHAR(20), gender VARCHAR(2), birth DATE, login VARCHAR(30), email VARCHAR(60), phone VARCHAR(20), ab INT);
-CREATE TABLE DEMO_O (k INT PRIMARY KEY, m INT, ab INT, ch VARCHAR(10), entry VARCHAR(10), method VARCHAR(10), easy VARCHAR(10), card VARCHAR(5), ctype VARCHAR(4), inst INT,
+CREATE TABLE DEMO_O (k INT PRIMARY KEY, m INT, ab INT, ch VARCHAR(10), entry VARCHAR(10), method VARCHAR(10), easy VARCHAR(10), card VARCHAR(5), ctype VARCHAR(4), inst INT, masked VARCHAR(20),
   bank VARCHAR(5), carrier VARCHAR(5), zip VARCHAR(5), road VARCHAR(100), detail VARCHAR(50), msg VARCHAR(100), ip VARCHAR(45), fail VARCHAR(10), fail_text VARCHAR(50),
   va VARCHAR(10), pay_ab INT, cancel_ab INT, ship_ab INT, deliver_ab INT, confirm_ab INT, confirm_by VARCHAR(10));
 CREATE TABLE DEMO_L (o INT, n INT, p BIGINT, pref INT, qty INT, cart_ab INT, ret TINYINT, rv_rating INT, rv_text VARCHAR(200), rv_size VARCHAR(10), rv_h INT, rv_w INT, rv_ab INT, PRIMARY KEY (o, n));
@@ -273,8 +275,8 @@ CREATE TABLE DEMO_C (m INT, guest VARCHAR(30), p BIGINT, pref INT, qty INT, ch V
 CREATE TABLE DEMO_G (m INT, ab INT, ok TINYINT);
 CREATE TABLE DEMO_K (d INT, type VARCHAR(10), amount BIGINT, memo VARCHAR(100));`)
 bulk('DEMO_M', 'k, name, gender, birth, login, email, phone, ab', members, (m) => [m.k, q(m.name), q(m.gender), q(m.birth), q(m.login), q(m.email), q(m.phone), m.abs])
-bulk('DEMO_O', 'k, m, ab, ch, entry, method, easy, card, ctype, inst, bank, carrier, zip, road, detail, msg, ip, fail, fail_text, va, pay_ab, cancel_ab, ship_ab, deliver_ab, confirm_ab, confirm_by', orders, (o) => [
-  o.k, o.m, o.abs, q(o.ch), q(o.entry), q(o.method), q(o.easy), q(o.card), q(o.ctype), n(o.inst), q(o.bank), q(o.carrier), q(ADDRS[o.addr][0]), q(ADDRS[o.addr][1]), q(o.detail), q(o.msg), q(o.ip),
+bulk('DEMO_O', 'k, m, ab, ch, entry, method, easy, card, ctype, inst, masked, bank, carrier, zip, road, detail, msg, ip, fail, fail_text, va, pay_ab, cancel_ab, ship_ab, deliver_ab, confirm_ab, confirm_by', orders, (o) => [
+  o.k, o.m, o.abs, q(o.ch), q(o.entry), q(o.method), q(o.easy), q(o.card), q(o.ctype), n(o.inst), q(o.masked), q(o.bank), q(o.carrier), q(ADDRS[o.addr][0]), q(ADDRS[o.addr][1]), q(o.detail), q(o.msg), q(o.ip),
   q(o.fail), q(o.fail && FAIL_TEXT[o.fail]), q(o.va), n(o.payAbs), n(o.cancelAbs), n(o.shipAbs), n(o.deliverAbs), n(o.confirmAbs), q(o.confirmBy)])
 bulk('DEMO_L', 'o, n, p, pref, qty, cart_ab, ret, rv_rating, rv_text, rv_size, rv_h, rv_w, rv_ab', lines, (l) => [
   l.o, l.n, l.p, l.pref, l.qty, n(l.cartAbs), l.ret, n(l.review?.rating), q(l.review?.text), q(l.review?.size), n(l.review?.h), n(l.review?.w), n(l.review?.abs)])

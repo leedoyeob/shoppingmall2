@@ -7,9 +7,10 @@
 |---|---|
 | `docker-compose.yml` | `db` MySQL 8.4 · `app` 백엔드(`backend/Dockerfile`, demo 프로필) · `web` 화면(`frontend/Dockerfile`: React 빌드 + Caddy, HTTPS 자동) |
 | `initdb/shop.sql.gz` | 처음 켤 때 넣는 DB (스키마·트리거 258개·프로시저·이벤트·샘플 주문·상품 250개) |
+| `initdb/zz_demo_history.sql.gz` | 그다음 넣는 통계용 이력: 넣는 날 기준 **어제까지 90일** 회원 약 1,500명·주문 약 4,300건(취소·입금기한만료·반품·구매확정·후기·장바구니·로그인·비용) (`tools/demo/history.mjs`가 만듦) |
 | `Caddyfile` | 화면 파일은 바로 보여 주고 `/api`는 백엔드로. 인증서는 Let's Encrypt에서 자동 발급·갱신 |
 | `reset.sh` | 데모 데이터를 처음 상태로 (cron으로 매일) |
-| `make_dump.sh` | (내 PC) DB 설계·샘플을 바꿨을 때 `initdb/shop.sql.gz` 다시 만들기 (시험용 DB `shop`은 안 건드림) |
+| `make_dump.sh` | (내 PC) DB 설계·샘플을 바꿨을 때 `initdb/shop.sql.gz`·`zz_demo_history.sql.gz` 다시 만들기 (시험용 DB `shop`은 안 건드림) |
 | `.env.example` | 서버마다 다른 값 (도메인·DB 비밀번호·암호화 키) |
 
 ## 1. 서버 준비
@@ -69,7 +70,7 @@ chmod +x reset.sh
 (crontab -l 2>/dev/null; echo "0 4 * * * /opt/shoppingmall2/deploy/reset.sh >> /opt/shoppingmall2/deploy/reset.log 2>&1") | crontab -
 ```
 
-`.env`의 `DEMO_RESET` 문구가 맨 위 안내 띠에 보입니다. 초기화는 30초~1분, 그동안 사이트가 잠깐 멈춥니다.
+`.env`의 `DEMO_RESET` 문구가 맨 위 안내 띠에 보입니다. 초기화는 1~2분(이력 90일을 그날 기준으로 다시 넣음), 그동안 사이트가 잠깐 멈춥니다.
 
 ## 6. 고친 코드 반영
 
@@ -89,6 +90,16 @@ cd deploy && docker compose up -d --build app web   # 프로그램만
   - 막음: 데모 고객의 비밀번호·휴대폰 바꾸기·탈퇴, 데모 관리자 계정 고치기(비밀번호·인증 앱 초기화·상태·권한)·데모 고객 정지 → `403 DEMO_ACCOUNT`
   - 5분마다 되돌림: 비밀번호 찾기로 바뀐 비밀번호, 일부러 틀려서 잠긴 계정
   - 직접 가입한 계정·새로 만든 관리자는 다 됨
+
+## 통계 데모 이력 (`initdb/zz_demo_history.sql.gz`)
+
+관리자 통계 화면이 비어 보이지 않게, 넣는 날 기준 어제까지 90일 동안의 가상 회원·주문을 넣습니다. 매일 초기화하면 날짜가 그날 기준으로 다시 맞춰집니다.
+
+- 앱과 같은 규칙으로 넣음: 금액(브론즈 등급·배송비·반품 배송비 차감), 주문·결제·배송·재고·적립금 이력 글, 결제는 가짜 PG(`테스트PG`) 거래번호, 마지막에 등급 배치·통계 새로 고침
+- 빠르게 넣으려고 이관 모드(`docs/데이터_이관_절차.md`)로 한꺼번에 넣고, 행마다 표 전체를 훑는 검사 트리거 5개는 넣는 동안만 빼고 같은 검사를 한 번 돌린 뒤 원래대로(같은 순서) 되돌림
+- 다른 점: 이력 주문의 **주문자 연락처·이메일은 서버 암호화 키로 만든 값이 아니라 관리자 화면에 빈칸**(받는 사람 연락처는 보임), 결제수단은 앱이 받는 카드·간편결제·가상계좌만, 반품은 카드·간편결제 주문만, 택배사는 지금 계약 중인 곳만
+- 이력 회원은 로그인할 수 없음 (데모 계정은 위 버튼)
+- 시험: `bash tests/mysql/demo_history_check.sh` (복사본 DB에 넣어 보고 오류·점검·통계 표 = 원본 뷰를 확인)
 
 ## 보안 메모
 
