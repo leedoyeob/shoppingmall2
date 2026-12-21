@@ -133,6 +133,16 @@ R=$(call "$A" POST /api/orders/$NB/refund-account '{"bankCode":"004","accountNo"
 check "무통장: 코드 맞음 → 계좌 확인 (송금은 관리자)" 200 '"refunded":false' "$(call "$A" POST /api/orders/$NB/refund-account/verify '{"code":"'$(devcode "$R")'"}')"
 same "아직 요청 (송금 전)" "계좌환불/요청" "$(lastcancel $NB)"
 check "관리자 계좌 환불 목록: 전체 계좌번호" 200 '"accountReady":true,"bankName":"국민은행","accountNo":"123456789012"' "$(call "$J2" GET /api/admin/payments/refund-transfers)"
+check "목록: 고객이 만든 환불 · 내가 만든 것 아님" 200 '"madeBy":"고객 신청","madeByMe":false' "$(call "$J2" GET /api/admin/payments/refund-transfers)"
+# 요청·승인 분리 (12-21): 관리자가 만든 환불이라고 치고(반품 완료 때처럼 만든 사람 = admin02) 같은 관리자가 송금 완료 → DB가 막음
+MADE=$(SQL "SELECT CREATED_BY FROM PAYMENT_CANCEL WHERE PAYMENT_CANCEL_ID = $CID")
+same "만든 사람을 바꿔 규칙을 피할 수 없음 (-20035)" "1" "$(SQL "UPDATE PAYMENT_CANCEL SET CREATED_BY = 'admin01' WHERE PAYMENT_CANCEL_ID = $CID" | grep -c -- '-20035')"
+#   시험 준비만 이관 모드(@load_mode)로 바꿈 (이관 때만 쓰는 길, 앱은 쓰지 않음)
+SQL "SET @load_mode = 1; UPDATE PAYMENT_CANCEL SET CREATED_BY = 'admin02' WHERE PAYMENT_CANCEL_ID = $CID" > /dev/null
+check "목록: 내가 만든 환불로 보임" 200 '"madeBy":"admin02","madeByMe":true' "$(call "$J2" GET /api/admin/payments/refund-transfers)"
+check "만든 관리자가 직접 송금 완료 → 막음 (요청·승인 분리)" 409 '"code":"-20611".*다른 관리자가 승인' "$(call "$J2" POST /api/admin/payments/refund-transfers/$CID/done '{"transferNo":"TR-'$ID'-self"}')"
+same "막힌 뒤 그대로 요청" "계좌환불/요청" "$(lastcancel $NB)"
+SQL "SET @load_mode = 1; UPDATE PAYMENT_CANCEL SET CREATED_BY = '$MADE' WHERE PAYMENT_CANCEL_ID = $CID" > /dev/null
 check "송금번호 넣고 완료" 204 '' "$(call "$J2" POST /api/admin/payments/refund-transfers/$CID/done '{"transferNo":"TR-'$ID'"}')"
 same "결제취소 완료·송금번호·승인 관리자" "완료/TR-$ID/admin02 주문취소/결제취소 $S103" "$(SQL "SELECT CONCAT(CANCEL_STATUS, '/', REFUND_TRANSFER_NO, '/', REFUND_APPROVED_BY) FROM PAYMENT_CANCEL WHERE PAYMENT_CANCEL_ID = $CID") $(st $NB) $(stock 103)"
 check "두 번 완료 → 막음" 409 TRANSFER_STATE "$(call "$J2" POST /api/admin/payments/refund-transfers/$CID/done '{"transferNo":"TR-'$ID'-2"}')"

@@ -1,0 +1,1372 @@
+{
+ "date": "2026-12-21",
+ "db": "shopmut",
+ "seconds": 124,
+ "total": 126,
+ "killed": 125,
+ "survived": [],
+ "backstop": [
+  "-20542"
+ ],
+ "skipped": [],
+ "restoredOk": true,
+ "results": [
+  {
+   "code": "-20020",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_BANK_ACCOUNT_GUARD_I",
+    "TRG_BANK_ACCOUNT_GUARD_U"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20021",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_BANK_ACCOUNT_MIN_ACTIVE_U",
+    "TRG_BANK_ACCOUNT_MIN_ACTIVE_D"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20022",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "PR_CHECK_INST",
+    "TRG_FIN_INST_TYPE_LOCK",
+    "TRG_INST_ACCOUNT_USED"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20029",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_PAY_GUARD_I",
+    "TRG_PAY_GUARD_U"
+   ],
+   "got": "Duplicate entry '20261127-000003' for key 'PAYMENT.UQ_PAYMENT_ORDER'"
+  },
+  {
+   "code": "-20030",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_WEBHOOK_GUARD_I",
+    "TRG_WEBHOOK_GUARD_U"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20032",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_PAY_NO_DELETE",
+    "TRG_PD_NO_DELETE",
+    "TRG_PC_NO_DELETE",
+    "TRG_BDEPOSIT_NO_DELETE",
+    "TRG_WEBHOOK_NO_DELETE",
+    "TRG_RECON_NO_DELETE"
+   ],
+   "got": "Cannot delete or update a parent row: a foreign key constraint fails (`shopmut`."
+  },
+  {
+   "code": "-20040",
+   "result": "잡힘",
+   "cases": 3,
+   "failed": 3,
+   "where": [
+    "TRG_ORDERS_STATUS_FLOW"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20041",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_ODETAIL_STATUS_FLOW"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20042",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_CLAIM_STATUS_FLOW"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20043",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_ORDER_HISTORY_GUARD_U",
+    "TRG_ORDER_HISTORY_GUARD_D"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20044",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_CINSP_ROW_I",
+    "TRG_CINSP_ROW_U",
+    "TRG_CINSP_ROW_D"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20045",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_CINSP_ROW_I",
+    "TRG_CINSP_ROW_U",
+    "TRG_CINSP_ROW_D"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20046",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_PAY_ORDER_SUMS_I",
+    "TRG_PAY_ORDER_SUMS_U"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20047",
+   "result": "잡힘",
+   "cases": 2,
+   "failed": 2,
+   "where": [
+    "TRG_ODETAIL_CONFIRM_DELIVERED"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20101",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "CHK_DISPATCH_SET"
+   ],
+   "got": "-20108 CHK_DISPATCH_SET 출고 수량 초과: 출고 합계 ≤ 주문수량 − 취소수량"
+  },
+  {
+   "code": "-20108",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "CHK_DISPATCH_SET"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20121",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_DSP_ROW_I",
+    "TRG_DSP_ROW_U"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20122",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_DSP_ROW_I",
+    "TRG_DSP_ROW_U"
+   ],
+   "got": "Check constraint 'CK_DSP_SHIPPED' is violated."
+  },
+  {
+   "code": "-20123",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_DPI_ROW_I",
+    "TRG_DPI_ROW_U",
+    "TRG_DPI_ROW_D"
+   ],
+   "got": "-20108 CHK_DISPATCH_SET 출고 수량 초과: 출고 합계 ≤ 주문수량 − 취소수량"
+  },
+  {
+   "code": "-20124",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "CHK_DISPATCH_SET"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20125",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_SH_GUARD_I",
+    "TRG_SH_GUARD_U",
+    "TRG_SH_GUARD_D"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20126",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "PR_DP_ROW"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20127",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "PR_DP_ROW"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20128",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "PR_DP_ROW"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20129",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_SHIP_ADDR"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20131",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "CHK_DISPATCH_SET"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20132",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_OD_SHIPPED"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20136",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_DSP_ROW_I",
+    "TRG_DSP_ROW_U"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20141",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_SSC_ROW_I",
+    "TRG_SSC_ROW_U"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20148",
+   "result": "잡힘",
+   "cases": 2,
+   "failed": 2,
+   "where": [
+    "TRG_DSP_NOT_EMPTY",
+    "TRG_DSP_NOT_EMPTY_INS"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20301",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "PR_PUSE_CHECK"
+   ],
+   "got": "-20302 TRG_PUSE_RULES 차감 합계가 사용 금액을 넘음"
+  },
+  {
+   "code": "-20302",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "PR_PUSE_CHECK"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20303",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_MEMBER_STATUS_B"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20304",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_MEMBER_STATUS_A"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20305",
+   "result": "잡힘",
+   "cases": 3,
+   "failed": 3,
+   "where": [
+    "TRG_MCOUPON_ISSUE_B"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20306",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_MCOUPON_ISSUE_A"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20307",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_COUPON_FREEZE"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20308",
+   "result": "잡힘",
+   "cases": 2,
+   "failed": 2,
+   "where": [
+    "TRG_MCOUPON_STATUS_U"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20309",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_CHIST_GUARD_I",
+    "TRG_CHIST_GUARD_U",
+    "TRG_CHIST_GUARD_D"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20310",
+   "result": "잡힘",
+   "cases": 2,
+   "failed": 2,
+   "where": [
+    "TRG_CHIST_GUARD_I",
+    "TRG_CHIST_GUARD_U",
+    "TRG_CHIST_GUARD_D"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20311",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_AVH_GUARD_I",
+    "TRG_AVH_GUARD_U",
+    "TRG_AVH_GUARD_D"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20312",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_AVH_GUARD_I",
+    "TRG_AVH_GUARD_U",
+    "TRG_AVH_GUARD_D"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20313",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_AVR_LOCK"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20314",
+   "result": "잡힘",
+   "cases": 2,
+   "failed": 2,
+   "where": [
+    "TRG_MBA_RULES_I",
+    "TRG_MBA_RULES_U"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20315",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_MEMBER_WITHDRAWN_END"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20316",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_POINT_BALANCE"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20317",
+   "result": "잡힘",
+   "cases": 2,
+   "failed": 2,
+   "where": [
+    "TRG_AUTH_HISTORY_GUARD_U",
+    "TRG_AUTH_HISTORY_GUARD_D",
+    "TRG_GUEST_PHONE_AUTH_GUARD_U",
+    "TRG_GUEST_PHONE_AUTH_GUARD_D",
+    "TRG_LOGIN_HISTORY_GUARD_U",
+    "TRG_LOGIN_HISTORY_GUARD_D",
+    "TRG_MEMBER_HISTORY_GUARD_U",
+    "TRG_MEMBER_HISTORY_GUARD_D",
+    "TRG_POINT_HISTORY_GUARD_U",
+    "TRG_POINT_HISTORY_GUARD_D",
+    "TRG_TERMS_AGREEMENT_GUARD_U",
+    "TRG_TERMS_AGREEMENT_GUARD_D"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20318",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_MEMBER_POINT_GUARD"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20319",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_GUEST_PURGED_END"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20320",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_SOCIAL_UNLINK_END"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20321",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_MBA_DELETED_END"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20322",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_MCOUPON_MEMBER_OK"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20401",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_PRODUCT_RULES_I",
+    "TRG_PRODUCT_RULES_U"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20402",
+   "result": "잡힘",
+   "cases": 2,
+   "failed": 2,
+   "where": [
+    "TRG_PRODUCT_RULES_I",
+    "TRG_PRODUCT_RULES_U",
+    "TRG_PROMO_RULES_I",
+    "TRG_PROMO_RULES_U"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20403",
+   "result": "잡힘",
+   "cases": 2,
+   "failed": 2,
+   "where": [
+    "TRG_PRODUCT_RULES_I",
+    "TRG_PRODUCT_RULES_U",
+    "TRG_PROMO_RULES_I",
+    "TRG_PROMO_RULES_U"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20404",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_SIZE_SPEC_RULES_I",
+    "TRG_SIZE_SPEC_RULES_U"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20405",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_PRODUCT_HISTORY_GUARD_U",
+    "TRG_PRODUCT_HISTORY_GUARD_D"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20406",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_PHIST_STOCK_SYNC"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20407",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_OPTION_STOCK_GUARD"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20408",
+   "result": "잡힘",
+   "cases": 2,
+   "failed": 2,
+   "where": [
+    "TRG_PHIST_STOCK_SOURCE"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20409",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_PHIST_STOCK_SOURCE"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20410",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_RLINE_LOCK_U",
+    "TRG_RLINE_LOCK_D"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20411",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_RECEIPT_DONE"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20412",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_STOCKTAKE_DONE"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20413",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_SLINE_LOCK_U",
+    "TRG_SLINE_LOCK_D"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20414",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_NSH_SYNC"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20415",
+   "result": "잡힘",
+   "cases": 4,
+   "failed": 4,
+   "where": [
+    "TRG_NSH_SYNC"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20416",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_NS_REMAIN_GUARD_I",
+    "TRG_NS_REMAIN_GUARD_U"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20417",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_NSH_GUARD_U",
+    "TRG_NSH_GUARD_D"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20418",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_CATEGORY_CODE_LOCK"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20419",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_CATEGORY_NO_DELETE"
+   ],
+   "got": "Cannot delete or update a parent row: a foreign key constraint fails (`shopmut`."
+  },
+  {
+   "code": "-20420",
+   "result": "잡힘",
+   "cases": 3,
+   "failed": 3,
+   "where": [
+    "TRG_PRODUCT_MAIN_IMAGE_I",
+    "TRG_PRODUCT_MAIN_IMAGE_U"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20421",
+   "result": "잡힘",
+   "cases": 2,
+   "failed": 2,
+   "where": [
+    "TRG_IMAGE_MAIN_KEEP_D",
+    "TRG_IMAGE_MAIN_KEEP_U"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20422",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_INTEREST_SENT_END"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20423",
+   "result": "잡힘",
+   "cases": 2,
+   "failed": 2,
+   "where": [
+    "TRG_IMAGE_COLOR_I",
+    "TRG_IMAGE_COLOR_U"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20424",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_OPTION_COLOR_KEEP_U",
+    "TRG_OPTION_COLOR_KEEP_D"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20501",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_ORDERS_TERMS_I",
+    "TRG_ORDERS_TERMS_U"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20502",
+   "result": "잡힘",
+   "cases": 2,
+   "failed": 2,
+   "where": [
+    "PR_CHECK_COUPON_USE"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20503",
+   "result": "잡힘",
+   "cases": 2,
+   "failed": 2,
+   "where": [
+    "PR_CHECK_COUPON_USE"
+   ],
+   "got": "-20504 PR_CHECK_COUPON_USE 주문 시각이 쿠폰 사용 기간 밖"
+  },
+  {
+   "code": "-20504",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "PR_CHECK_COUPON_USE"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20505",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "PR_CHECK_COUPON_USE"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20506",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "PR_CHECK_COUPON_USE"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20507",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "PR_CHECK_COUPON_USE"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20508",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_REVIEW_ORDER_I",
+    "TRG_REVIEW_ORDER_U"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20509",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_REVIEW_ORDER_I",
+    "TRG_REVIEW_ORDER_U"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20510",
+   "result": "잡힘",
+   "cases": 3,
+   "failed": 3,
+   "where": [
+    "PR_CHECK_ACTIVE_ADMIN"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20511",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_ORDERS_GUEST_I",
+    "TRG_ORDERS_GUEST_U"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20512",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_ORDERS_OWNER_FIX"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20513",
+   "result": "잡힘",
+   "cases": 2,
+   "failed": 2,
+   "where": [
+    "TRG_CONSULT_OWNER_I",
+    "TRG_CONSULT_OWNER_U"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20515",
+   "result": "잡힘",
+   "cases": 2,
+   "failed": 2,
+   "where": [
+    "TRG_MCOUPON_ORDER"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20516",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_MCOUPON_ORDER"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20517",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_SHIPMENT_FROM_ORDER"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20518",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_ORDERS_RECEIVER_LOCK"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20519",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_PHIST_PAID_ONLY"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20521",
+   "result": "잡힘",
+   "cases": 3,
+   "failed": 3,
+   "where": [
+    "TRG_NOTI_RULES_I",
+    "TRG_NOTI_RULES_U"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20522",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_NOTI_RULES_I",
+    "TRG_NOTI_RULES_U"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20523",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_NOTI_RULES_I",
+    "TRG_NOTI_RULES_U"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20524",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_NOTI_RULES_I",
+    "TRG_NOTI_RULES_U"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20525",
+   "result": "잡힘",
+   "cases": 3,
+   "failed": 3,
+   "where": [
+    "TRG_NOTI_RULES_I",
+    "TRG_NOTI_RULES_U"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20526",
+   "result": "잡힘",
+   "cases": 2,
+   "failed": 2,
+   "where": [
+    "TRG_NOTI_RULES_I",
+    "TRG_NOTI_RULES_U"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20527",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_NOTI_RULES_I",
+    "TRG_NOTI_RULES_U"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20528",
+   "result": "잡힘",
+   "cases": 2,
+   "failed": 1,
+   "where": [
+    "TRG_NOTI_RULES_I",
+    "TRG_NOTI_RULES_U"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20529",
+   "result": "잡힘",
+   "cases": 3,
+   "failed": 3,
+   "where": [
+    "TRG_AVR_ORDER_I",
+    "TRG_AVR_ORDER_U"
+   ],
+   "got": "Check constraint 'CK_AVR_OWNER' is violated."
+  },
+  {
+   "code": "-20530",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_AVR_ORDER_I",
+    "TRG_AVR_ORDER_U"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20531",
+   "result": "잡힘",
+   "cases": 4,
+   "failed": 4,
+   "where": [
+    "TRG_RFA_RULES_I",
+    "TRG_RFA_RULES_U",
+    "TRG_RFA_RULES_D"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20532",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_RFA_RULES_I",
+    "TRG_RFA_RULES_U",
+    "TRG_RFA_RULES_D"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20533",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_RFA_RULES_I",
+    "TRG_RFA_RULES_U",
+    "TRG_RFA_RULES_D"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20534",
+   "result": "잡힘",
+   "cases": 2,
+   "failed": 2,
+   "where": [
+    "TRG_PC_REFUND_ACCOUNT_I",
+    "TRG_PC_REFUND_ACCOUNT_U"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20535",
+   "result": "잡힘",
+   "cases": 4,
+   "failed": 3,
+   "where": [
+    "TRG_NOTI_RULES_I",
+    "TRG_NOTI_RULES_U"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20536",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_NOTI_RULES_I",
+    "TRG_NOTI_RULES_U"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20537",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_NOTI_RULES_I",
+    "TRG_NOTI_RULES_U"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20538",
+   "result": "잡힘",
+   "cases": 2,
+   "failed": 2,
+   "where": [
+    "TRG_CINSP_PICKUP_I",
+    "TRG_CINSP_PICKUP_U"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20539",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_PHIST_CLAIM_SOURCE"
+   ],
+   "got": "Duplicate entry '1-1' for key 'PRODUCT_HISTORY.UX_PHIST_RESTOCK'"
+  },
+  {
+   "code": "-20540",
+   "result": "잡힘",
+   "cases": 2,
+   "failed": 2,
+   "where": [
+    "TRG_PHIST_CLAIM_SOURCE"
+   ],
+   "got": "Duplicate entry '교환차감-2' for key 'PRODUCT_HISTORY.UX_PHIST_CLAIM'"
+  },
+  {
+   "code": "-20541",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_NSH_CLAIM_SOURCE"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20542",
+   "result": "2중방어",
+   "cases": 2,
+   "failed": 0,
+   "where": [
+    "TRG_NOTI_RETRY_SELF_I",
+    "TRG_NOTI_RETRY_SELF_U"
+   ]
+  },
+  {
+   "code": "-20601",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_COSTH_GUARD_U",
+    "TRG_COSTH_GUARD_D"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20602",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "PR_COST_WHO"
+   ],
+   "got": "-20603 PR_COST 권한 없음: 재직 중이고 비용관리 처리 권한이 있는 관리자만 ()"
+  },
+  {
+   "code": "-20603",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "PR_COST_WHO"
+   ],
+   "got": "-20510 TRG_COST_ADMIN 기타비용 입력관리자: 재직 중인 사람 관리자만"
+  },
+  {
+   "code": "-20604",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_COST_GUARD_I",
+    "TRG_COST_GUARD_U",
+    "TRG_COST_GUARD_D",
+    "PR_COST_UPDATE"
+   ],
+   "got": "OK"
+  },
+  {
+   "code": "-20605",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "PR_COST_UPDATE",
+    "PR_COST_CANCEL"
+   ],
+   "got": "Check constraint 'CK_COST_CANCEL' is violated."
+  },
+  {
+   "code": "-20606",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "PR_COST_UPDATE",
+    "PR_COST_CANCEL"
+   ],
+   "got": "Check constraint 'CK_COSTH_VALUES' is violated."
+  },
+  {
+   "code": "-20607",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "PR_COST_CANCEL"
+   ],
+   "got": "-20604 TRG_COST_GUARD 취소된 비용은 고치지 않음 (새로 등록)"
+  },
+  {
+   "code": "-20608",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_COST_GUARD_I",
+    "TRG_COST_GUARD_U",
+    "TRG_COST_GUARD_D"
+   ],
+   "got": "-20609 TRG_COST_GUARD 직접 변경 금지: PR_COST_ADD / UPDATE_COST / CANCEL_COST로만"
+  },
+  {
+   "code": "-20610",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_SRL_GUARD"
+   ],
+   "got": "Check constraint 'CK_SRL_ERROR' is violated."
+  },
+  {
+   "code": "-20611",
+   "result": "잡힘",
+   "cases": 1,
+   "failed": 1,
+   "where": [
+    "TRG_PC_GUARD_U"
+   ],
+   "got": "Check constraint 'CK_PC_APPROVER' is violated."
+  }
+ ]
+}

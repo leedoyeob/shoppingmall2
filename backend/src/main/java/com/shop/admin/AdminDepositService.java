@@ -33,6 +33,8 @@ public class AdminDepositService {
     private final AdminMapper admins;
     private final AdminActor actor;
     private final FieldCrypto crypto;
+    private final com.shop.order.PgReconcileService reconciler;
+    private final com.shop.order.ReconMapper recons;
 
     // ── 무통장 입금 확인
 
@@ -74,13 +76,14 @@ public class AdminDepositService {
     // ── 계좌 환불 (무통장입금)
 
     public record TransferView(long paymentCancelId, String orderNo, String ordererName, long amount, LocalDateTime requestedAt,
-                               LocalDateTime refundDueDate, boolean accountReady, String bankName, String accountNo, String holderName) {
+                               LocalDateTime refundDueDate, boolean accountReady, String bankName, String accountNo, String holderName,
+                               String madeBy, boolean madeByMe) {
     }
 
     public List<TransferView> transfers(LoginAdmin a, String ip) {
         a.requireView("결제");
         boolean full = a.canDo("결제");   // 송금할 사람만 전체 번호를 봄
-        List<TransferView> rows = deposits.findTransferQueue().stream().map(r -> view(r, full)).toList();
+        List<TransferView> rows = deposits.findTransferQueue().stream().map(r -> view(r, full, a.adminId())).toList();
         if (full && rows.stream().anyMatch(TransferView::accountReady)) {
             actor.run(a.adminId(), ip, () -> admins.insertLog(a.adminId(), "조회", "결제", "환불계좌", "계좌환불 목록", rows.size(), ip));
         }
@@ -117,7 +120,33 @@ public class AdminDepositService {
         return h;
     }
 
-    private TransferView view(DepositMapper.TransferRow r, boolean full) {
+    /** PG 대사: 마지막 실행 결과 + 미처리 수 + 목록 (status: 미처리 · 불일치 · 전체) */
+    public record ReconView(com.shop.order.PgReconcileService.Summary last, com.shop.order.ReconMapper.Counts counts,
+                            List<com.shop.order.ReconMapper.ReconRow> rows) {
+    }
+
+    public ReconView recon(LoginAdmin a, String status) {
+        a.requireView("결제");
+        return new ReconView(reconciler.last(), recons.counts(), recons.list(status == null ? "미처리" : status));
+    }
+
+    public com.shop.order.PgReconcileService.Summary runRecon(LoginAdmin a, String ip) {
+        a.requireDo("결제");
+        var s = reconciler.run(a.adminId());
+        actor.run(a.adminId(), ip, () -> admins.insertLog(a.adminId(), "등록", "결제", "PG대사", "실행", null, ip));
+        return s;
+    }
+
+    /** 안 맞은 줄을 확인·조치했다고 닫음 (메모 필수, 닫은 줄은 DB가 못 고치게 막음 -20031) */
+    public void resolveRecon(LoginAdmin a, long id, String memo, String ip) {
+        a.requireDo("결제");
+        actor.run(a.adminId(), ip, () -> {
+            if (recons.resolve(id, memo, a.adminId()) != 1) throw new com.shop.common.AppException(org.springframework.http.HttpStatus.CONFLICT, "RECON_DONE", "이미 처리됐거나 없는 대사 줄입니다.");
+            admins.insertLog(a.adminId(), "수정", "결제", "PG대사", String.valueOf(id), null, ip);
+        });
+    }
+
+    private TransferView view(DepositMapper.TransferRow r, boolean full, String me) {
         String no = null;
         if (r.accountNoEnc() != null) {
             String plain = crypto.decrypt(r.accountNoEnc());
@@ -125,7 +154,15 @@ public class AdminDepositService {
             else no = full ? plain : "*".repeat(Math.max(0, plain.length() - 4)) + plain.substring(Math.max(0, plain.length() - 4));
         }
         return new TransferView(r.paymentCancelId(), r.orderNo(), r.ordererName(), r.amount(), r.requestedAt(), r.refundDueDate(),
-                r.accountReady(), r.bankName(), no, r.holderName());
+                r.accountReady(), r.bankName(), no, r.holderName(), madeBy(r.createdBy()), me.equals(r.createdBy()));
+    }
+
+    /** 누가 만든 환불인지 (화면용): 고객 신청 · 시스템 · 관리자 아이디. 만든 관리자는 송금 승인 못 함 (요청·승인 분리, DB -20611) */
+    private static String madeBy(String createdBy) {
+        if (createdBy == null) return "-";
+        if (createdBy.startsWith("member:") || createdBy.startsWith("guest:")) return "고객 신청";
+        if ("SYSTEM".equals(createdBy)) return "시스템";
+        return createdBy;
     }
 
     private static AppException bad(String m) {

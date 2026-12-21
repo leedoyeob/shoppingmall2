@@ -200,7 +200,8 @@ public interface DepositMapper {
     // ── 관리자: 계좌로 직접 보내는 환불 (무통장입금)
 
     record TransferRow(long paymentCancelId, String orderNo, String ordererName, long amount, LocalDateTime requestedAt,
-                       LocalDateTime refundDueDate, boolean accountReady, String bankName, String accountNoEnc, String holderName) {
+                       LocalDateTime refundDueDate, boolean accountReady, String bankName, String accountNoEnc, String holderName,
+                       String createdBy) {
     }
 
     List<TransferRow> findTransferQueue();

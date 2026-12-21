@@ -4,7 +4,10 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
+import java.time.LocalDateTime;
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ThreadLocalRandom;
 
 /**
@@ -16,6 +19,10 @@ import java.util.concurrent.ThreadLocalRandom;
 @Slf4j
 @Component
 public class FakePgClient implements PgClient {
+
+    /** 가짜 PG가 기억하는 거래 (대사용). 메모리라 서버를 다시 켜면 비고, ledgerSince도 그때로 */
+    private final List<PgTx> ledger = new CopyOnWriteArrayList<>();
+    private final LocalDateTime startedAt = LocalDateTime.now();
 
     private final java.util.concurrent.atomic.AtomicLong approveMillis = new java.util.concurrent.atomic.AtomicLong();
 
@@ -58,6 +65,7 @@ public class FakePgClient implements PgClient {
         }
         String approvalNo = String.format("%08d", ThreadLocalRandom.current().nextInt(100_000_000));
         log.info("가짜 PG 승인 order={} amount={} tid={}", orderNo, amount, tid);
+        ledger.add(new PgTx("승인", tid, null, approvalNo, orderNo, amount, LocalDateTime.now()));
         if (cardCompanyCode == null) return new Approval(tid, approvalNo, null, null, null, "0000");   // 간편결제: 카드 정보 없음
         String masked = "9410" + "********" + String.format("%04d", ThreadLocalRandom.current().nextInt(10_000));
         return new Approval(tid, approvalNo, masked, "신용", null, "0000");
@@ -79,6 +87,33 @@ public class FakePgClient implements PgClient {
         }
         String cancelTid = "FAKEC-" + UUID.randomUUID().toString().replace("-", "").substring(0, 20);
         log.info("가짜 PG 승인취소 tid={} amount={} reason={} cancelTid={}", pgTid, amount, reason, cancelTid);
+        ledger.add(new PgTx("취소", cancelTid, pgTid, null, null, amount, LocalDateTime.now()));
         return cancelTid;
+    }
+
+    @Override
+    public List<PgTx> transactions(LocalDateTime from, LocalDateTime to) {
+        return ledger.stream().filter(t -> !t.at().isBefore(from) && t.at().isBefore(to)).toList();
+    }
+
+    @Override
+    public LocalDateTime ledgerSince() {
+        return startedAt;
+    }
+
+    // ── 시험용 (DevPgController, local에서만): 대사가 잡아야 할 사고를 만들어 냄
+
+    /** 승인은 됐는데 우리 서버가 기록하기 전에 죽은 것처럼: PG 쪽에만 승인을 남김 (minutesAgo 전 시각으로) */
+    public String orphanApproval(String orderNo, long amount, int minutesAgo) {
+        String tid = "FAKE-" + UUID.randomUUID().toString().replace("-", "").substring(0, 20);
+        LocalDateTime at = LocalDateTime.now().minusMinutes(Math.max(0, minutesAgo));
+        ledger.add(new PgTx("승인", tid, null, String.format("%08d", ThreadLocalRandom.current().nextInt(100_000_000)), orderNo, amount, at));
+        log.info("가짜 PG: 우리 기록 없는 승인 만듦 (시험) order={} amount={} tid={}", orderNo, amount, tid);
+        return tid;
+    }
+
+    /** 우리는 승인으로 아는데 PG에는 없는 것처럼: PG 쪽 기록에서 그 거래를 지움 */
+    public boolean forget(String tid) {
+        return ledger.removeIf(t -> t.tid().equals(tid));
     }
 }

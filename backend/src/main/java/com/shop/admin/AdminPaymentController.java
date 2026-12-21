@@ -56,6 +56,25 @@ public class AdminPaymentController {
         service.transferDone(a, paymentCancelId, b.transferNo(), ClientInfo.ip(http));
     }
 
+    @GetMapping("/recon")
+    public AdminDepositService.ReconView recon(@AuthenticationPrincipal LoginAdmin a, @RequestParam(required = false) String status) {
+        return service.recon(a, status);
+    }
+
+    @PostMapping("/recon/run")
+    public com.shop.order.PgReconcileService.Summary runRecon(@AuthenticationPrincipal LoginAdmin a, HttpServletRequest http) {
+        return service.runRecon(a, ClientInfo.ip(http));
+    }
+
+    public record ResolveBody(@NotBlank(message = "어떻게 확인·조치했는지 적어 주세요.") @Size(max = 500) String memo) {
+    }
+
+    @PostMapping("/recon/{id}/resolve")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void resolveRecon(@AuthenticationPrincipal LoginAdmin a, @PathVariable long id, @Valid @RequestBody ResolveBody b, HttpServletRequest http) {
+        service.resolveRecon(a, id, b.memo(), ClientInfo.ip(http));
+    }
+
     @GetMapping("/webhooks")
     public List<DepositMapper.WebhookRow> webhooks(@AuthenticationPrincipal LoginAdmin a, @RequestParam(required = false) String status) {
         return service.webhooks(a, status);

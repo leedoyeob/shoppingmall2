@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
-  confirmDeposit, fetchDepositWaiting, fetchRefundTransfers, fetchWebhooks, finishRefundTransfer, retryWebhook,
-  type DepositWaiting, type PgWebhook, type RefundTransfer,
+  confirmDeposit, fetchDepositWaiting, fetchRecon, fetchRefundTransfers, fetchWebhooks, finishRefundTransfer, resolveRecon, retryWebhook, runRecon,
+  type DepositWaiting, type PgWebhook, type ReconRow, type ReconView, type RefundTransfer,
 } from '../api/adminPayments'
 import { when } from '../api/orders'
 import { msg, won } from './adminFormat'
@@ -12,6 +12,7 @@ const TABS = [
   ['deposits', '무통장 입금 확인'],
   ['transfers', '계좌 환불 송금'],
   ['webhooks', 'PG 알림'],
+  ['recon', 'PG 대사'],
 ] as const
 
 /**
@@ -51,6 +52,7 @@ export default function AdminPaymentsPage() {
       {tab === 'deposits' && <Deposits canDo={canDo} onDone={setDone} />}
       {tab === 'transfers' && <Transfers canDo={canDo} onDone={setDone} />}
       {tab === 'webhooks' && <Webhooks canDo={canDo} onDone={setDone} />}
+      {tab === 'recon' && <Recon canDo={canDo} onDone={setDone} />}
     </>
   )
 }
@@ -194,7 +196,7 @@ function Transfers({ canDo, onDone }: { canDo: boolean; onDone: (m: string) => v
   if (!rows) return <p className="muted">{error ?? '불러오는 중…'}</p>
   return (
     <>
-      <p className="muted small">무통장입금 주문의 환불입니다. 은행에서 고객 계좌로 보낸 뒤 은행 송금번호를 넣어 완료하세요. 계좌가 아직 없으면 고객이 주문 상세에서 1원 인증을 해야 합니다.</p>
+      <p className="muted small">무통장입금 주문의 환불입니다. 은행에서 고객 계좌로 보낸 뒤 은행 송금번호를 넣어 완료하세요. 계좌가 아직 없으면 고객이 주문 상세에서 1원 인증을 해야 합니다. 관리자가 만든 환불은 <b>만든 사람이 아닌 다른 관리자</b>가 송금을 승인합니다.</p>
       {error && <p className="error">{error}</p>}
       {rows.length === 0 ? (
         <p className="muted">보낼 계좌 환불이 없습니다.</p>
@@ -216,7 +218,7 @@ function Transfers({ canDo, onDone }: { canDo: boolean; onDone: (m: string) => v
                 <td>
                   <Link to={`/admin/orders/${r.orderNo}`}>{r.orderNo}</Link>
                   <br />
-                  <span className="muted small">{when(r.requestedAt)} 요청</span>
+                  <span className="muted small">{when(r.requestedAt)} 요청 · {r.madeBy}</span>
                 </td>
                 <td>{r.ordererName ?? '-'}</td>
                 <td className="num">{won(r.amount)}</td>
@@ -233,7 +235,8 @@ function Transfers({ canDo, onDone }: { canDo: boolean; onDone: (m: string) => v
                 </td>
                 <td>{when(r.refundDueDate, false)}</td>
                 <td>
-                  {canDo && r.accountReady && (
+                  {canDo && r.accountReady && r.madeByMe && <span className="muted small">내가 만든 환불 · 다른 관리자가 승인</span>}
+                  {canDo && r.accountReady && !r.madeByMe && (
                     <div className="inline-form">
                       <input
                         placeholder="은행 송금번호"
@@ -332,6 +335,157 @@ function Webhooks({ canDo, onDone }: { canDo: boolean; onDone: (m: string) => vo
                       다시 처리
                     </button>
                   )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </>
+  )
+}
+
+const RECON_FILTERS = ['미처리', '불일치', '전체'] as const
+
+/** PG 대사: 결제 회사에만 있는 승인은 자동 승인취소, 금액이 다르거나 결제 회사에 없는 것은 여기서 확인하고 메모와 함께 닫음 */
+function Recon({ canDo, onDone }: { canDo: boolean; onDone: (m: string) => void }) {
+  const [status, setStatus] = useState<string>('미처리')
+  const [view, setView] = useState<ReconView | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [version, setVersion] = useState(0)
+  const [busy, setBusy] = useState(false)
+  const [editing, setEditing] = useState<number | null>(null)
+  const [memo, setMemo] = useState('')
+
+  useEffect(() => {
+    fetchRecon(status).then(setView).catch((e) => setError(msg(e)))
+  }, [status, version])
+
+  async function run() {
+    setBusy(true)
+    setError(null)
+    try {
+      const s = await runRecon()
+      onDone(
+        `대사 끝: 결제 회사 거래 ${s.pgTx}건 · 일치 ${s.matched} · 자동 취소 ${s.autoCanceled} · 확인 필요 ${s.needCheck + s.mismatched}` +
+          (s.waiting > 0 ? ` · 처리 중이라 다음에 ${s.waiting}` : ''),
+      )
+      setVersion((v) => v + 1)
+    } catch (e) {
+      setError(msg(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function resolve(r: ReconRow) {
+    setBusy(true)
+    setError(null)
+    try {
+      await resolveRecon(r.id, memo)
+      onDone(`대사 ${r.id}번을 처리완료로 닫았습니다.`)
+      setEditing(null)
+      setMemo('')
+      setVersion((v) => v + 1)
+    } catch (e) {
+      setError(msg(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const last = view?.last
+  return (
+    <>
+      <p className="muted small">
+        결제 회사 거래 목록과 우리 결제·환불 기록을 30분마다 맞춥니다. 결제 회사에만 있는 승인(승인 뒤 서버가 기록하지 못한 결제)은 자동으로 승인취소하고, 금액이 다르거나
+        결제 회사에 없는 것은 여기서 확인한 뒤 메모와 함께 닫습니다. 닫은 줄은 고칠 수 없습니다.
+      </p>
+      <div className="admin-filters">
+        {RECON_FILTERS.map((s) => (
+          <button key={s} type="button" className={`chip${status === s ? ' on' : ''}`} onClick={() => setStatus(s)}>
+            {s}
+            {s === '미처리' && view ? ` ${view.counts.unresolved}` : ''}
+          </button>
+        ))}
+        {canDo && (
+          <button type="button" className="small-btn" onClick={run} disabled={busy}>
+            지금 대사
+          </button>
+        )}
+      </div>
+      <p className="muted small">
+        {last
+          ? `마지막 대사 ${when(last.ranAt)} (${last.by === 'SYSTEM' ? '자동' : last.by}) · 결제 회사 거래 ${last.pgTx}건 · 일치 ${last.matched} · 자동 취소 ${last.autoCanceled} · 확인 필요 ${last.needCheck + last.mismatched}`
+          : '서버가 켜진 뒤 아직 대사를 돌리지 않았습니다.'}
+        {view && ` · 오늘 일치 ${view.counts.matchedToday}건`}
+      </p>
+      {error && <p className="error">{error}</p>}
+      {!view ? (
+        <p className="muted">불러오는 중…</p>
+      ) : view.rows.length === 0 ? (
+        <p className="muted">{status === '미처리' ? '확인할 것이 없습니다.' : '대사 기록이 없습니다.'}</p>
+      ) : (
+        <table className="admin-table">
+          <thead>
+            <tr>
+              <th>거래일</th>
+              <th>종류</th>
+              <th>주문</th>
+              <th className="num">결제 회사</th>
+              <th className="num">우리</th>
+              <th>결과</th>
+              <th>설명</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {view.rows.map((r) => (
+              <tr key={r.id}>
+                <td className="small">{r.settlementDate.slice(0, 10)}</td>
+                <td className="small">
+                  {r.txType}
+                  <br />
+                  <span className="muted">{r.pgTid}</span>
+                </td>
+                <td>{r.orderNo ? <Link to={`/admin/orders/${r.orderNo}`}>{r.orderNo}</Link> : '-'}</td>
+                <td className="num">{r.pgAmount == null ? '없음' : won(r.pgAmount)}</td>
+                <td className="num">{r.ourAmount == null ? '없음' : won(r.ourAmount)}</td>
+                <td className={r.status === '미처리' ? 'error' : ''}>
+                  {r.result}
+                  <br />
+                  <span className="muted small">
+                    {r.status}
+                    {r.processedAt && r.updatedBy !== 'SYSTEM' && r.result !== '일치' ? ` · ${r.updatedBy}` : ''}
+                  </span>
+                </td>
+                <td className="small">{r.memo ?? ''}</td>
+                <td>
+                  {canDo && r.status === '미처리' &&
+                    (editing === r.id ? (
+                      <span className="inline-form">
+                        <input
+                          value={memo}
+                          maxLength={500}
+                          placeholder="확인·조치 내용"
+                          onChange={(e) => setMemo(e.target.value)}
+                        />
+                        <button type="button" className="small-btn" onClick={() => resolve(r)} disabled={busy || !memo.trim()}>
+                          닫기
+                        </button>
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        className="small-btn"
+                        onClick={() => {
+                          setEditing(r.id)
+                          setMemo('')
+                        }}
+                      >
+                        확인 처리
+                      </button>
+                    ))}
                 </td>
               </tr>
             ))}

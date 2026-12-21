@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!-- PG 대사. 규칙(일치는 승인된 같은 거래번호·같은 금액만, 결과별 연결, 처리완료는 고칠 수 없음, 같은 거래 두 줄 금지)은 DB가 봄
+     (CK_RECON_*, TRG_RECON_GUARD_I/U -20036·-20031, UQ_RECON_TX) -->
+<mapper namespace="com.shop.order.ReconMapper">
+
+    <select id="findDetailByTid" resultType="com.shop.order.ReconMapper$DetailRef">
+        SELECT D.PAYMENT_DETAIL_ID, D.APPROVAL_STATUS, D.PAY_AMOUNT, P.ORDER_NO
+          FROM PAYMENT_DETAIL D JOIN PAYMENT P ON P.PAYMENT_ID = D.PAYMENT_ID
+         WHERE D.PG_TID = #{tid}
+         ORDER BY D.PAYMENT_DETAIL_ID DESC LIMIT 1
+    </select>
+
+    <select id="findCancelByTid" resultType="com.shop.order.ReconMapper$CancelRef">
+        SELECT PAYMENT_CANCEL_ID, CANCEL_STATUS, CANCEL_AMOUNT FROM PAYMENT_CANCEL WHERE PG_CANCEL_TID = #{tid} LIMIT 1
+    </select>
+
+    <select id="countRecon" resultType="int">
+        SELECT COUNT(*) FROM PG_RECONCILIATION WHERE PG_PROVIDER = #{provider} AND TX_TYPE = #{type} AND PG_TID = #{tid}
+    </select>
+
+    <select id="ourApprovals" resultType="com.shop.order.ReconMapper$OurApproval">
+        SELECT D.PAYMENT_DETAIL_ID, D.PG_TID, D.PAY_AMOUNT, D.APPROVED_AT
+          FROM PAYMENT_DETAIL D
+         WHERE D.PG_PROVIDER = #{provider} AND D.PAY_METHOD IN ('카드', '간편결제') AND D.APPROVAL_STATUS = '승인'
+           AND D.PG_TID IS NOT NULL AND D.APPROVED_AT &gt;= #{from} AND D.APPROVED_AT &lt; #{to}
+           AND NOT EXISTS (SELECT 1 FROM PG_RECONCILIATION R WHERE R.PG_PROVIDER = #{provider} AND R.TX_TYPE = '승인' AND R.PG_TID = D.PG_TID)
+         ORDER BY D.APPROVED_AT LIMIT 1000
+    </select>
+
+    <select id="ourCancels" resultType="com.shop.order.ReconMapper$OurCancel">
+        SELECT C.PAYMENT_CANCEL_ID, C.PG_CANCEL_TID, C.CANCEL_AMOUNT, C.CANCELED_AT
+          FROM PAYMENT_CANCEL C JOIN PAYMENT_DETAIL D ON D.PAYMENT_DETAIL_ID = C.PAYMENT_DETAIL_ID
+         WHERE D.PG_PROVIDER = #{provider} AND C.CANCEL_METHOD = 'PG취소' AND C.CANCEL_STATUS = '완료'
+           AND C.PG_CANCEL_TID IS NOT NULL AND C.CANCELED_AT &gt;= #{from} AND C.CANCELED_AT &lt; #{to}
+           AND NOT EXISTS (SELECT 1 FROM PG_RECONCILIATION R WHERE R.PG_PROVIDER = #{provider} AND R.TX_TYPE = '취소' AND R.PG_TID = C.PG_CANCEL_TID)
+         ORDER BY C.CANCELED_AT LIMIT 1000
+    </select>
+
+    <insert id="insert">
+        INSERT INTO PG_RECONCILIATION (PAYMENT_DETAIL_ID, PAYMENT_CANCEL_ID, PG_PROVIDER, SETTLEMENT_DATE, TX_TYPE, PG_TID, PG_APPROVAL_NO, PG_AMOUNT,
+                                       RECON_RESULT, PROCESS_STATUS, PROCESS_MEMO, PROCESSED_AT, CREATED_BY, UPDATED_BY)
+        VALUES (#{r.paymentDetailId}, #{r.paymentCancelId}, #{r.provider}, DATE(#{r.settlementDate}), #{r.txType}, #{r.pgTid}, #{r.approvalNo}, #{r.pgAmount},
+                #{r.result}, #{r.status}, #{r.memo}, IF(#{r.status} = '처리완료', NOW(), NULL), #{r.by}, #{r.by})
+    </insert>
+
+    <select id="list" resultType="com.shop.order.ReconMapper$ReconRow">
+        SELECT R.PG_RECONCILIATION_ID AS ID, R.SETTLEMENT_DATE, R.TX_TYPE, R.PG_TID,
+               COALESCE(PD.ORDER_NO, PC.ORDER_NO) AS ORDER_NO, R.PG_AMOUNT,
+               COALESCE(D.PAY_AMOUNT, C.CANCEL_AMOUNT) AS OUR_AMOUNT,
+               R.RECON_RESULT AS RESULT, R.PROCESS_STATUS AS STATUS, R.PROCESS_MEMO AS MEMO, R.PROCESSED_AT, R.UPDATED_BY, R.CREATED_AT
+          FROM PG_RECONCILIATION R
+          LEFT JOIN PAYMENT_DETAIL D ON D.PAYMENT_DETAIL_ID = R.PAYMENT_DETAIL_ID
+          LEFT JOIN PAYMENT PD ON PD.PAYMENT_ID = D.PAYMENT_ID
+          LEFT JOIN PAYMENT_CANCEL C ON C.PAYMENT_CANCEL_ID = R.PAYMENT_CANCEL_ID
+          LEFT JOIN PAYMENT_DETAIL CD ON CD.PAYMENT_DETAIL_ID = C.PAYMENT_DETAIL_ID
+          LEFT JOIN PAYMENT PC ON PC.PAYMENT_ID = CD.PAYMENT_ID
+        <where>
+            <if test="status == '미처리'">R.PROCESS_STATUS = '미처리'</if>
+            <if test="status == '불일치'">R.RECON_RESULT &lt;&gt; '일치'</if>
+        </where>
+         ORDER BY (R.PROCESS_STATUS = '미처리') DESC, R.PG_RECONCILIATION_ID DESC
+         LIMIT 200
+    </select>
+
+    <select id="counts" resultType="com.shop.order.ReconMapper$Counts">
+        SELECT (SELECT COUNT(*) FROM PG_RECONCILIATION WHERE PROCESS_STATUS = '미처리') AS UNRESOLVED,
+               (SELECT COUNT(*) FROM PG_RECONCILIATION WHERE RECON_RESULT = '일치' AND CREATED_AT &gt;= CURDATE()) AS MATCHED_TODAY
+    </select>
+
+    <update id="resolve">
+        UPDATE PG_RECONCILIATION SET PROCESS_STATUS = '처리완료', PROCESSED_AT = NOW(), PROCESS_MEMO = #{memo}, UPDATED_BY = #{by}
+         WHERE PG_RECONCILIATION_ID = #{id} AND PROCESS_STATUS = '미처리'
+    </update>
+</mapper>
