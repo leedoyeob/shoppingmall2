@@ -5,6 +5,8 @@ shop:
     expose-rule: true   # 오류 응답에 막은 트리거·제약 이름(rule)을 같이 줌 (개발용, 운영·데모에서는 끔)
   phone:
     expose-code: true
+    resend-seconds: 0     # 로컬 개발 전용: API 시험이 같은 번호로 몇 초 안에 다시 받음 (규칙은 PhoneSendLimitTest)
+    max-per-hour: 1000
   crypto:
     key: bG9jYWwtZGV2LW9ubHkta2V5LW5vdC1mb3ItcHJvZCE=   # 로컬 개발 전용 (운영 키 아님)
   pg:
@@ -16,3 +18,5 @@ shop:
       replay-guard: false    # 로컬 시험은 같은 계정으로 30초 안에 여러 번 로그인함 (운영은 켜짐, 규칙은 TotpTest)
   social:
     fake: true   # 로컬 개발 전용: 카카오·네이버·구글 대신 가짜 업체 (start?fakeId=아무글자 → 그 글자가 소셜 사용자 번호)
+  rate-limit:
+    scale: 20   # 로컬 개발 전용: API 시험이 한 IP(127.0.0.1)에서 몰아서 부르므로 한도를 20배로 (규칙은 RateLimitFilterTest)

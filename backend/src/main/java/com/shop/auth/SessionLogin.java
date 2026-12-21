@@ -27,6 +27,7 @@ public class SessionLogin {
     public void establish(LoginMember m, HttpServletRequest http, HttpServletResponse res) {
         http.getSession();
         http.changeSessionId();
+        com.shop.config.SessionLifetimeFilter.markLogin(http.getSession());
         save(m, http, res);
         String guestKey = cartOwners.guestKey(http);
         if (guestKey != null) {

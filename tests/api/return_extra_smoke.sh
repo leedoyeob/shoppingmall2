@@ -35,7 +35,7 @@ pay() { call "$A" POST /api/orders/$1/pay '{"cardCompanyCode":"C03","installment
 stock() { SQL "SELECT STOCK_QTY FROM PRODUCT_OPTION WHERE PRODUCT_ID = $1 AND OPTION_SEQ = 1"; }
 fresh() { local j=$(mktemp); call "$j" GET /api/auth/csrf > /dev/null; echo "$j"; }
 PNG=$(mktemp --suffix=.png)
-printf '\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\rIDATx\x9cc\xf8\x0f\x00\x00\x01\x01\x00\x05\x18\xd8N\x00\x00\x00\x00IEND\xaeB`\x82' > "$PNG"
+echo 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAAANSURBVBhXY/jPwPAfAAUAAf+mXJtdAAAAAElFTkSuQmCC' | base64 -d > "$PNG"   # 올바른 1×1 PNG (서버가 덩어리 길이까지 확인)
 upload() {  # upload 쿠키 주문번호 → 상태코드·본문
   curl -s -b "$1" -c "$1" -H "X-XSRF-TOKEN: $(xsrf "$1")" -F "file=@$(cygpath -m "$PNG" 2>/dev/null || echo "$PNG");type=image/png" -w '\n%{http_code}' "$B/api/orders/$2/claim-photos"
 }

@@ -124,7 +124,10 @@ public class AdminAuthController {
     }
 
     private void signIn(LoginAdmin a, HttpServletRequest http, HttpServletResponse res, boolean newSessionId) {
-        if (newSessionId) http.changeSessionId();
+        if (newSessionId) {
+            http.changeSessionId();
+            com.shop.config.SessionLifetimeFilter.markLogin(http.getSession());
+        }
         SecurityContext ctx = holder.createEmptyContext();
         ctx.setAuthentication(UsernamePasswordAuthenticationToken.authenticated(a, null, AuthorityUtils.createAuthorityList("ROLE_ADMIN")));
         holder.setContext(ctx);

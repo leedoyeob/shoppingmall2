@@ -21,6 +21,12 @@
 		X-Content-Type-Options nosniff
 		Referrer-Policy strict-origin-when-cross-origin
 		X-Frame-Options DENY
+		# HTTPS로만 (sslip.io·도메인 둘 다 HTTPS라 그대로 둬도 됨)
+		Strict-Transport-Security "max-age=31536000"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+		# 불러올 수 있는 곳: 자기 주소 + 글꼴(jsdelivr·Google Fonts) + 상품 사진(Unsplash) + 우편번호 찾기(Daum)
+		# 바꿀 때는 tests/ui/csp_check.mjs로 위반이 없는지 확인
+		Content-Security-Policy "default-src 'self'; script-src 'self' https://t1.daumcdn.net https://*.daumcdn.net https://*.daum.net; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com; font-src 'self' data: https://cdn.jsdelivr.net https://fonts.gstatic.com; img-src 'self' data: blob: https://images.unsplash.com https://*.daumcdn.net https://*.daum.net; frame-src https://*.daum.net https://*.daumcdn.net; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 		-Server
 	}
 }

@@ -55,9 +55,9 @@ check "로그아웃"                  204 '' "$(call POST /api/auth/logout)"
 check "로그아웃 뒤 /me 401"        401 LOGIN_REQUIRED "$(call GET /api/auth/me)"
 call GET /api/auth/csrf > /dev/null   # 로그아웃으로 세션이 바뀌어 새 토큰
 
-check "없는 아이디"               401 LOGIN_FAILED "$(call POST /api/auth/login '{"loginId":"nobody_zz","password":"abcd1234"}')"
+check "없는 아이디"               401 LOGIN_FAILED "$(call POST /api/auth/login '{"loginId":"nobody'$RANDOM$RANDOM'","password":"abcd1234"}')"
 for i in 1 2 3 4; do
-  check "비밀번호 틀림 $i"         401 "($i/5회)" "$(call POST /api/auth/login '{"loginId":"'$ID'","password":"wrong999"}')"
+  check "비밀번호 틀림 $i (몇 번째인지 안 알려 줌)" 401 'LOGIN_FAILED.*맞지 않습니다."}' "$(call POST /api/auth/login '{"loginId":"'$ID'","password":"wrong999"}')"
 done
 check "비밀번호 틀림 5 → 잠김"     401 LOGIN_LOCKED "$(call POST /api/auth/login '{"loginId":"'$ID'","password":"wrong999"}')"
 check "잠긴 뒤 맞는 비밀번호도 막힘" 401 LOGIN_LOCKED "$(call POST /api/auth/login '{"loginId":"'$ID'","password":"abcd1234"}')"

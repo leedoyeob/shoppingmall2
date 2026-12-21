@@ -59,7 +59,8 @@ public record ShopProperties(Login login, Phone phone, Cart cart, Order order, C
     /**
      * codeMinutes: 인증번호 유효 시간, maxTries: 한 번호로 틀릴 수 있는 횟수, verifiedMinutes: 인증 후 가입을 마쳐야 하는 시간
      * exposeCode: 개발용. 문자 업체가 없어 인증번호를 응답에 같이 돌려줌 (운영에서는 반드시 false)
+     * resendSeconds·maxPerHour: 같은 번호로 다시 보내려면 기다릴 초 · 한 번호에 1시간에 보낼 수 있는 수 (문자 폭탄·비용 막기)
      */
-    public record Phone(int codeMinutes, int maxTries, int verifiedMinutes, boolean exposeCode) {
+    public record Phone(int codeMinutes, int maxTries, int verifiedMinutes, boolean exposeCode, int resendSeconds, int maxPerHour) {
     }
 }

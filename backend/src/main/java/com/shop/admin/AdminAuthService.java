@@ -3,6 +3,7 @@ package com.shop.admin;
 import com.shop.common.AppException;
 import com.shop.common.FieldCrypto;
 import com.shop.common.Totp;
+import com.shop.common.WindowCounter;
 import com.shop.config.ShopProperties;
 import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
@@ -63,9 +64,13 @@ public class AdminAuthService {
     private static final Failure BAD = new Failure("ADMIN_LOGIN_FAILED", "아이디 또는 비밀번호가 맞지 않습니다.");
     private static final Failure EXPIRED = new Failure("ADMIN_LOGIN_EXPIRED", "로그인을 처음부터 다시 해 주세요 (5분이 지났거나 진행 중인 로그인이 없음).");
 
+    /** 없는 아이디도 N번 틀리면 똑같이 '잠김'으로 답함 (응답으로 아이디가 있는지 알아내지 못하게, 보안 기준서 3.2) */
+    private WindowCounter unknownFails;
+
     @PostConstruct
     void init() {
         dummyHash = passwordEncoder.encode("dummy-password-for-timing");
+        unknownFails = new WindowCounter(Duration.ofMinutes(30));
     }
 
     // ── ① 비밀번호
@@ -76,11 +81,15 @@ public class AdminAuthService {
             AdminMapper.AdminLoginRow a = admins.lockForLogin(adminId);
             if (a == null || !"사람".equals(a.accountType()) || a.passwordHash() == null) {
                 passwordEncoder.matches(password, dummyHash);
+                String key = adminId == null ? "" : adminId.trim().toLowerCase();
+                long now = System.currentTimeMillis();
+                if (unknownFails.peek(key, now) >= props.login().maxFail()) return lockedMessage();   // 있는 계정이 잠겼을 때와 같은 답
+                unknownFails.hit(key, now);
                 return BAD;
             }
             Failure blocked = blocked(a, ip);
             if (blocked != null) return blocked;
-            if (!matches(password, a.passwordHash())) return fail(a, ip, "비번오류", "아이디 또는 비밀번호가 맞지 않습니다.");
+            if (!matches(password, a.passwordHash())) return fail(a, ip, "비번오류", "아이디 또는 비밀번호가 맞지 않습니다.", false);
             if (!"재직".equals(a.adminStatus())) {
                 admins.insertLog(a.adminId(), "로그인실패", null, null, a.adminStatus(), null, ip);
                 return new Failure("ADMIN_INACTIVE", a.adminStatus() + " 상태인 계정은 로그인할 수 없습니다.");
@@ -110,7 +119,7 @@ public class AdminAuthService {
             String secret = setup ? p.setupSecret() : crypto.decrypt(a.otpSecretEnc());
             String typed = code == null ? "" : code.replaceAll("\\s", "");
             long step = Totp.accept(secret, typed, replayGuard ? a.otpLastStep() : null, Instant.now());
-            if (step < 0) return fail(a, ip, "인증번호오류", "인증 앱의 6자리 번호가 맞지 않습니다.");
+            if (step < 0) return fail(a, ip, "인증번호오류", "인증 앱의 6자리 번호가 맞지 않습니다.", true);
             if (setup) {
                 admins.saveOtp(a.adminId(), crypto.encrypt(secret), step);
                 admins.insertTargetLog(a.adminId(), "수정", "관리자", a.adminId(), "2차인증", a.adminId(), null, "등록", null, ip);
@@ -185,11 +194,16 @@ public class AdminAuthService {
     private Failure blocked(AdminMapper.AdminLoginRow a, String ip) {
         if (!"잠금".equals(a.adminStatus())) return null;
         admins.insertLog(a.adminId(), "로그인실패", null, null, "잠금", null, ip);
+        return lockedMessage();
+    }
+
+    private Failure lockedMessage() {
         return new Failure("ADMIN_LOCKED", "비밀번호·인증번호를 " + props.login().maxFail() + "번 틀려 잠긴 계정입니다. 다른 관리자에게 풀어 달라고 요청해 주세요.");
     }
 
-    /** 비밀번호·6자리 실패: 횟수를 더하고 N번이면 잠금 */
-    private Failure fail(AdminMapper.AdminLoginRow a, String ip, String why, String message) {
+    /** 비밀번호·6자리 실패: 횟수를 더하고 N번이면 잠금.
+     *  횟수는 6자리 단계(비밀번호를 이미 맞힘)에서만 알려 줌 — 비밀번호 단계에서 알려 주면 있는 아이디인지 드러남 */
+    private Failure fail(AdminMapper.AdminLoginRow a, String ip, String why, String message, boolean showCount) {
         int max = props.login().maxFail();
         int fails = a.loginFailCount() + 1;
         admins.setLoginFail(a.adminId(), fails);
@@ -198,7 +212,7 @@ public class AdminAuthService {
             admins.lockAccount(a.adminId());   // 상태변경 관리자기록은 DB가 남김
             return new Failure("ADMIN_LOCKED", "비밀번호·인증번호를 " + max + "번 틀려 계정을 잠갔습니다. 다른 관리자에게 풀어 달라고 요청해 주세요.");
         }
-        return new Failure("ADMIN_LOGIN_FAILED", message + " (" + fails + "/" + max + "회)");
+        return showCount ? new Failure("ADMIN_LOGIN_FAILED", message + " (" + fails + "/" + max + "회)") : BAD;
     }
 
     private String dev(String secret) {

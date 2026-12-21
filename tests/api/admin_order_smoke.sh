@@ -48,7 +48,7 @@ call "$A" POST /api/auth/login '{"loginId":"'$ID'","password":"abcd1234"}' > /de
 # 관리자 세 명 (쿠키 따로)
 J1=$(mktemp); J2=$(mktemp); J3=$(mktemp)
 for j in $J1 $J2 $J3; do call "$j" GET /api/auth/csrf > /dev/null; done
-check "관리자 로그인: 비밀번호 틀림 (횟수 알려 줌)" 401 '(1/5회)' "$(call "$J1" POST /api/admin/auth/login '{"adminId":"admin01","password":"wrong"}')"
+check "관리자 로그인: 비밀번호 틀림 (몇 번째인지 안 알려 줌: 아이디가 있는지 드러나지 않게)" 401 'ADMIN_LOGIN_FAILED.*맞지 않습니다."}' "$(call "$J1" POST /api/admin/auth/login '{"adminId":"admin01","password":"wrong"}')"
 check "관리자 로그인: 비밀번호 맞으면 2차 인증 단계 (아직 로그인 아님)" 200 '"step":"OTP' "$(call "$J1" POST /api/admin/auth/login '{"adminId":"admin01","password":"admin1234!"}')"
 check "2차 인증 전에는 관리자 API 못 씀" 401 '' "$(call "$J1" GET /api/admin/orders)"
 check "관리자 로그인: admin01 인증번호까지 (메뉴 권한)" 200 '"배송":"처리"' "$(alogin "$J1" '{"adminId":"admin01","password":"admin1234!"}')"

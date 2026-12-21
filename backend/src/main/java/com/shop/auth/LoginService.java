@@ -1,9 +1,11 @@
 package com.shop.auth;
 
+import com.shop.common.WindowCounter;
 import com.shop.config.ShopProperties;
 import com.shop.member.LoginRow;
 import com.shop.member.MemberMapper;
 import jakarta.annotation.PostConstruct;
+import java.time.Duration;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -30,9 +32,18 @@ public class LoginService {
     /** 비밀번호는 맞았지만 휴면: 본인 확인(휴대폰)을 마치면 풀고 로그인 (DormantService) */
     public record Dormant(long memberId, String loginId) implements Result {}
 
+    /** 없는 아이디도 N번 틀리면 똑같이 '잠김'으로 답함 (응답으로 아이디가 있는지 알아내지 못하게, 보안 기준서 3.2) */
+    private WindowCounter unknownFails;
+
     @PostConstruct
     void init() {
         dummyHash = passwordEncoder.encode("dummy-password-for-timing");
+        unknownFails = new WindowCounter(Duration.ofMinutes(props.login().lockMinutes()));
+    }
+
+    private Failure locked() {
+        return new Failure("LOGIN_LOCKED", "비밀번호를 " + props.login().maxFail() + "번 틀려 로그인이 잠겼습니다. "
+                + props.login().lockMinutes() + "분 뒤에 다시 시도해 주세요.");
     }
 
     private static final Failure BAD_CREDENTIALS = new Failure("LOGIN_FAILED", "아이디 또는 비밀번호가 맞지 않습니다.");
@@ -42,6 +53,10 @@ public class LoginService {
         LoginRow m = members.lockForLogin(loginId);
         if (m == null || m.passwordHash() == null) {
             passwordEncoder.matches(password, dummyHash);
+            String key = loginId == null ? "" : loginId.trim().toLowerCase();
+            long now = System.currentTimeMillis();
+            if (unknownFails.peek(key, now) >= props.login().maxFail()) return locked();
+            unknownFails.hit(key, now);
             return BAD_CREDENTIALS;   // 회원이 없으면 로그인이력을 남길 회원ID가 없음
         }
         int maxFail = props.login().maxFail();
@@ -50,8 +65,7 @@ public class LoginService {
         if (m.lockedAt() != null) {
             if (m.now().isBefore(m.lockedAt().plusMinutes(lockMinutes))) {
                 members.insertLoginHistory(m.memberId(), "N", "잠김", ip, userAgent);
-                return new Failure("LOGIN_LOCKED", "비밀번호를 " + maxFail + "번 틀려 로그인이 잠겼습니다. "
-                        + lockMinutes + "분 뒤에 다시 시도해 주세요.");
+                return locked();
             }
             members.resetLoginFail(m.memberId());   // 잠금 시간이 지남 → 처음부터 다시 셈
             m = new LoginRow(m.memberId(), m.memberName(), m.passwordHash(), m.memberStatus(), 0, null, m.now(), m.loginId(), m.passwordChangedAt());
@@ -62,11 +76,8 @@ public class LoginService {
             boolean lock = fails >= maxFail;
             members.updateLoginFail(m.memberId(), fails, lock);
             members.insertLoginHistory(m.memberId(), "N", "비번오류", ip, userAgent);
-            if (lock) {
-                return new Failure("LOGIN_LOCKED", "비밀번호를 " + maxFail + "번 틀려 로그인이 잠겼습니다. "
-                        + lockMinutes + "분 뒤에 다시 시도해 주세요.");
-            }
-            return new Failure("LOGIN_FAILED", "아이디 또는 비밀번호가 맞지 않습니다. (" + fails + "/" + maxFail + "회)");
+            if (lock) return locked();
+            return BAD_CREDENTIALS;   // 몇 번째인지는 알려 주지 않음 (없는 아이디와 같은 답)
         }
 
         String status = m.memberStatus();

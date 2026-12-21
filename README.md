@@ -8,6 +8,17 @@
 - 고객·관리자 모두 React 화면 하나(`frontend/`), 서버는 Spring 하나(`backend/`). 예전 Thymeleaf 데모(`web/`)는 2026-12-17에 지움 (git 기록에 남음)
 - 업무 규칙은 DB에 있음 (트리거·CHECK·UNIQUE·FK). 앱은 같은 규칙을 다시 만들지 않고, DB가 막으면 `{code, rule, message}`로 돌려줌
 
+## 차별점
+
+자세한 내용: [docs/차별점.md](docs/차별점.md) · 보안: [docs/보안_기준서_대비_점검.md](docs/보안_기준서_대비_점검.md)
+
+- **DB가 업무 규칙의 최종 방어선**: 테이블 86 · 트리거 258 · CHECK 323 · 외래키 165. 앱·직접 SQL 어디서 들어와도 같은 규칙을 지남. 이력 표는 고치기·지우기 금지
+- **시험으로 증명**: 잘못된 입력 328건 DB 시험, API 흐름 34묶음, 단위 55개, 브라우저 화면 시험, push마다 CI. DB 시각을 바꿔 미래 날짜로도 같은 시험을 돌림
+- **돈이 두 번 나가지 않음**: 주문·결제·취소·송금·쿠폰·알림 중복 방지 키 6종(DB UNIQUE로 보장), PG 알림 서명·중복 처리, 책임 소재에 따른 부분 취소·반품 금액 재계산
+- **운영 업무까지**: 관리자 메뉴 19개 — 상자·운송장·배송 문제, 택배계약, 재고 입고·실사·비판매, 무통장 입금·계좌 환불, 메뉴별 권한·2차 인증·작업 기록
+- **시간이 지나도 맞는 데이터**: 결제기한 자동취소, 쿠폰 만료, 정지 해제, 적립금 소멸, 휴면·개인정보 파기를 자동 작업이 처리하고 이유를 이력에 남김
+- **보안 기준서 대비 점검표**: 항목마다 구현 위치·시험·미구현을 기록. 앱 DB 계정을 최소 권한으로 줄이고 전체 API 시험을 그 계정으로 돌려 확인
+
 ## 실행 (backend + frontend)
 
 필요한 것: Docker, Java 21, Node 22 이상, Git Bash(Windows) 또는 bash
@@ -48,7 +59,7 @@ cd frontend && npm install && npm run dev
 | DB 규칙 (스키마·샘플·매일 점검·잘못된 입력 328개) | `bash tests/mysql/run.sh` | 컨테이너 mysql84 |
 | 백엔드 단위 시험 | `cd backend && ./mvnw test` | DB (스프링 시작 확인) |
 | 프론트 린트·빌드 | `cd frontend && npm run lint && npm run build` | |
-| API 흐름 시험 30묶음 | `bash tests/api/run_all.sh` (하나만: `bash tests/api/promo_smoke.sh`) | 백엔드 8081 local + 상품 250개 |
+| API 흐름 시험 34묶음 | `bash tests/api/run_all.sh` (하나만: `bash tests/api/promo_smoke.sh`) | 백엔드 8081 local + 상품 250개 |
 | 화면 시험 (브라우저로 직접 누름) | `tests/ui/README.md` | 백엔드 + 프론트 개발 서버, Edge |
 
 GitHub에 push하면 `.github/workflows/ci.yml`이 위의 DB → 단위 → 프론트 → API 시험을 새 DB에서 차례로 돌림 (화면 시험은 빼고).

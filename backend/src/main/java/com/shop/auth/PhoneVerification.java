@@ -10,8 +10,11 @@ import org.springframework.stereotype.Service;
 
 import java.io.Serializable;
 import java.security.SecureRandom;
+import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.ArrayDeque;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 휴대폰 인증번호 (문자). 인증 상태는 서버 세션에 둠 — 목적마다 따로 (가입 / 비회원 주문 / 비회원 주문 조회).
@@ -36,6 +39,8 @@ public class PhoneVerification {
 
     private final SmsSender sms;
     private final ShopProperties props;
+    /** 번호별 최근 1시간 보낸 시각 (서버 메모리. 서버가 여러 대가 되면 Redis 같은 공용 저장소로 옮김) */
+    private final ConcurrentHashMap<String, ArrayDeque<LocalDateTime>> sent = new ConcurrentHashMap<>();
 
     /** 세션에 두는 상태 */
     static final class State implements Serializable {
@@ -65,6 +70,7 @@ public class PhoneVerification {
 
     public String send(HttpSession session, String purpose, String rawPhone, String ref) {
         String phone = Phones.normalize(rawPhone);
+        allowSend(phone, LocalDateTime.now());
         State s = new State();
         s.phone = phone;
         s.ref = ref;
@@ -75,6 +81,27 @@ public class PhoneVerification {
         session.setAttribute(key(purpose), s);
         sms.send(phone, "[SHOP] 인증번호 " + s.code + " (" + props.phone().codeMinutes() + "분 안에 입력)");
         return props.phone().exposeCode() ? s.code : null;
+    }
+
+    /**
+     * 같은 번호로 너무 자주·많이 보내면 막음: 남의 번호로 문자 폭탄 · 문자 비용 ·
+     * 새 번호를 받아 틀린 횟수를 계속 처음으로 돌리는 것(번호 맞히기)을 막음
+     */
+    void allowSend(String phone, LocalDateTime now) {
+        ShopProperties.Phone p = props.phone();
+        ArrayDeque<LocalDateTime> q = sent.computeIfAbsent(phone, k -> new ArrayDeque<>());
+        synchronized (q) {
+            while (!q.isEmpty() && q.peekFirst().isBefore(now.minusHours(1))) q.pollFirst();
+            if (!q.isEmpty() && p.resendSeconds() > 0 && q.peekLast().isAfter(now.minusSeconds(p.resendSeconds()))) {
+                long wait = Math.max(1, (Duration.between(now, q.peekLast().plusSeconds(p.resendSeconds())).toMillis() + 999) / 1000);   // 남은 초 (올림)
+                throw new AppException(HttpStatus.TOO_MANY_REQUESTS, "PHONE_SEND_TOO_SOON", "인증번호는 " + wait + "초 뒤에 다시 받을 수 있습니다.");
+            }
+            if (p.maxPerHour() > 0 && q.size() >= p.maxPerHour())
+                throw new AppException(HttpStatus.TOO_MANY_REQUESTS, "PHONE_SEND_LIMIT", "인증번호를 너무 많이 받았습니다. 1시간 뒤에 다시 시도해 주세요.");
+            q.addLast(now);
+        }
+        // 오래된 번호 정리 (메모리가 끝없이 늘지 않게)
+        if (sent.size() > 100_000) sent.values().removeIf(d -> { synchronized (d) { return d.isEmpty() || d.peekLast().isBefore(now.minusHours(1)); } });
     }
 
     public void verify(HttpSession session, String rawPhone, String code) {

@@ -99,7 +99,7 @@ same "같은 만료일은 한 번만"           1 "$(SQL "SELECT COUNT(*) FROM N
 
 # ── 적립금 소멸 (회원 작업) ──
 TP=$(SQL "SELECT TOTAL_POINT FROM MEMBER WHERE MEMBER_ID = $M")
-SQL "INSERT INTO POINT_HISTORY (MEMBER_ID, POINT_TYPE, POINT_AMOUNT, BALANCE_AFTER, REASON, OCCURRED_AT, EXPIRE_DATE) VALUES ($M, '적립', 700, $TP + 700, '시험 만료', NOW() - INTERVAL 1 YEAR, NOW() - INTERVAL 1 MINUTE)" > /dev/null
+SQL "INSERT INTO POINT_HISTORY (MEMBER_ID, POINT_TYPE, POINT_AMOUNT, BALANCE_AFTER, REASON, OCCURRED_AT, EXPIRE_DATE) VALUES ($M, '적립', 700, $TP + 700, '시험 만료', NOW(), NOW() - INTERVAL 1 MINUTE)" > /dev/null
 check "회원 작업: 적립금 소멸"         200 '"pointMembers":[1-9]' "$(call "$A" POST /api/dev/jobs/member)"
 same "소멸 700 · 잔액 그대로(만료 전 금액)" "-700|$TP" "$(SQL "SELECT CONCAT(POINT_AMOUNT, '|', BALANCE_AFTER) FROM POINT_HISTORY WHERE MEMBER_ID = $M AND POINT_TYPE = '소멸' ORDER BY POINT_HISTORY_ID DESC LIMIT 1")"
 same "회원 잔액 = 소멸 뒤"             "$TP" "$(SQL "SELECT TOTAL_POINT FROM MEMBER WHERE MEMBER_ID = $M")"
@@ -112,6 +112,9 @@ same "휴면 예정 메일·안내일시"         "1|1" "$(SQL "SELECT CONCAT(CO
 run
 same "휴면 예정은 한 번만"             1 "$(SQL "SELECT COUNT(*) FROM NOTIFICATION WHERE SEND_REQUEST_KEY LIKE '휴면예정|이메일|$M|%'")"
 check "고객 알림함에 메일도 보임"      200 '"eventType":"휴면예정","channel":"이메일"' "$(call "$A" GET /api/mypage/notifications)"
+
+# 정리: 휴면 시험용으로 되돌린 마지막 로그인을 실제 마지막 성공 로그인으로 (점검 G2: 로그인 기록과 어긋나지 않게)
+SQL "UPDATE MEMBER M SET LAST_LOGIN_AT = (SELECT MAX(LOGIN_AT) FROM LOGIN_HISTORY L WHERE L.MEMBER_ID = M.MEMBER_ID AND L.LOGIN_SUCCESS_YN = 'Y') WHERE MEMBER_ID = $M" > /dev/null
 
 echo "----- 통과 $OK / 실패 $NG"
 [ "$NG" = 0 ]

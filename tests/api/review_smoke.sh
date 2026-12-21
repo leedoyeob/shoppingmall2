@@ -65,9 +65,12 @@ upload() {  # upload 쿠키파일 파일 → 응답(본문+상태)
 }
 url() { echo "$1" | sed '$d' | grep -o '"url":"[^"]*"' | cut -d'"' -f4; }
 D=$(mktemp -d)
-printf '\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\x0dIDATx\x9cc\xf8\x0f\x00\x00\x01\x01\x00\x05\x18\xd8N\x00\x00\x00\x00IEND\xaeB`\x82' > "$D/a.png"
+echo 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAAANSURBVBhXY/jPwPAfAAUAAf+mXJtdAAAAAElFTkSuQmCC' | base64 -d > "$D/a.png"   # 올바른 1×1 PNG (서버가 덩어리 길이까지 확인)
 cp "$D/a.png" "$D/b.png"; cp "$D/a.png" "$D/c.png"
-printf '\xff\xd8\xff\xe0\x00\x10JFIF\x00' > "$D/d.jpg"
+echo '/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAACAAIDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDwBmZ2LMxZmOSSckmiiilHZGlX+JL1P//Z' | base64 -d > "$D/d.jpg"   # 진짜 2×2 JPEG (머리만 있는 가짜는 이제 '깨진 사진'으로 막힘)
+# 위치정보(EXIF APP1)를 넣은 JPEG: 올리면 빠져야 함 · 머리만 9000×9000인 PNG: 해상도 제한
+node -e 'const fs=require("fs");const j=fs.readFileSync(process.argv[1]);const pay=Buffer.from("Exif\0\0GPS-SECRET-37.5665,126.9780");const seg=Buffer.concat([Buffer.from([0xff,0xe1,0,pay.length+2]),pay]);fs.writeFileSync(process.argv[2],Buffer.concat([j.subarray(0,2),seg,j.subarray(2)]))' "$D/d.jpg" "$D/gps.jpg"
+printf '\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR\x00\x00\x23\x28\x00\x00\x23\x28\x08\x06\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00IEND\xaeB`\x82' > "$D/huge.png"
 echo "not an image" > "$D/x.png"
 head -c 6000000 /dev/zero > "$D/big.jpg"
 
@@ -98,6 +101,12 @@ check "5MB 넘는 파일"              400 '5MB까지' "$(upload "$A" "$D/big.jp
 U1=$(url "$(upload "$A" "$D/a.png")"); U2=$(url "$(upload "$A" "$D/d.jpg")")
 check "PNG 올림"                   200 '^/api/files/reviews/[0-9a-f-]*\.png$' "$(echo "$U1"; echo 200)"
 check "JPG 올림"                   200 '\.jpg$' "$(echo "$U2"; echo 200)"
+check "머리만 있는 깨진 JPG"         400 '깨졌습니다' "$(printf '\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00' > "$D/bad.jpg"; upload "$A" "$D/bad.jpg")"
+check "9000×9000 (파일은 작아도)"   400 '너무 큽니다' "$(upload "$A" "$D/huge.png")"
+UG=$(url "$(upload "$A" "$D/gps.jpg")")
+check "위치정보 넣은 JPG 올림"      200 '\.jpg$' "$(echo "$UG"; echo 200)"
+same "  저장된 파일에 위치정보 없음" 0 "$(curl -s -b "$A" $B$UG | grep -c 'GPS-SECRET')"
+same "  그림은 그대로 (위치정보 덩어리만 빠짐)" "$(wc -c < "$D/d.jpg" | tr -d ' ')" "$(curl -s -b "$A" $B$UG | wc -c | tr -d ' ')"
 same "  종류 image/png"            "image/png" "$(curl -s -o /dev/null -w '%{content_type}' $B$U1)"
 check "  없는 파일"                404 '' "$(curl -s -w '\n%{http_code}' $B/api/files/reviews/00000000-0000-0000-0000-000000000000.png)"
 check "  이상한 이름"              400 '' "$(curl -s -w '\n%{http_code}' "$B/api/files/reviews/..%2F..%2Fapplication.yml")"

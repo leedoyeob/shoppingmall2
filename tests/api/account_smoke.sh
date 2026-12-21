@@ -79,6 +79,13 @@ check "재설정: 바꿈"                    204 '' "$(call "$G" POST /api/accou
 check "재설정값은 한 번만"              400 RESET_TOKEN_INVALID "$(call "$G" POST /api/account/password/reset '{"resetToken":"'$TOK'","password":"newpass88"}')"
 same "잠금·실패 횟수 풀림"              "0:-" "$(SQL "SELECT CONCAT(LOGIN_FAIL_COUNT, ':', IFNULL(LOCKED_AT, '-')) FROM MEMBER WHERE MEMBER_ID = $M")"
 check "옛 비번으로 로그인 안 됨"        401 LOGIN_FAILED "$(call "$G" POST /api/auth/login '{"loginId":"'$ID'","password":"abcd1234"}')"
+# 아이디가 있는지 응답으로 알 수 없게 (보안 기준서 3.2): 몇 번째인지 안 알려 줌 · 없는 아이디도 5번 틀리면 똑같이 '잠김'
+check "  몇 번째인지 안 알려 줌"        401 'LOGIN_FAILED.*맞지 않습니다."}' "$(call "$G" POST /api/auth/login '{"loginId":"'$ID'","password":"abcd1234"}')"
+NOID="none$(date +%H%M%S)$RANDOM"
+R1=$(call "$G" POST /api/auth/login '{"loginId":"'$NOID'","password":"abcd1234"}')
+check "  없는 아이디: 같은 답"          401 'LOGIN_FAILED.*맞지 않습니다."}' "$R1"
+for i in 2 3 4 5; do call "$G" POST /api/auth/login '{"loginId":"'$NOID'","password":"abcd1234"}' > /dev/null; done
+check "  없는 아이디도 6번째는 잠김"    401 'LOGIN_LOCKED.*5번 틀려 로그인이 잠겼습니다' "$(call "$G" POST /api/auth/login '{"loginId":"'$NOID'","password":"abcd1234"}')"
 check "새 비번으로 로그인"              200 "\"loginId\":\"$ID\"" "$(call "$A" POST /api/auth/login '{"loginId":"'$ID'","password":"newpass77"}')"
 same "성공 본인인증이력"                "비번찾기:N,비번찾기:Y" "$(SQL "SELECT CONCAT(AUTH_PURPOSE, ':', AUTH_SUCCESS_YN) FROM AUTH_HISTORY WHERE MEMBER_ID = $M AND AUTH_PURPOSE = '비번찾기' ORDER BY AUTH_HISTORY_ID" | paste -sd, -)"
 

@@ -14,9 +14,13 @@ import java.util.regex.Pattern;
 
 /**
  * 올린 사진 파일 한 폴더 (후기·상품이 따로 하나씩). 이름은 서버가 정함(UUID) — 올린 파일 이름·경로를 쓰지 않음.
- * 종류는 파일 앞부분(매직 바이트)으로 JPEG·PNG·WEBP만. 주소는 urlPrefix + 이름.
+ * 종류는 파일 앞부분(매직 바이트)으로 JPEG·PNG·WEBP만. 해상도 제한·메타데이터(GPS 등) 제거 뒤 저장 (ImageMeta). 주소는 urlPrefix + 이름.
  */
 public class ImageStore {
+
+    /** 가로·세로 최대 픽셀 · 전체 최대 화소 (휴대폰 사진 4000×3000 = 12M 넉넉히 들어감) */
+    static final int MAX_SIDE = 8000;
+    static final long MAX_PIXELS = 40_000_000L;
 
     private static final Pattern NAME = Pattern.compile("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.(jpg|png|webp)");
 
@@ -41,16 +45,26 @@ public class ImageStore {
     public String save(MultipartFile file) {
         if (file == null || file.isEmpty()) throw bad("사진 파일을 골라 주세요.");
         if (file.getSize() > maxBytes) throw bad("사진은 한 장에 " + (maxBytes / 1024 / 1024) + "MB까지 올릴 수 있습니다.");
-        String ext;
+        byte[] bytes;
         try (InputStream in = file.getInputStream()) {
-            ext = kind(in.readNBytes(12));
+            bytes = in.readNBytes((int) maxBytes + 1);
         } catch (IOException e) {
             throw bad("사진을 읽지 못했습니다.");
         }
+        if (bytes.length > maxBytes) throw bad("사진은 한 장에 " + (maxBytes / 1024 / 1024) + "MB까지 올릴 수 있습니다.");
+        String ext = kind(bytes);
         if (ext == null) throw bad("JPG·PNG·WEBP 사진만 올릴 수 있습니다.");
+        // 해상도: 머리만 읽어 확인 (작은 파일이 풀면 수억 화소인 압축 폭탄 막기)
+        ImageMeta.Size size = ImageMeta.size(bytes, ext);
+        if (size == null || size.width() < 1 || size.height() < 1) throw bad("사진 파일이 깨졌습니다. 다른 사진을 올려 주세요.");
+        if (size.width() > MAX_SIDE || size.height() > MAX_SIDE || (long) size.width() * size.height() > MAX_PIXELS)
+            throw bad("사진이 너무 큽니다. 가로·세로 " + MAX_SIDE + "픽셀 이하로 줄여 올려 주세요.");
+        // 위치(GPS)·기기 정보 같은 메타데이터를 빼고 저장 (그림은 그대로)
+        byte[] clean = ImageMeta.strip(bytes, ext);
+        if (clean == null) throw bad("사진 파일이 깨졌습니다. 다른 사진을 올려 주세요.");
         String name = UUID.randomUUID() + "." + ext;
-        try (InputStream in = file.getInputStream()) {
-            Files.copy(in, dir.resolve(name));
+        try {
+            Files.write(dir.resolve(name), clean, java.nio.file.StandardOpenOption.CREATE_NEW);
         } catch (IOException e) {
             throw new AppException(HttpStatus.INTERNAL_SERVER_ERROR, "UPLOAD_FAILED", "사진을 저장하지 못했습니다. 다시 올려 주세요.");
         }

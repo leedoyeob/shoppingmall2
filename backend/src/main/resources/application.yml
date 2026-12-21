@@ -29,6 +29,12 @@ server:
   port: ${PORT:8081}
   error:
     include-message: never   # DB 오류 원문은 GlobalExceptionHandler가 걸러서 보냄
+  servlet:
+    session:
+      timeout: 30m   # 쉬는 시간 만료 (최대 수명은 shop.session.max-lifetime, SessionLifetimeFilter)
+      cookie:
+        http-only: true
+        same-site: lax
 
 logging:
   level:
@@ -39,11 +45,18 @@ shop:
   login:
     max-fail: 5        # 연속 5번 틀리면 잠금
     lock-minutes: 30   # 30분 뒤 자동으로 풀림
+  session:
+    max-lifetime: 12h  # 로그인 뒤 계속 써도 12시간이면 다시 로그인 (SessionLifetimeFilter)
+  rate-limit:
+    enabled: true      # IP별 요청 횟수 제한 (RateLimitFilter: 로그인 1분 20번 · 본인확인 30번 · 주문 30번 · 검색 240번 · 그 밖의 쓰기 300번)
+    scale: 1
   phone:
     code-minutes: 3
     max-tries: 5
     verified-minutes: 30
     expose-code: false # 개발 프로필(application-local.yml)에서만 true
+    resend-seconds: 30 # 같은 번호로 다시 보내려면 30초 기다림 (문자 폭탄·비용 막기)
+    max-per-hour: 5    # 한 번호에 1시간 5번까지
   cart:
     max-quantity: 99   # 옵션 하나에 담을 수 있는 최대 개수
   order:

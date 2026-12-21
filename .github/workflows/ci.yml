@@ -1,5 +1,6 @@
 # CI (2026-12-16): push·PR마다
-#   frontend: 린트 + 타입 검사·빌드
+#   frontend: 의존성 취약점 검사(npm audit) + 린트 + 타입 검사·빌드
+#   의존성 업데이트 알림: .github/dependabot.yml (npm · maven · actions, 매주)
 #   backend-api: MySQL 8.4 컨테이너에 스키마·샘플 데이터·DB 시험 → 백엔드 단위 시험 → 백엔드 띄우고 API 흐름 시험 전부
 # 로컬에서 같은 순서: README.md '시험' 절
 name: CI
@@ -32,6 +33,8 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
+      - name: 의존성 취약점 검사 (높음 이상이면 실패, 보안 기준서 15)
+        run: npm audit --audit-level=high --omit=dev
       - run: npm run lint
       - run: npm run build
 
