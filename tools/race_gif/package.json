@@ -1,0 +1,10 @@
+{
+  "name": "race-gif",
+  "private": true,
+  "description": "마지막 재고 동시 결제 장면을 GIF로 녹화 (README용)",
+  "type": "module",
+  "dependencies": {
+    "gifenc": "^1.0.3",
+    "pngjs": "^7.0.0"
+  }
+}

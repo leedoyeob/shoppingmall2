@@ -2,6 +2,10 @@
 
 [![CI](https://github.com/leedoyeob/shoppingmall2/actions/workflows/ci.yml/badge.svg)](https://github.com/leedoyeob/shoppingmall2/actions/workflows/ci.yml)
 
+![마지막 재고 1개를 두 사람이 같은 순간에 결제](docs/media/race_last_stock.gif)
+
+<sub>**마지막 재고 1개를 두 브라우저가 같은 순간에 결제** → 둘 다 카드 승인까지 받지만, 재고 잠금에서 한 명만 통과. 다른 한 명은 **카드 승인이 자동 취소**되고 주문은 품절취소, 재고는 음수가 되지 않음. 같은 장면을 `tests/api/race_smoke.sh`가 매번 시험 (녹화: `tools/race_gif`)</sub>
+
 의류 쇼핑몰 한 곳의 데이터베이스를 영역별로 설계하고 제약조건·트리거·검증 쿼리로 무결성을 확인한 뒤, 그 DB 위에 쇼핑몰을 만든 프로젝트.
 
 - **지금 쓰는 앱: `backend/`(Spring Boot 4.1 + MyBatis, Java 21) + `frontend/`(React 19 + TypeScript + Vite)** — 고객 사이트와 관리자 화면. 자세한 기능·API·정책은 `docs/구현_실행방법.md`
@@ -16,8 +20,9 @@
 
 | 트리거 | CHECK 제약 | 외래키 | DB가 막아야 할 입력 | API 흐름 시험 | 남의 주문 두드려 보기 |
 |:---:|:---:|:---:|:---:|:---:|:---:|
-| **258** | **323** | **165** | **328건** | **34묶음** | **74번** |
+| **258** | **323** | **165** | **328건** | **35묶음** | **74번** |
 
+- 🏁 **마지막 1개를 둘이 동시에 결제해도 한 명만** — 늦은 쪽은 카드 승인 자동 취소 + 품절취소, 재고는 0에서 멈춤 (`race_smoke`, 위 GIF)
 - 🧾 **버튼 연타에도 주문·결제는 한 번** — 중복 방지 키 6종을 DB UNIQUE가 최종 보장 (`order_smoke`)
 - 🛡️ **가짜·중복 결제 알림 차단** — 서명 틀리면 401, 같은 알림은 한 번만, 금액이 안 맞으면 '실패'로 관리자에게 (`deposit_smoke`)
 - 🕵️ **주문번호를 알아도 남의 주문은 못 봄** — 회원·비회원 주소 30개를 다른 사람으로 두드려 74개 확인 (`idor_smoke`)
@@ -26,6 +31,8 @@
 - 🗝️ **앱이 뚫려도 테이블은 못 날림** — 앱 DB 계정에 테이블 삭제·구조 변경 권한이 없음. 전체 API 시험을 그 계정으로 돌려 통과
 - 💸 **책임에 따라 환불을 다시 계산** — 쿠폰·적립금·등급할인·배송비를 줄 단위로 나눠, 고객 변심인지 판매자 잘못인지에 따라
 - 🏭 **운영 업무까지** — 관리자 메뉴 19개: 상자·운송장·배송 문제·택배계약·재고 실사·입금 확인·계좌 환불·권한·2차 인증
+
+**일부러 안 한 것** — 배송 생성·재고 차감·카드 승인 같은 **흐름은 트리거로 만들지 않았습니다.** 흐름은 앱의 한 트랜잭션이 정하고, 트리거는 막기·이력 남기기·숫자 맞추기만 합니다. 되돌릴 수 없는 바깥 호출(카드 승인)은 DB 트랜잭션 밖에 둡니다. → [왜 그렇게 정했나](docs/결제완료_배송생성_트랜잭션.md)
 
 👉 장면별 설명과 재현 시험: **[docs/차별점.md](docs/차별점.md)** · 보안 기준서 항목별 대조(미구현 포함): [docs/보안_기준서_대비_점검.md](docs/보안_기준서_대비_점검.md)
 
@@ -69,7 +76,7 @@ cd frontend && npm install && npm run dev
 | DB 규칙 (스키마·샘플·매일 점검·잘못된 입력 328개) | `bash tests/mysql/run.sh` | 컨테이너 mysql84 |
 | 백엔드 단위 시험 | `cd backend && ./mvnw test` | DB (스프링 시작 확인) |
 | 프론트 린트·빌드 | `cd frontend && npm run lint && npm run build` | |
-| API 흐름 시험 34묶음 | `bash tests/api/run_all.sh` (하나만: `bash tests/api/promo_smoke.sh`) | 백엔드 8081 local + 상품 250개 |
+| API 흐름 시험 35묶음 | `bash tests/api/run_all.sh` (하나만: `bash tests/api/promo_smoke.sh`) | 백엔드 8081 local + 상품 250개 |
 | 화면 시험 (브라우저로 직접 누름) | `tests/ui/README.md` | 백엔드 + 프론트 개발 서버, Edge |
 
 GitHub에 push하면 `.github/workflows/ci.yml`이 위의 DB → 단위 → 프론트 → API 시험을 새 DB에서 차례로 돌림 (화면 시험은 빼고).

@@ -49,6 +49,7 @@ services:
       # 주문자 연락처 암호화 키·PG 알림 서명 비밀값: 비어 있으면 서버가 시작하지 않음 (.env.example 참고)
       SHOP_CRYPTO_KEY: ${SHOP_CRYPTO_KEY:?.env에 SHOP_CRYPTO_KEY를 적어 주세요 (openssl rand -base64 32)}
       PG_WEBHOOK_SECRET: ${PG_WEBHOOK_SECRET:?.env에 PG_WEBHOOK_SECRET을 적어 주세요 (openssl rand -hex 24)}
+      PG_FAKE_APPROVE_MILLIS: ${PG_FAKE_APPROVE_MILLIS:-1200}   # 가짜 PG 승인 1.2초 (실제 PG처럼)
       SOCIAL_FAKE: ${SOCIAL_FAKE:-true}
       SHOP_SOCIAL_REDIRECT_BASE: ${SOCIAL_REDIRECT_BASE:-}
     volumes:

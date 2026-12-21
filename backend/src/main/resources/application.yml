@@ -80,6 +80,7 @@ shop:
     key: ${SHOP_CRYPTO_KEY:}   # 비어 있으면 서버가 시작하지 않음
   pg:                       # 가짜 PG (com.shop.order.FakePgClient·DepositPayService). 실제 PG로 바꾸면 그 회사가 준 값
     webhook-secret: ${PG_WEBHOOK_SECRET:}   # PG 알림 서명 확인 비밀값. 비어 있으면 모든 알림을 서명 틀림으로 봄
+    fake-approve-millis: ${PG_FAKE_APPROVE_MILLIS:0}   # 가짜 PG 승인 응답 시간 (데모는 1200: 실제 PG처럼 늦게 → 마지막 재고 동시 결제 때 늦은 쪽 자동 승인취소)
   notify:                   # 알림 (com.shop.notify.NotifyService). 업체가 없어 FakeNotifyClient가 로그에만 남김
     delay-ms: 10000         # 10초마다 한 차례 (만들기·재시도·보내기·결과)
     lookback-hours: 24      # 최근 24시간 안에 생긴 일만 알림을 만듦 (서버를 오래 꺼 둔 뒤 켜도 옛일을 몰아 보내지 않게)

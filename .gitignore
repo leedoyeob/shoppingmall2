@@ -25,3 +25,8 @@ backend/uploads/
 
 # 상품 그림 (tools/catalog/gen.mjs가 만듦, npm run dev·build 때 자동)
 frontend/public/img/catalog/
+
+# 동시 결제 GIF 녹화 (tools/race_gif): 찍은 장면·설치 파일
+tools/race_gif/frames/
+tools/race_gif/node_modules/
+tools/race_gif/preview-*.png
