@@ -1,5 +1,6 @@
 package com.shop.order;
 
+import com.shop.common.DbRuleError;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -36,7 +37,7 @@ public class RefundRunner {
             return Outcome.DONE;
         } catch (RuntimeException e) {
             log.error("PG 승인취소 실패 cancelId={}", paymentCancelId, e);
-            tx.executeWithoutResult(st -> claims.refundFailed(paymentCancelId, "PG 승인취소 실패: " + e.getMessage()));
+            tx.executeWithoutResult(st -> claims.refundFailed(paymentCancelId, "PG 승인취소 실패: " + DbRuleError.reason(e)));
             return Outcome.FAILED;
         }
     }

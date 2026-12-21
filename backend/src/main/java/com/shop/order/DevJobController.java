@@ -16,6 +16,7 @@ public class DevJobController {
     private final ConfirmService confirms;
     private final com.shop.notify.NotifyService notify;
     private final com.shop.member.MemberJobs memberJobs;
+    private final com.shop.member.ExpiryJobs expiryJobs;
     private final com.shop.admin.setting.SettingJobs settingJobs;
     private final com.shop.admin.setting.TermsService terms;
 
@@ -23,6 +24,12 @@ public class DevJobController {
     @PostMapping("/member")
     public com.shop.member.MemberJobs.Run memberNow() {
         return memberJobs.runOnce();
+    }
+
+    /** 기한 정리(쿠폰 만료·쿠폰 발급 종료·정지 해제) 바로 한 번 */
+    @PostMapping("/expiry")
+    public com.shop.member.ExpiryJobs.Run expiryNow() {
+        return expiryJobs.runOnce();
     }
 
     /** 알림 한 차례 바로 (재시도 기다림 없이) */

@@ -41,6 +41,20 @@ public record DbRuleError(String code, String rule, String detail) {
         };
     }
 
+    /**
+     * 실패 기록(환불 실패 이유 등)에 남길 문장.
+     * DB 오류의 원래 메시지는 SQL·트리거 이름·드라이버 문장이 섞이고 길어서(칸 500자 넘음) 그대로 남기지 않음:
+     * DB 규칙이면 규칙 문장만, 그 밖의 DB 오류는 짧은 문장. 외부(결제사 등) 오류는 받은 문장 그대로.
+     */
+    public static String reason(Throwable t) {
+        DbRuleError r = from(t);
+        if (r != null) return r.code().startsWith("-20") ? r.detail() : "저장 규칙에 막힘 (" + r.code() + ")";
+        if (t instanceof org.springframework.dao.DataAccessException || findSql(t) != null) return "DB 처리 오류";
+        String m = t.getMessage();
+        if (m == null || m.isBlank()) return "처리 오류 (" + t.getClass().getSimpleName() + ")";
+        return m.length() > 300 ? m.substring(0, 300) + "…" : m;
+    }
+
     private static DbRuleError named(String kind, Pattern p, String msg) {
         Matcher m = p.matcher(msg);
         String name = m.find() ? m.group(1) : null;

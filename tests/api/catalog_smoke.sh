@@ -80,5 +80,9 @@ P2="TS${S:2:5}8"; iconv -f UTF-8 -t CP949 "$F" 2>/dev/null | sed "s/$P1/$P2/g" >
 if [ -s "$F.949" ]; then check "엑셀 CSV(MS949)도 읽음" 200 '"products":1,"options":2,"problems":\[\]' "$(up "$F.949" true)"; fi
 check "조회 권한만(admin01)은 못 올림" 403 '' "$(curl -s -b "$J1" -c "$J1" -H "X-XSRF-TOKEN: $(xsrf "$J1")" -F "file=@$(wp "$F");type=text/csv" -w '\n%{http_code}' "$B/api/admin/products/import?dryRun=true")"
 
+# ── 정리: 시험 대분류가 고객 화면 카테고리 줄에 남지 않게 숨김 (넣은 상품은 판매중지라 숨길 수 있음)
+check "정리: 소분류 숨김"          204 '' "$(call "$J2" PUT /api/admin/categories/$LID '{"use":false}')"
+check "정리: 대분류 숨김"          204 '' "$(call "$J2" PUT /api/admin/categories/$TID '{"use":false}')"
+
 echo "----- 통과 $OK / 실패 $NG"
 [ "$NG" = 0 ]

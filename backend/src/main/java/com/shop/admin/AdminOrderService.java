@@ -1,5 +1,6 @@
 package com.shop.admin;
 
+import com.shop.common.DbRuleError;
 import com.shop.common.AppException;
 import com.shop.common.FieldCrypto;
 import com.shop.common.NotFoundException;
@@ -263,7 +264,7 @@ public class AdminOrderService {
             ok = true;
         } catch (RuntimeException e) {
             log.error("PG 승인취소 다시 실패 cancelId={}", req.id(), e);
-            tx.executeWithoutResult(st -> claims.refundFailed(req.id(), "PG 승인취소 실패: " + e.getMessage()));
+            tx.executeWithoutResult(st -> claims.refundFailed(req.id(), "PG 승인취소 실패: " + DbRuleError.reason(e)));
             ok = false;
         }
         tx.executeWithoutResult(st -> cancels.syncPayStatus(req.orderNo()));

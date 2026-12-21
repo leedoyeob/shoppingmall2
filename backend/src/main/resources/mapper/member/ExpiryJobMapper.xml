@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.shop.member.ExpiryJobMapper">
+    <!-- 기한이 지난 것 정리 (2026-12-21). 처리자는 시스템 (@admin_id 비움 → 이력의 누가 = 시스템) -->
+
+    <update id="expireMemberCoupons">
+        UPDATE MEMBER_COUPON SET HOLD_STATUS = '만료', UPDATED_BY = 'SYSTEM'
+         WHERE HOLD_STATUS = '사용가능' AND EXPIRES_AT &lt; NOW()
+    </update>
+
+    <update id="endCouponIssue">
+        UPDATE COUPON SET COUPON_STATUS = '종료', UPDATED_BY = 'SYSTEM'
+         WHERE COUPON_STATUS = '발급중' AND ISSUE_END_AT &lt;= NOW()
+    </update>
+
+    <update id="releaseSuspensions">
+        UPDATE MEMBER SET MEMBER_STATUS = '정상', SUSPEND_START_AT = NULL, SUSPEND_END_AT = NULL, SUSPEND_REASON = NULL, UPDATED_BY = 'SYSTEM'
+         WHERE MEMBER_STATUS = '정지' AND SUSPEND_END_AT IS NOT NULL AND SUSPEND_END_AT &lt;= NOW()
+    </update>
+</mapper>

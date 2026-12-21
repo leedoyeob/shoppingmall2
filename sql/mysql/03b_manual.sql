@@ -49,10 +49,14 @@ BEGIN
                 SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '-20304 TRG_MEMBER_STATUS 휴면 해제는 본인확인(휴면해제 본인인증 성공) 뒤 휴면해제일시와 함께';
             END IF;
         END IF;
-        INSERT INTO MEMBER_HISTORY (MEMBER_HISTORY_ID, MEMBER_ID, HISTORY_TYPE, TARGET_ITEM, BEFORE_VALUE, AFTER_VALUE, ACTOR, ADMIN_ID, OCCURRED_AT, CREATED_BY)
+        -- 2026-12-21: 정지 기간이 끝나 자동 작업(ExpiryJobs)이 푼 경우 이유를 남김
+        INSERT INTO MEMBER_HISTORY (MEMBER_HISTORY_ID, MEMBER_ID, HISTORY_TYPE, TARGET_ITEM, BEFORE_VALUE, AFTER_VALUE, ACTOR, ADMIN_ID, REASON, OCCURRED_AT, CREATED_BY)
         VALUES (NEXTVAL('SEQ_MEMBER_HISTORY'), NEW.MEMBER_ID, '상태변경', '회원상태', OLD.MEMBER_STATUS, NEW.MEMBER_STATUS,
                 CASE WHEN v_admin IS NOT NULL AND v_admin <> 'SYSTEM' THEN '관리자' ELSE '시스템' END,
-                CASE WHEN v_admin IS NOT NULL AND v_admin <> 'SYSTEM' THEN v_admin END, NOW(), IFNULL(v_admin, 'SYSTEM'));
+                CASE WHEN v_admin IS NOT NULL AND v_admin <> 'SYSTEM' THEN v_admin END,
+                CASE WHEN OLD.MEMBER_STATUS = '정지' AND NEW.MEMBER_STATUS = '정상' AND (v_admin IS NULL OR v_admin = 'SYSTEM')
+                     THEN CONCAT('정지 기간 끝 (', DATE_FORMAT(OLD.SUSPEND_END_AT, '%Y-%m-%d %H:%i'), ')') END,
+                NOW(), IFNULL(v_admin, 'SYSTEM'));
     END IF;
 END//
 

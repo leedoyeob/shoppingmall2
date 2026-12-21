@@ -1,5 +1,6 @@
 package com.shop.order;
 
+import com.shop.common.DbRuleError;
 import com.shop.common.AppException;
 import com.shop.common.NotFoundException;
 import lombok.RequiredArgsConstructor;
@@ -120,7 +121,7 @@ public class ClaimFeeService {
                     tx.executeWithoutResult(st -> claims.refundDone(t[0], cancelTid));
                 } catch (RuntimeException e) {
                     log.error("배송비 승인취소 실패 claim={} cancelId={}", claimId, t[0], e);
-                    tx.executeWithoutResult(st -> claims.refundFailed(t[0], "PG 승인취소 실패: " + e.getMessage()));
+                    tx.executeWithoutResult(st -> claims.refundFailed(t[0], "PG 승인취소 실패: " + DbRuleError.reason(e)));
                 }
             }
         };

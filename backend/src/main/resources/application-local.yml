@@ -1,6 +1,8 @@
 # 로컬 개발: ./mvnw spring-boot:run -Dspring-boot.run.profiles=local
 # 문자 업체가 아직 없어서 휴대폰 인증번호를 응답(devCode)에 같이 돌려줌. 운영 프로필에서는 쓰지 않음
 shop:
+  error:
+    expose-rule: true   # 오류 응답에 막은 트리거·제약 이름(rule)을 같이 줌 (개발용, 운영·데모에서는 끔)
   phone:
     expose-code: true
   crypto:
