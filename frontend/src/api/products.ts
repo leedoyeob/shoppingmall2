@@ -136,8 +136,8 @@ export const fetchProducts = (categoryId: number | null, sort: Sort, q?: string)
   api<ProductSummary[]>(`/products?sort=${sort}${categoryId ? `&categoryId=${categoryId}` : ''}${q ? `&q=${encodeURIComponent(q)}` : ''}`)
 export const fetchProduct = (productId: number) => api<ProductDetail>(`/products/${productId}`)
 
-/** KRW 39,000 */
-export const krw = (n: number) => 'KRW ' + n.toLocaleString('ko-KR')
+/** 39,000원 */
+export const krw = (n: number) => n.toLocaleString('ko-KR') + '원'
 
 // ── 찜 (회원만)
 export const fetchWishes = () => api<ProductSummary[]>('/wishes')

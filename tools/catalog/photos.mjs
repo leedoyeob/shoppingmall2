@@ -53,8 +53,8 @@ const NOT_MEN = /\b(woman|women|womens|girl|girls|lady|ladies|female|baby|child|
 const NOT_ITEM = /snowman|decoration|ornament|doll|toy|figurine|skirt|bikini|heels|makeup|lipstick|dress(?! (shoe|shirt|pant|trouser|boot))/i
 /** 사람이 보고 뺀 사진 (설명만으로 못 거른 것: 여성 착용 등) */
 const BLOCK = new Set(['photo-1776951129328-d85072dbdefe'])
-const bad = (id, alt) => BLOCK.has(id) || BRAND.test(alt) || NOT_MEN.test(alt) || NOT_ITEM.test(alt)
-function mustOf(q) {
+export const bad = (id, alt) => BLOCK.has(id) || BRAND.test(alt) || NOT_MEN.test(alt) || NOT_ITEM.test(alt)
+export function mustOf(q) {
   const words = q.toLowerCase().split(' ').filter((w) => !STOP.has(w))
   for (let i = words.length - 1; i >= 0; i--) {
     const w = words[i]
@@ -66,7 +66,7 @@ function mustOf(q) {
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-async function search(q, page) {
+export async function search(q, page) {
   const url = `https://unsplash.com/napi/search/photos?query=${encodeURIComponent(q)}&per_page=30&page=${page}&orientation=portrait`
   for (let i = 0; i < 6; i++) {
     const res = await fetch(url, { headers: { 'User-Agent': 'shop-catalog-script', Accept: 'application/json' } }).catch(() => null)
@@ -77,39 +77,42 @@ async function search(q, page) {
   throw new Error(`검색 실패: ${q}`)
 }
 
-// 중간에 멈춰도 다시 돌리면 이어서 (filter 2 = 지금 거르는 규칙으로 모은 종류만 그대로 둠)
-const prev = fs.existsSync(OUT) ? JSON.parse(fs.readFileSync(OUT, 'utf8')) : {}
-const out = { source: 'Unsplash (https://unsplash.com/license) — 무료 사진만, 출처 표기는 선택이지만 남겨 둠', filter: 2, kinds: prev.filter === 2 ? prev.kinds : {} }
-// 저장된 사진도 지금 규칙으로 다시 거름 (규칙을 고친 뒤 검색 없이 돌릴 수 있게). 남은 사진 설명에 옷 이름이 꼭 있어야 함
-for (const [kind, list] of Object.entries(out.kinds)) {
-  const qs = QUERIES[kind]
-  if (!qs) { delete out.kinds[kind]; continue }
-  const [, must] = mustOf(Array.isArray(qs) ? qs[0] : qs)
-  out.kinds[kind] = list.filter((p) => must.test(p.alt) && !bad(p.id, p.alt))
-}
-const seen = new Set(Object.values(out.kinds).flat().map((p) => p.id))
-for (const [kind, qs] of Object.entries(QUERIES)) {
-  if (out.kinds[kind]) continue
-  const queries = Array.isArray(qs) ? [...qs] : [qs]
-  const [word, must] = mustOf(queries[0])
-  queries.push(`men ${word} fashion`, `${word} clothing`)   // 모자라면 넓게 다시 찾음
-  const list = []
-  for (const q of queries) for (let page = 1; page <= 3 && list.length < PER_KIND; page++) {
-    for (const x of await search(q, page)) {
-      if (x.premium || x.plus || !x.urls?.raw?.startsWith('https://images.unsplash.com/')) continue
-      const alt = `${x.alt_description ?? ''} ${x.description ?? ''}`
-      const id = x.urls.raw.split('?')[0].replace('https://images.unsplash.com/', '')
-      if (!must.test(alt) || bad(id, alt)) continue
-      if (seen.has(id)) continue
-      seen.add(id)
-      list.push({ id, color: x.color, alt: (x.alt_description ?? '').slice(0, 120), user: x.user?.name ?? '', link: x.links?.html ?? '' })
-      if (list.length >= PER_KIND) break
-    }
-    await sleep(1200)
+// 직접 돌릴 때만 (studio.mjs가 위 함수를 가져다 씀)
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  // 중간에 멈춰도 다시 돌리면 이어서 (filter 2 = 지금 거르는 규칙으로 모은 종류만 그대로 둠)
+  const prev = fs.existsSync(OUT) ? JSON.parse(fs.readFileSync(OUT, 'utf8')) : {}
+  const out = { source: 'Unsplash (https://unsplash.com/license) — 무료 사진만, 출처 표기는 선택이지만 남겨 둠', filter: 2, kinds: prev.filter === 2 ? prev.kinds : {} }
+  // 저장된 사진도 지금 규칙으로 다시 거름 (규칙을 고친 뒤 검색 없이 돌릴 수 있게). 남은 사진 설명에 옷 이름이 꼭 있어야 함
+  for (const [kind, list] of Object.entries(out.kinds)) {
+    const qs = QUERIES[kind]
+    if (!qs) { delete out.kinds[kind]; continue }
+    const [, must] = mustOf(Array.isArray(qs) ? qs[0] : qs)
+    out.kinds[kind] = list.filter((p) => must.test(p.alt) && !bad(p.id, p.alt))
   }
-  out.kinds[kind] = list
-  fs.writeFileSync(OUT, JSON.stringify(out, null, 1))   // 종류마다 저장
-  console.log(kind.padEnd(12), queries[0].padEnd(30), list.length)
+  const seen = new Set(Object.values(out.kinds).flat().map((p) => p.id))
+  for (const [kind, qs] of Object.entries(QUERIES)) {
+    if (out.kinds[kind]) continue
+    const queries = Array.isArray(qs) ? [...qs] : [qs]
+    const [word, must] = mustOf(queries[0])
+    queries.push(`men ${word} fashion`, `${word} clothing`)   // 모자라면 넓게 다시 찾음
+    const list = []
+    for (const q of queries) for (let page = 1; page <= 3 && list.length < PER_KIND; page++) {
+      for (const x of await search(q, page)) {
+        if (x.premium || x.plus || !x.urls?.raw?.startsWith('https://images.unsplash.com/')) continue
+        const alt = `${x.alt_description ?? ''} ${x.description ?? ''}`
+        const id = x.urls.raw.split('?')[0].replace('https://images.unsplash.com/', '')
+        if (!must.test(alt) || bad(id, alt)) continue
+        if (seen.has(id)) continue
+        seen.add(id)
+        list.push({ id, color: x.color, alt: (x.alt_description ?? '').slice(0, 120), user: x.user?.name ?? '', link: x.links?.html ?? '' })
+        if (list.length >= PER_KIND) break
+      }
+      await sleep(1200)
+    }
+    out.kinds[kind] = list
+    fs.writeFileSync(OUT, JSON.stringify(out, null, 1))   // 종류마다 저장
+    console.log(kind.padEnd(12), queries[0].padEnd(30), list.length)
+  }
+  fs.writeFileSync(OUT, JSON.stringify(out, null, 1))
+  console.log('→', OUT)
 }
-fs.writeFileSync(OUT, JSON.stringify(out, null, 1))
-console.log('→', OUT)

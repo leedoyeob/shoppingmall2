@@ -22,7 +22,6 @@ export default function Layout({ children }: { children: ReactNode }) {
       <DemoBar />
       <TopBanner />
       <Header onMenu={() => setMenuAt(location.key)} onSearch={() => setSearchAt(location.key)} />
-      <CategoryBar />
       <Drawer open={menuAt === location.key} onClose={() => setMenuAt(null)} />
       {searchAt === location.key && <SearchLayer onClose={() => setSearchAt(null)} />}
       <main className="page">{children}</main>
@@ -54,64 +53,71 @@ function TopBanner() {
   )
 }
 
+/** 머리 한 줄 (2026-12-21): 로고 · 메뉴(한글) · 검색·계정·장바구니. 좁은 화면은 메뉴 단추로 서랍 */
 function Header({ onMenu, onSearch }: { onMenu: () => void; onSearch: () => void }) {
   const { member, ready, logout } = useAuth()
   const { count } = useCartCount()
   return (
     <header className="header">
       <div className="header-left">
-        <button type="button" className="icon-btn" aria-label="메뉴 열기" onClick={onMenu}>
+        <button type="button" className="icon-btn menu-btn" aria-label="메뉴 열기" onClick={onMenu}>
           <MenuIcon />
         </button>
+        <Link to="/" className="logo">
+          PORTFOLIO
+        </Link>
+      </div>
+      <CategoryNav />
+      <nav className="header-right">
         <button type="button" className="icon-btn" aria-label="검색" onClick={onSearch}>
           <SearchIcon />
         </button>
-      </div>
-      <Link to="/" className="logo">
-        PORTFOLIO
-      </Link>
-      <nav className="header-right">
         {ready &&
           (member ? (
             <>
-              <span className="hello">{member.memberName}님</span>
-              <Link to="/mypage/orders">MY</Link>
-              <button type="button" className="text-btn" onClick={logout}>
-                LOGOUT
+              <Link to="/mypage/orders" className="hide-sm" title={`${member.memberName}님`}>
+                마이페이지
+              </Link>
+              <button type="button" className="text-btn hide-sm" onClick={logout}>
+                로그아웃
               </button>
             </>
           ) : (
             <>
-              <Link to="/login">LOGIN</Link>
-              <Link to="/signup" className="hide-sm">JOIN</Link>
-              <Link to="/guest/orders" title="비회원 주문 조회" className="hide-sm">ORDER</Link>
+              <Link to="/login">로그인</Link>
+              <Link to="/signup" className="hide-sm">
+                회원가입
+              </Link>
             </>
           ))}
         <Link to="/cart" className="cart-link" aria-label={`장바구니 ${count}개`}>
           <BagIcon />
-          <span className="cart-count">{count}</span>
+          {count > 0 && <span className="cart-count">{count}</span>}
         </Link>
       </nav>
     </header>
   )
 }
 
-/** 카테고리 줄: 대분류에 마우스를 올리면 소분류가 펼쳐짐 */
-function CategoryBar() {
+/** 메뉴: 대분류에 마우스를 올리면 소분류가 펼쳐짐 */
+function CategoryNav() {
   const { categories, topCategories } = useSite()
   const { pathname, search } = useLocation()
   // NavLink는 ?sort를 보지 않음 → 정렬 메뉴는 직접 비교
   const sortOn = (s: string) => (pathname === '/shop' && new URLSearchParams(search).get('sort') === s ? 'active' : '')
   return (
-    <nav className="category-bar">
-      <Link to="/shop?sort=best" className={sortOn('best')}>BEST</Link>
-      <Link to="/shop?sort=new" className={sortOn('new')}>NEW</Link>
-      <Link to="/shop?sort=sale" className={`sale-link ${sortOn('sale')}`}>SALE</Link>
+    <nav className="category-bar" aria-label="상품 분류">
+      <Link to="/shop?sort=new" className={sortOn('new')}>
+        신상품
+      </Link>
+      <Link to="/shop?sort=best" className={sortOn('best')}>
+        베스트
+      </Link>
       {topCategories.map((c) => {
         const subs = categories.filter((s) => s.parentCategoryId === c.categoryId)
         return (
           <div key={c.categoryId} className="cat-item">
-            <NavLink to={`/category/${c.categoryId}`}>{c.categoryCode}</NavLink>
+            <NavLink to={`/category/${c.categoryId}`}>{c.categoryName}</NavLink>
             {subs.length > 0 && (
               <div className="cat-drop">
                 <Link to={`/category/${c.categoryId}`} className="all">
@@ -127,6 +133,9 @@ function CategoryBar() {
           </div>
         )
       })}
+      <Link to="/shop?sort=sale" className={`sale-link ${sortOn('sale')}`}>
+        세일
+      </Link>
     </nav>
   )
 }

@@ -5,6 +5,7 @@ import type { AdminOrder, Carrier } from '../api/admin'
 import { ApiFailure } from '../api/client'
 import { boxLabel, when, type Box, type Claim } from '../api/orders'
 import { krw } from '../api/products'
+import { cleanNote } from './adminFormat'
 import { OrderProblems } from './AdminDeliveryProblemsPage'
 
 const msg = (e: unknown) => (e instanceof ApiFailure ? e.message : '서버에 연결하지 못했습니다.')
@@ -55,8 +56,8 @@ export default function AdminOrderDetailPage() {
   const p = o.orderer
   const lineName = (code: number) => o.lines.find((l) => l.orderCode === code)?.productName ?? `${code}번 줄`
   const timeline = [
-    ...o.history.map((x) => ({ at: x.occurredAt, who: x.adminId ?? x.actor ?? '', what: `${x.historyType}${x.orderCode ? ` (${lineName(x.orderCode)})` : ''}`, change: arrow(x.beforeValue, x.afterValue), note: x.reason })),
-    ...o.shipLog.map((x) => ({ at: x.occurredAt, who: x.adminId ?? x.source, what: `상자 #${x.dispatchId ?? '-'}`, change: arrow(x.oldStatus, x.newStatus), note: x.content })),
+    ...o.history.map((x) => ({ at: x.occurredAt, who: x.adminId ?? x.actor ?? '', what: `${x.historyType}${x.orderCode ? ` (${lineName(x.orderCode)})` : ''}`, change: arrow(x.beforeValue, x.afterValue), note: cleanNote(x.reason) })),
+    ...o.shipLog.map((x) => ({ at: x.occurredAt, who: x.adminId ?? x.source, what: `상자 #${x.dispatchId ?? '-'}`, change: arrow(x.oldStatus, x.newStatus), note: cleanNote(x.content) })),
   ].sort((a, b) => a.at.localeCompare(b.at))
 
   return (

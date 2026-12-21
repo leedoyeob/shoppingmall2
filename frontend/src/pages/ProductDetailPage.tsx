@@ -213,10 +213,10 @@ export default function ProductDetailPage() {
           </p>
           <h1 className="pdp-name">{p.productName}</h1>
           <p className="pdp-price">
-            <b>KRW {won(p.salePrice)}</b>
+            <b>{won(p.salePrice)}원</b>
             {p.discountRate > 0 && (
               <>
-                <s>KRW {won(p.originalPrice)}</s>
+                <s>{won(p.originalPrice)}원</s>
                 <em>{p.discountRate}%</em>
               </>
             )}
@@ -227,7 +227,7 @@ export default function ProductDetailPage() {
                 <li key={x.promotionId}>
                   <span className="tag promo-tag">{x.type}</span>{' '}
                   {x.type === '특가'
-                    ? `${x.name} · 평소 KRW ${won(p.normalPrice)} → KRW ${won(x.specialPrice ?? p.salePrice)}`
+                    ? `${x.name} · 평소 ${won(p.normalPrice)}원 → ${won(x.specialPrice ?? p.salePrice)}원`
                     : x.type === '1+1'
                       ? `${x.name} · 1개 사면 같은 옵션 1개 더 (수량만큼)`
                       : `${x.name} · 상품 ${won(x.minOrderAmount ?? 0)}원 이상 사면 ${x.giftName}`}
@@ -246,7 +246,7 @@ export default function ProductDetailPage() {
           <dl className="pdp-rows">
             <dt>배송비</dt>
             <dd>
-              {freeShip ? '무료배송' : `KRW ${won(d.shipping.baseFee)} (KRW ${won(d.shipping.freeThreshold)} 이상 무료)`}
+              {freeShip ? '무료배송' : `${won(d.shipping.baseFee)}원 (${won(d.shipping.freeThreshold)}원 이상 무료)`}
               <span className="muted"> · {d.shipping.shippingGuide}</span>
             </dd>
             {model.length > 0 && (
@@ -258,7 +258,7 @@ export default function ProductDetailPage() {
           </dl>
 
           <div className="pdp-opt">
-            <span className="pdp-opt-name">Color</span>
+            <span className="pdp-opt-name">색상</span>
             <div className="pdp-boxes">
               {colors.map((c) => (
                 <button key={c} type="button" aria-pressed={c === color} className={`${c === color ? 'on' : ''} ${colorSoldOut(c) ? 'off' : ''}`} onClick={() => setColor(c)}>
@@ -269,7 +269,7 @@ export default function ProductDetailPage() {
           </div>
           <div className="pdp-opt">
             <span className="pdp-opt-name">
-              Size
+              사이즈
               {d.sizeSpecs.length > 0 && (
                 <a href="#size" className="size-guide-link">
                   사이즈 가이드
@@ -332,22 +332,22 @@ export default function ProductDetailPage() {
           )}
 
           <p className="total">
-            <span>TOTAL {qtyTotal > 0 && <em>({qtyTotal}개)</em>}</span>
-            <b>KRW {won(total)}</b>
+            <span>총 상품 금액 {qtyTotal > 0 && <em>({qtyTotal}개)</em>}</span>
+            <b>{won(total)}원</b>
           </p>
 
           {allSoldOut ? (
             <button type="button" className="btn-block" disabled>
-              SOLD OUT
+              품절
             </button>
           ) : (
             <>
               <div className="buy-buttons">
                 <button type="button" className="btn-block line" disabled={adding} onClick={addCart}>
-                  ADD TO CART
+                  장바구니 담기
                 </button>
                 <button type="button" className="btn-block" onClick={() => buyNow({})}>
-                  BUY IT NOW
+                  바로 구매
                 </button>
               </div>
 
@@ -370,7 +370,7 @@ export default function ProductDetailPage() {
               </div>
 
               <button type="button" className="gift-btn" onClick={() => buyNow({ gift: true })}>
-                🎁 선물하기
+                선물하기
               </button>
             </>
           )}

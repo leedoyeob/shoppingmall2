@@ -33,13 +33,23 @@ export async function open(port = 9334, width = 1400) {
     async has(s, ms = 8000) { await until(`document.body.innerText.includes(${JSON.stringify(s)})`, `"${s}" 보임`, ms) },
     // 보이는 글자로 버튼·링크 누르기 (scope 선택자 안에서)
     async click(label, scope = 'body', nth = 0) {
-      const ok = await js(`(()=>{const els=[...document.querySelectorAll(${JSON.stringify(scope)}+' button, '+${JSON.stringify(scope)}+' a, '+${JSON.stringify(scope)}+' [role=button]')].filter(e=>e.innerText.trim()===${JSON.stringify(label)}||e.innerText.trim().startsWith(${JSON.stringify(label)}));const e=els[${nth}];if(!e)return 'none';if(e.disabled)return 'disabled';e.scrollIntoView({block:'center'});e.click();return 'ok'})()`)
+      // 아직 안 그려졌으면 (나눠 불러오는 관리자 화면 등) 4초까지 기다림
+      let ok = 'none'
+      for (let t = 0; t < 4000 && ok === 'none'; t += 200) {
+        if (t) await sleep(200)
+        ok = await js(`(()=>{const els=[...document.querySelectorAll(${JSON.stringify(scope)}+' button, '+${JSON.stringify(scope)}+' a, '+${JSON.stringify(scope)}+' [role=button]')].filter(e=>e.innerText.trim()===${JSON.stringify(label)}||e.innerText.trim().startsWith(${JSON.stringify(label)}));const e=els[${nth}];if(!e)return 'none';if(e.disabled)return 'disabled';e.scrollIntoView({block:'center'});e.click();return 'ok'})()`)
+      }
       if (ok !== 'ok') throw new Error(`누르기 실패 "${label}": ${ok}`)
       await sleep(400)
     },
     // React input 값 넣기 (label 글자 또는 선택자)
     async fill(sel, value) {
-      const ok = await js(`(()=>{let e=null;try{e=document.querySelector(${JSON.stringify(sel)})}catch{}if(!e){const l=[...document.querySelectorAll('label')].find(l=>l.innerText.trim().startsWith(${JSON.stringify(sel)}));e=l&&l.querySelector('input,select,textarea')}if(!e)return 'none';const p=e.tagName==='SELECT'?HTMLSelectElement.prototype:e.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;Object.getOwnPropertyDescriptor(p,'value').set.call(e,${JSON.stringify(String(value))});e.dispatchEvent(new Event(e.tagName==='SELECT'?'change':'input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));return 'ok'})()`)
+      // 칸이 아직 없으면 (나눠 불러오는 관리자 화면 등) 4초까지 기다림
+      let ok = 'none'
+      for (let t = 0; t < 4000 && ok === 'none'; t += 200) {
+        if (t) await sleep(200)
+        ok = await js(`(()=>{let e=null;try{e=document.querySelector(${JSON.stringify(sel)})}catch{}if(!e){const l=[...document.querySelectorAll('label')].find(l=>l.innerText.trim().startsWith(${JSON.stringify(sel)}));e=l&&l.querySelector('input,select,textarea')}if(!e)return 'none';const p=e.tagName==='SELECT'?HTMLSelectElement.prototype:e.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;Object.getOwnPropertyDescriptor(p,'value').set.call(e,${JSON.stringify(String(value))});e.dispatchEvent(new Event(e.tagName==='SELECT'?'change':'input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));return 'ok'})()`)
+      }
       if (ok !== 'ok') throw new Error(`입력 실패 ${sel}: ${ok}`)
       await sleep(250)
     },
@@ -52,8 +62,9 @@ export async function open(port = 9334, width = 1400) {
       writeFileSync(out, Buffer.from(s.result.data, 'base64'))
       await cdp('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false })
     },
+    // 보안 쿠키(XSRF)가 아직 없으면 먼저 받아 옴 (화면이 늦게 떠도 첫 요청이 거절되지 않게)
     async api(method, path, body) {
-      return js(`(async()=>{const x=decodeURIComponent((document.cookie.split('; ').find(c=>c.startsWith('XSRF-TOKEN='))||'=').split('=')[1]);const r=await fetch('/api'+${JSON.stringify(path)},{method:${JSON.stringify(method)},headers:{'Content-Type':'application/json','X-XSRF-TOKEN':x},body:${body ? JSON.stringify(JSON.stringify(body)) : 'undefined'}});const t=await r.text();return {status:r.status,body:t}})()`)
+      return js(`(async()=>{if(!document.cookie.includes('XSRF-TOKEN='))await fetch('/api/auth/me');const x=decodeURIComponent((document.cookie.split('; ').find(c=>c.startsWith('XSRF-TOKEN='))||'=').split('=')[1]);const r=await fetch('/api'+${JSON.stringify(path)},{method:${JSON.stringify(method)},headers:{'Content-Type':'application/json','X-XSRF-TOKEN':x},body:${body ? JSON.stringify(JSON.stringify(body)) : 'undefined'}});const t=await r.text();return {status:r.status,body:t}})()`)
     },
     close() { ws.close(); edge.kill() },
   }

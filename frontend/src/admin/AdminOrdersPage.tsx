@@ -4,6 +4,7 @@ import { fetchAdminOrders, VIEWS, type OrderPage, type View } from '../api/admin
 import { ApiFailure } from '../api/client'
 import { when } from '../api/orders'
 import { krw } from '../api/products'
+import { Chip } from './adminKit'
 
 /**
  * 주문 목록. 위 탭 = 할 일 (발송대기·발송지연·배송중·반품교환·환불지연) + 주문상태별.
@@ -102,9 +103,9 @@ export default function AdminOrdersPage() {
                     </td>
                     <td className="num">{krw(r.finalAmount)}</td>
                     <td>
-                      {r.orderStatus}
+                      <Chip s={r.orderStatus} />
                       <br />
-                      <span className="muted small">{r.payStatus}</span>
+                      <Chip s={r.payStatus} sub />
                     </td>
                     <td className={late ? 'error' : ''}>{r.promisedShipDate ? when(r.promisedShipDate, false) : '-'}</td>
                     <td className="small">

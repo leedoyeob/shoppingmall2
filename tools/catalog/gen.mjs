@@ -37,11 +37,36 @@ for (const p of products) {
 }
 const used = new Set()
 const chosen = new Map(products.map((p) => [p.id, []]))
+/**
+ * 대표 사진은 밝은 무채색 배경 사진부터 (2026-12-21): 목록·홈에서 배경이 제각각이면 동떨어져 보여서.
+ * Unsplash 사진의 평균색(color)이 밝고 색이 거의 없으면 흰·회색 배경 사진으로 봄.
+ * 순서: 자기 종류의 밝은 사진 → 같은 무리의 밝은 사진 → 자기 종류에서 가장 밝은 사진 → 같은 무리에서 가장 밝은 사진
+ * 추가·상세 사진(착용·분위기)은 원래 순서대로
+ */
+const rgbOf = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16))
+const isLight = (x) => {
+  const c = rgbOf(x.color)
+  return Math.max(...c) >= 190 && Math.max(...c) - Math.min(...c) <= 35
+}
+const lightness = (x) => {
+  const c = rgbOf(x.color)
+  return Math.max(...c) - 2 * (Math.max(...c) - Math.min(...c))
+}
+const byLight = (list) => [...list].sort((a, b) => lightness(b) - lightness(a))
+/** 흰 배경 제품 사진 (studio.mjs로 모음). 없으면 빈 목록 → 위 밝은 사진 순서로 */
+const STUDIO_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'photos_studio.json')
+const STUDIO = fs.existsSync(STUDIO_FILE) ? JSON.parse(fs.readFileSync(STUDIO_FILE, 'utf8')).kinds : {}
 for (let round = 0; round < MAX_PHOTOS; round++) {
   for (const p of products) {
     const own = PHOTOS[p.noun] ?? []
     const fam = famPool.get(familyOf(p.noun, p.catId)).filter((n) => n !== p.noun).flatMap((n) => PHOTOS[n] ?? [])
-    const pick = own.find((x) => !used.has(x.id)) ?? fam.find((x) => !used.has(x.id))
+    const free = (list) => list.find((x) => !used.has(x.id))
+    const pick =
+      round === 0
+        ? free(STUDIO[p.noun] ?? []) ??
+          free(famPool.get(familyOf(p.noun, p.catId)).filter((n) => n !== p.noun).flatMap((n) => STUDIO[n] ?? [])) ??
+          free(own.filter(isLight)) ?? free(fam.filter(isLight)) ?? free(byLight(own)) ?? free(byLight(fam))
+        : free(own) ?? free(fam)
     if (!pick) continue
     used.add(pick.id)
     chosen.get(p.id).push(pick)
@@ -58,8 +83,10 @@ function images(p) {
   let seq = 1
   list.push({ seq: seq++, type: '대표', color: null, src: photoUrl(ph[0].id), alt: `${p.baseName} 대표 사진`, sort: 1 })
   extra.forEach((x, i) => list.push({ seq: seq++, type: '추가', color: null, src: photoUrl(x.id), alt: `${p.baseName} 착용 사진 ${i + 1}`, sort: i + 1 }))
-  if (ph.length >= MAX_PHOTOS) list.push({ seq: seq++, type: '상세', color: null, src: photoUrl(ph[MAX_PHOTOS - 1].id, 1000), alt: `${p.baseName} 분위기 사진`, sort: 1 })
-  list.push({ seq: seq++, type: '상세', color: null, src: url(p, 'd2.svg'), file: 'd2.svg', alt: `${p.baseName} 원단 정보`, sort: 2 })
+  // 상세 설명: 분위기 사진 + 갤러리 사진을 크게 이어서 (쇼핑몰 상세처럼 사진 여러 장) → 마지막에 원단 정보
+  const big = ph.length >= MAX_PHOTOS ? [ph[MAX_PHOTOS - 1], ...extra] : extra
+  big.forEach((x, i) => list.push({ seq: seq++, type: '상세', color: null, src: photoUrl(x.id, 1000), alt: `${p.baseName} 상세 사진 ${i + 1}`, sort: i + 1 }))
+  list.push({ seq: seq++, type: '상세', color: null, src: url(p, 'd2.svg'), file: 'd2.svg', alt: `${p.baseName} 원단 정보`, sort: big.length + 1 })
   return list
 }
 
@@ -90,10 +117,22 @@ const SAMPLES = [
   { id: 106, code: 'PT002', kind: '치노 팬츠' },
   { id: 107, code: 'GF001', kind: '로고 에코백' },   // 사은품
 ].map((s) => {
-  // 카탈로그 상품이 안 쓴 사진이 있으면 그것, 없으면 그 종류 마지막 사진
-  const pick = PHOTOS[s.kind].find((x) => !used.has(x.id)) ?? PHOTOS[s.kind].at(-1)
+  // 흰 배경 사진 (자기 종류 → 같은 무리, 안 쓴 것 먼저, 없으면 겹쳐 씀) → 밝은 사진
+  const fam = [...famPool.values()].find((l) => l.includes(s.kind)) ?? [s.kind]
+  const studio = [...(STUDIO[s.kind] ?? []), ...fam.filter((n) => n !== s.kind).flatMap((n) => STUDIO[n] ?? [])]
+  const pick =
+    studio.find((x) => !used.has(x.id)) ?? studio[0] ??
+    byLight(PHOTOS[s.kind]).find((x) => !used.has(x.id)) ?? byLight(PHOTOS[s.kind])[0]
   used.add(pick.id)
-  return { ...s, src: photoUrl(pick.id) }
+  // 추가 사진 4장: 같은 종류·무리의 흰 배경 → 밝은 사진, 이 상품 안에서는 겹치지 않게 (다른 상품과는 겹쳐도 됨)
+  const pool = [...studio, ...byLight([...(PHOTOS[s.kind] ?? []), ...fam.filter((n) => n !== s.kind).flatMap((n) => PHOTOS[n] ?? [])])]
+  const extra = []
+  for (const x of [...pool.filter((x) => !used.has(x.id)), ...pool]) {
+    if (extra.length === 4) break
+    if (x.id !== pick.id && !extra.some((e) => e.id === x.id)) extra.push(x)
+  }
+  extra.forEach((x) => used.add(x.id))
+  return { ...s, src: photoUrl(pick.id), extra }
 })
 
 // ── SQL
@@ -174,6 +213,12 @@ UPDATE PRODUCT SET PRODUCT_STATUS = '품절', UPDATED_AT = CREATED_AT WHERE PROD
   s.push('-- 시험 상품(101~107) 대표 사진 경로를 사진으로 (판매중 상품의 대표 사진은 경로만 바꿀 수 있음)')
   for (const x of SAMPLES)
     s.push(`UPDATE PRODUCT_IMAGE SET IMAGE_URL = ${q(x.src)} WHERE PRODUCT_ID = ${x.id} AND IMAGE_TYPE = '대표' AND IMAGE_URL = ${q(`/img/${x.code}.jpg`)};`)
+  // 시험 상품 추가·상세 사진 (대표 1장뿐이라 상세 화면이 비어 보임). 이미 있으면 건너뜀 (IGNORE: 같은 번호)
+  const sampleRows = SAMPLES.flatMap((x) => [
+    ...x.extra.map((e, i) => `(${x.id}, ${i + 2}, '추가', NULL, ${q(photoUrl(e.id))}, ${q(`착용 사진 ${i + 1}`)}, ${i + 1}, 'Y')`),
+    ...x.extra.map((e, i) => `(${x.id}, ${i + 2 + x.extra.length}, '상세', NULL, ${q(photoUrl(e.id, 1000))}, ${q(`상세 사진 ${i + 1}`)}, ${i + 1}, 'Y')`),
+  ])
+  s.push('INSERT IGNORE INTO PRODUCT_IMAGE (PRODUCT_ID, IMAGE_SEQ, IMAGE_TYPE, COLOR_NAME, IMAGE_URL, ALT_TEXT, SORT_ORDER, DISPLAY_YN) VALUES\n' + sampleRows.join(',\n') + ';')
   s.push(`-- 시험 주문(flow.sql) 줄은 주문 당시 사진을 안 남겨 빈칸 → 그 상품 대표 사진으로 (화면에 회색 칸 대신)
 UPDATE ORDER_DETAIL D JOIN PRODUCT_IMAGE I ON I.PRODUCT_ID = D.PRODUCT_ID AND I.IMAGE_TYPE = '대표' AND I.IMAGE_SEQ = 1
    SET D.IMAGE_URL = I.IMAGE_URL WHERE D.IMAGE_URL IS NULL AND D.PRODUCT_ID BETWEEN 101 AND 107;`)

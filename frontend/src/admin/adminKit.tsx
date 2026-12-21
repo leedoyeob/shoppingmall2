@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { fetchStock, type StockRow } from '../api/adminProducts'
-import { msg, n } from './adminFormat'
+import { msg, n, tone } from './adminFormat'
 
 /** 관리자 화면 공통: 쪽 넘김 · 옵션 고르기 */
 export function Pager({ page, pages, go }: { page: number; pages: number; go: (p: number) => void }) {
@@ -78,4 +78,10 @@ export function OptionPicker({ onPick, label = '옵션 찾기' }: { onPick: (o: 
       )}
     </div>
   )
+}
+
+/** 상태 표시 (색은 글자로 정함: 완료 초록 · 진행 파랑 · 대기 노랑 · 취소·실패·지연 빨강 · 끝남 회색) */
+export function Chip({ s, sub }: { s: string | null | undefined; sub?: boolean }) {
+  if (!s) return null
+  return <span className={`chip chip-${tone(s)}${sub ? ' chip-sub' : ''}`}>{s}</span>
 }

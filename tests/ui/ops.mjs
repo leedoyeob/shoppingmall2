@@ -12,8 +12,8 @@ const NO = JSON.parse((await b.api('POST', '/orders', { items, receiver: { name:
 const AMT = sh.pricing.finalAmount; console.log('주문', NO, AMT)
 
 await step('[고객] 결제 창에서 무통장입금 고르기 → 입금 안내', async () => {
-  await b.go('/mypage/orders/' + NO); await b.click(`KRW ${AMT.toLocaleString('ko-KR')} 결제하기`); await b.click('무통장입금', '.modal')
-  await b.fill('입금자 이름', '화면시험'); await b.click(`KRW ${AMT.toLocaleString('ko-KR')} 무통장`, '.modal'); await b.has('입금을 기다리고 있습니다')
+  await b.go('/mypage/orders/' + NO); await b.click(`${AMT.toLocaleString('ko-KR')}원 결제하기`); await b.click('무통장입금', '.modal')
+  await b.fill('입금자 이름', '화면시험'); await b.click(`${AMT.toLocaleString('ko-KR')}원 무통장`, '.modal'); await b.has('입금을 기다리고 있습니다')
 })
 await b.shot('ops_deposit_wait.png', 'main')
 await step('[관리자] 결제 → 무통장 입금 확인 목록에 있음 → 금액 틀리면 오류', async () => {
