@@ -65,8 +65,12 @@ TERMS=$(curl -s "$B/api/terms/signup" | grep -o '"termsId":[0-9]*' | cut -d: -f2
 call "$A" POST /api/members '{"loginId":"'$ID'","password":"abcd1234","memberName":"통계시험","memberPhone":"'$PHONE'","agreedTermsIds":['$TERMS']}' > /dev/null
 call "$A" POST /api/auth/login '{"loginId":"'$ID'","password":"abcd1234"}' > /dev/null
 before=$(val "$(call "$J1" GET /api/admin/stats/overview)" payAmount)
-call "$J2" POST /api/admin/stats/refresh > /dev/null   # 기준을 새로 고친 뒤 잼 (앞서 다른 시험이 만든 오늘 주문이 섞이지 않게)
-beforeDay=$(SQL "SELECT IFNULL(SUM(NET_SALES),0) FROM MV_DAILY_SALES WHERE SALES_DATE = CURDATE()")
+# 기준을 새로 고친 뒤 잼 (앞서 다른 시험이 만든 오늘 주문이 섞이지 않게).
+#   기준값은 아래 비교와 같은 출처(오늘 매출 통계 API)에서 읽음. DB 직접 조회는 드물게 값 줄을 잃어 0으로 읽힌 적 있음 (12-21)
+check "기준 새로 고침 성공" 200 '"lastRunStatus":"성공"' "$(call "$J2" POST /api/admin/stats/refresh)"
+R0=$(call "$J1" GET "/api/admin/stats/sales?from=$TODAY&to=$TODAY")
+beforeDay=$(echo "$R0" | sed '$d' | grep -o '"daily":\[[^]]*\]' | grep -o '"netSales":-\?[0-9]*' | cut -d: -f2)
+beforeDay=${beforeDay:-0}
 ITEMS='"items":[{"productId":101,"optionSeq":1,"quantity":1}],"usePoint":0'
 S=$(call "$A" POST /api/orders/sheet "{$ITEMS}")
 T=$(echo "$S" | sed '$d' | grep -o '"notice":{"termsId":[0-9]*' | grep -o '[0-9]*$')

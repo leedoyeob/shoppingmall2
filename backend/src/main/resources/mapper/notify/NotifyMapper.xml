@@ -19,6 +19,9 @@
           FROM ORDERS O JOIN PAYMENT P ON P.ORDER_NO = O.ORDER_NO
          WHERE P.PAID_AT &gt;= #{since}
            AND NOT EXISTS (SELECT 1 FROM NOTIFICATION N WHERE N.SEND_REQUEST_KEY = CONCAT(#{prefix}, O.ORDER_NO))
+           <!-- 받을 곳이 없는 주문은 처음부터 빼고 고름. 빼지 않으면 매번 건너뛰기만 하고 행이 안 생겨 LIMIT 200 앞자리를 계속 차지 → 뒤 주문 알림이 안 만들어짐 (12-21) -->
+           <if test="prefix.contains('|이메일|')">AND O.ORDERER_EMAIL_ENC IS NOT NULL</if>
+           <if test="!prefix.contains('|이메일|')">AND O.ORDERER_PHONE_ENC IS NOT NULL</if>
          ORDER BY P.PAID_AT LIMIT 200
     </select>
 
@@ -33,6 +36,9 @@
           LEFT JOIN CARRIER C ON C.CARRIER_CODE = D.CARRIER_CODE
          WHERE D.SHIPPED_AT &gt;= #{since} AND D.SHIPMENT_TYPE &lt;&gt; '회수'
            AND NOT EXISTS (SELECT 1 FROM NOTIFICATION N WHERE N.SEND_REQUEST_KEY = CONCAT(#{prefix}, O.ORDER_NO, '|', D.DISPATCH_ID))
+           <!-- 받을 곳이 없는 주문은 처음부터 빼고 고름. 빼지 않으면 매번 건너뛰기만 하고 행이 안 생겨 LIMIT 200 앞자리를 계속 차지 → 뒤 주문 알림이 안 만들어짐 (12-21) -->
+           <if test="prefix.contains('|이메일|')">AND O.ORDERER_EMAIL_ENC IS NOT NULL</if>
+           <if test="!prefix.contains('|이메일|')">AND O.ORDERER_PHONE_ENC IS NOT NULL</if>
          ORDER BY D.SHIPPED_AT LIMIT 200
     </select>
 
@@ -45,6 +51,9 @@
           JOIN ORDERS O ON O.ORDER_NO = S.ORDER_NO
          WHERE D.DELIVERED_AT &gt;= #{since} AND D.SHIPMENT_TYPE &lt;&gt; '회수' AND D.SHIPMENT_STATUS = '배송완료'
            AND NOT EXISTS (SELECT 1 FROM NOTIFICATION N WHERE N.SEND_REQUEST_KEY = CONCAT(#{prefix}, O.ORDER_NO, '|', D.DISPATCH_ID))
+           <!-- 받을 곳이 없는 주문은 처음부터 빼고 고름. 빼지 않으면 매번 건너뛰기만 하고 행이 안 생겨 LIMIT 200 앞자리를 계속 차지 → 뒤 주문 알림이 안 만들어짐 (12-21) -->
+           <if test="prefix.contains('|이메일|')">AND O.ORDERER_EMAIL_ENC IS NOT NULL</if>
+           <if test="!prefix.contains('|이메일|')">AND O.ORDERER_PHONE_ENC IS NOT NULL</if>
          ORDER BY D.DELIVERED_AT LIMIT 200
     </select>
 
@@ -55,6 +64,9 @@
           FROM ORDERS O
          WHERE O.CANCELED_AT &gt;= #{since}
            AND NOT EXISTS (SELECT 1 FROM NOTIFICATION N WHERE N.SEND_REQUEST_KEY = CONCAT(#{prefix}, O.ORDER_NO))
+           <!-- 받을 곳이 없는 주문은 처음부터 빼고 고름. 빼지 않으면 매번 건너뛰기만 하고 행이 안 생겨 LIMIT 200 앞자리를 계속 차지 → 뒤 주문 알림이 안 만들어짐 (12-21) -->
+           <if test="prefix.contains('|이메일|')">AND O.ORDERER_EMAIL_ENC IS NOT NULL</if>
+           <if test="!prefix.contains('|이메일|')">AND O.ORDERER_PHONE_ENC IS NOT NULL</if>
          ORDER BY O.CANCELED_AT LIMIT 200
     </select>
 
@@ -68,6 +80,9 @@
           JOIN ORDERS O ON O.ORDER_NO = P.ORDER_NO
          WHERE PC.CANCEL_STATUS = '완료' AND PC.CANCELED_AT &gt;= #{since} AND PC.CANCEL_AMOUNT &gt; 0
            AND NOT EXISTS (SELECT 1 FROM NOTIFICATION N WHERE N.SEND_REQUEST_KEY = CONCAT(#{prefix}, O.ORDER_NO, '|', PC.PAYMENT_CANCEL_ID))
+           <!-- 받을 곳이 없는 주문은 처음부터 빼고 고름. 빼지 않으면 매번 건너뛰기만 하고 행이 안 생겨 LIMIT 200 앞자리를 계속 차지 → 뒤 주문 알림이 안 만들어짐 (12-21) -->
+           <if test="prefix.contains('|이메일|')">AND O.ORDERER_EMAIL_ENC IS NOT NULL</if>
+           <if test="!prefix.contains('|이메일|')">AND O.ORDERER_PHONE_ENC IS NOT NULL</if>
          ORDER BY PC.CANCELED_AT LIMIT 200
     </select>
 
@@ -79,6 +94,9 @@
          WHERE C.CLAIM_TYPE IN ('반품', '교환') AND C.RETURN_DUE_DATE IS NOT NULL AND C.CLAIM_STATUS IN ('승인', '회수중')
            AND C.UPDATED_AT &gt;= #{since}
            AND NOT EXISTS (SELECT 1 FROM NOTIFICATION N WHERE N.SEND_REQUEST_KEY = CONCAT(#{prefix}, C.CLAIM_ID))
+           <!-- 받을 곳이 없는 주문은 처음부터 빼고 고름. 빼지 않으면 매번 건너뛰기만 하고 행이 안 생겨 LIMIT 200 앞자리를 계속 차지 → 뒤 주문 알림이 안 만들어짐 (12-21) -->
+           <if test="prefix.contains('|이메일|')">AND O.ORDERER_EMAIL_ENC IS NOT NULL</if>
+           <if test="!prefix.contains('|이메일|')">AND O.ORDERER_PHONE_ENC IS NOT NULL</if>
          ORDER BY C.UPDATED_AT LIMIT 200
     </select>
 
