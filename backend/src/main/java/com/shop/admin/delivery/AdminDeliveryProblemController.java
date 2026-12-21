@@ -1,5 +1,6 @@
-package com.shop.admin;
+package com.shop.admin.delivery;
 
+import com.shop.admin.LoginAdmin;
 import com.shop.common.ClientInfo;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;

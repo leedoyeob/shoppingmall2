@@ -1,4 +1,4 @@
-package com.shop.admin;
+package com.shop.admin.delivery;
 
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
