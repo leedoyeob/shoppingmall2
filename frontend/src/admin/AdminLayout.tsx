@@ -36,6 +36,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
           {menus.회원 && <NavLink to="/admin/terms">약관</NavLink>}
           {menus.배송 && <NavLink to="/admin/delivery-problems">배송 문제</NavLink>}
           {menus.배송 && <NavLink to="/admin/shipping">배송비 정책</NavLink>}
+          {menus.배송 && <NavLink to="/admin/carriers">택배계약</NavLink>}
           {menus.결제 && <NavLink to="/admin/payments">결제</NavLink>}
           {menus.비용관리 && <NavLink to="/admin/costs">비용</NavLink>}
           {menus.알림 && <NavLink to="/admin/notifications">알림</NavLink>}

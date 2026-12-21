@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!-- 택배사 · 택배계약 관리 (2026-12-21, 메뉴 '배송'). 계약 기간 겹침·퀵업체 계약 금지는 DB 트리거(TRG_CONTRACT_*)가 최종 판단 -->
+<mapper namespace="com.shop.admin.delivery.CarrierMapper">
+
+    <sql id="carrierCols">
+        C.CARRIER_CODE, C.CARRIER_NAME, C.CARRIER_TYPE, C.CS_PHONE, C.TRACKING_URL_TEMPLATE, C.USE_YN,
+        (SELECT COUNT(*) FROM DISPATCH D WHERE D.CARRIER_CODE = C.CARRIER_CODE) AS DISPATCH_COUNT,
+        (SELECT COUNT(*) FROM DISPATCH D WHERE D.CARRIER_CODE = C.CARRIER_CODE AND D.SHIPMENT_STATUS IN ('배송대기', '배송중')) AS ACTIVE_DISPATCH_COUNT,
+        C.UPDATED_AT, C.UPDATED_BY
+    </sql>
+
+    <select id="carriers" resultType="com.shop.admin.delivery.CarrierMapper$Carrier">
+        SELECT <include refid="carrierCols"/>
+          FROM CARRIER C
+         ORDER BY C.USE_YN DESC, C.CARRIER_TYPE, C.CARRIER_NAME
+    </select>
+
+    <select id="lockCarrier" resultType="com.shop.admin.delivery.CarrierMapper$Carrier">
+        SELECT <include refid="carrierCols"/>
+          FROM CARRIER C WHERE C.CARRIER_CODE = #{code} FOR UPDATE
+    </select>
+
+    <select id="countCarrierName" resultType="int">
+        SELECT COUNT(*) FROM CARRIER WHERE CARRIER_NAME = #{name} AND (#{exceptCode} IS NULL OR CARRIER_CODE &lt;&gt; #{exceptCode})
+    </select>
+
+    <insert id="insertCarrier">
+        INSERT INTO CARRIER (CARRIER_CODE, CARRIER_NAME, CARRIER_TYPE, CS_PHONE, TRACKING_URL_TEMPLATE, USE_YN, CREATED_BY, UPDATED_BY)
+        VALUES (#{c.carrierCode}, #{c.carrierName}, #{c.carrierType}, #{c.csPhone}, #{c.trackingUrlTemplate}, #{c.useYn}, #{by}, #{by})
+    </insert>
+
+    <update id="updateCarrier">
+        UPDATE CARRIER
+           SET CARRIER_NAME = #{c.carrierName}, CS_PHONE = #{c.csPhone}, TRACKING_URL_TEMPLATE = #{c.trackingUrlTemplate}, USE_YN = #{c.useYn},
+               UPDATED_BY = #{by}
+         WHERE CARRIER_CODE = #{c.carrierCode}
+    </update>
+
+    <sql id="contractCols">
+        K.CONTRACT_ID, K.CARRIER_CODE, DATE(K.START_DATE) AS START_DATE, DATE(K.END_DATE) AS END_DATE, K.BOX_FARE, K.PICKUP_FARE,
+        K.JEJU_EXTRA_FARE, K.ISLAND_EXTRA_FARE, K.PICKUP_CUTOFF, K.PICKUP_VISIT_DAYS, K.LOSS_LIMIT, K.SETTLE_CYCLE,
+        K.MANAGER_NAME, K.MANAGER_PHONE, K.MEMO, K.UPDATED_AT, K.UPDATED_BY
+    </sql>
+
+    <select id="contracts" resultType="com.shop.admin.delivery.CarrierMapper$Contract">
+        SELECT <include refid="contractCols"/>
+          FROM CARRIER_CONTRACT K
+         ORDER BY K.CARRIER_CODE, K.START_DATE DESC
+    </select>
+
+    <select id="lockContracts" resultType="com.shop.admin.delivery.CarrierMapper$Contract">
+        SELECT <include refid="contractCols"/>
+          FROM CARRIER_CONTRACT K WHERE K.CARRIER_CODE = #{code}
+         ORDER BY K.START_DATE
+           FOR UPDATE
+    </select>
+
+    <insert id="insertContract" useGeneratedKeys="true" keyProperty="k.contractId" keyColumn="CONTRACT_ID">
+        INSERT INTO CARRIER_CONTRACT (CARRIER_CODE, START_DATE, END_DATE, BOX_FARE, PICKUP_FARE, JEJU_EXTRA_FARE, ISLAND_EXTRA_FARE,
+                                      PICKUP_CUTOFF, PICKUP_VISIT_DAYS, LOSS_LIMIT, SETTLE_CYCLE, MANAGER_NAME, MANAGER_PHONE, MEMO,
+                                      CREATED_BY, UPDATED_BY)
+        VALUES (#{k.carrierCode}, #{k.startDate}, #{k.endDate}, #{k.boxFare}, #{k.pickupFare}, #{k.jejuExtraFare}, #{k.islandExtraFare},
+                #{k.pickupCutoff}, #{k.pickupVisitDays}, #{k.lossLimit}, #{k.settleCycle}, #{k.managerName}, #{k.managerPhone}, #{k.memo},
+                #{by}, #{by})
+    </insert>
+
+    <update id="updateContract">
+        UPDATE CARRIER_CONTRACT
+           SET START_DATE = #{k.startDate}, END_DATE = #{k.endDate}, BOX_FARE = #{k.boxFare}, PICKUP_FARE = #{k.pickupFare},
+               JEJU_EXTRA_FARE = #{k.jejuExtraFare}, ISLAND_EXTRA_FARE = #{k.islandExtraFare}, PICKUP_CUTOFF = #{k.pickupCutoff},
+               PICKUP_VISIT_DAYS = #{k.pickupVisitDays}, LOSS_LIMIT = #{k.lossLimit}, SETTLE_CYCLE = #{k.settleCycle},
+               MANAGER_NAME = #{k.managerName}, MANAGER_PHONE = #{k.managerPhone}, MEMO = #{k.memo}, UPDATED_BY = #{by}
+         WHERE CONTRACT_ID = #{k.contractId}
+    </update>
+
+    <update id="setEndDate">
+        UPDATE CARRIER_CONTRACT SET END_DATE = #{end}, UPDATED_BY = #{by} WHERE CONTRACT_ID = #{id}
+    </update>
+
+    <delete id="deleteContract">
+        DELETE FROM CARRIER_CONTRACT WHERE CONTRACT_ID = #{id}
+    </delete>
+
+    <!-- 계약택배 상자를 택배사에 맡긴(운송장 넣은) 날 기준. 아직 운송장이 없으면 만든 날 -->
+    <select id="lastContractDispatch" resultType="java.time.LocalDate">
+        SELECT MAX(DATE(IFNULL(D.TRACKING_REGISTERED_AT, D.CREATED_AT)))
+          FROM DISPATCH D
+         WHERE D.CARRIER_CODE = #{code} AND D.DELIVERY_METHOD = '계약택배'
+           AND DATE(IFNULL(D.TRACKING_REGISTERED_AT, D.CREATED_AT)) &gt;= #{from}
+           AND (#{to} IS NULL OR DATE(IFNULL(D.TRACKING_REGISTERED_AT, D.CREATED_AT)) &lt;= #{to})
+    </select>
+</mapper>

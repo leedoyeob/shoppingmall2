@@ -17,6 +17,7 @@ import AdminAccountsPage, { AdminLogsPage, AdminMyPasswordPage } from './AdminAc
 import { AdminGradesPage, AdminShippingPage, AdminTermsPage } from './AdminSettingsPages'
 import AdminPromosPage from './AdminPromosPage'
 import AdminDeliveryProblemsPage, { AdminDeliveryProblemPage } from './AdminDeliveryProblemsPage'
+import AdminCarriersPage from './AdminCarriersPage'
 import { AdminHome } from './AdminLayout'
 import AdminProductsPage from './AdminProductsPage'
 import AdminProductEditPage from './AdminProductEditPage'
@@ -50,6 +51,7 @@ export default function AdminApp() {
                 <Route path="grades" element={<AdminGradesPage />} />
                 <Route path="terms" element={<AdminTermsPage />} />
                 <Route path="shipping" element={<AdminShippingPage />} />
+                <Route path="carriers" element={<AdminCarriersPage />} />
                 <Route path="promotions" element={<AdminPromosPage />} />
                 <Route path="delivery-problems" element={<AdminDeliveryProblemsPage />} />
                 <Route path="delivery-problems/:id" element={<AdminDeliveryProblemPage />} />
