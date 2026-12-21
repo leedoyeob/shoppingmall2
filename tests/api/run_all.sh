@@ -13,7 +13,8 @@ for f in *_smoke.sh; do
   ng=$(echo "$last" | grep -oE '실패 [0-9]+|[0-9]+ 실패' | grep -oE '[0-9]+')
   if [ -z "$ng" ] || [ "$ng" != 0 ]; then
     bad=1
-    echo "$out" | grep -E '^NG' | head -10 | cut -c1-400 | sed 's/^/    /'
+    # NG 줄과 그 뒤 이어지는 줄(여러 줄 기대값·실제값)까지. 아래 결과 줄은 빼고
+    echo "$out" | sed '$d' | awk '/^NG/ { on = 1; print; next } /^(OK|NG|──|--|==)/ { on = 0 } on' | head -30 | cut -c1-400 | sed 's/^/    /'
   fi
 done
 [ $bad = 0 ] && echo "전부 통과" || echo "실패한 묶음이 있음"

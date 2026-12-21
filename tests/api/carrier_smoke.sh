@@ -3,7 +3,7 @@
 # 사용법: bash tests/api/carrier_smoke.sh [주소]   (백엔드 local 프로필)
 B=${1:-http://localhost:8081}
 OK=0; NG=0
-SQL() { docker exec ${MYSQL_C:-mysql84} mysql -uroot -proot --default-character-set=utf8mb4 --init-command="SET collation_connection = utf8mb4_0900_as_cs" -N shop -e "$1" 2>&1 | grep -v "Using a password"; }
+SQL_CS=1; . "$(dirname "$0")/sql_helper.sh"   # SQL "…" (정렬 as_cs, 출력 잃어버림 다시 조회)
 xsrf() { awk '$6 == "XSRF-TOKEN" { print $7 }' "$1" | tail -1; }
 call() {  # call 쿠키파일 방법 경로 [본문]
   local j=$1 m=$2 p=$3 d=$4

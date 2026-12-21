@@ -6,7 +6,7 @@
 # 적립예정: 결제하면 1행 (금액 = 적립예정금액, 지급예정일, 잔액 그대로), 다시 결제 요청해도 1행
 B=${1:-http://localhost:8081}
 OK=0; NG=0
-SQL() { docker exec ${MYSQL_C:-mysql84} mysql -uroot -proot --default-character-set=utf8mb4 -N shop -e "$1" 2>&1 | grep -v "Using a password"; }
+. "$(dirname "$0")/sql_helper.sh"   # SQL "…" (출력 잃어버림 다시 조회)
 xsrf() { awk '$6 == "XSRF-TOKEN" { print $7 }' "$1" | tail -1; }
 call() {
   local j=$1 m=$2 p=$3 d=$4
