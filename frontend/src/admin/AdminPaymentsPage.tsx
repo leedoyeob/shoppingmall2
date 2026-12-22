@@ -7,6 +7,7 @@ import {
 import { when } from '../api/orders'
 import { msg, won } from './adminFormat'
 import { useAdmin } from './useAdmin'
+import { useBadges } from './useBadges'
 
 const TABS = [
   ['deposits', '무통장 입금 확인'],
@@ -25,6 +26,7 @@ export default function AdminPaymentsPage() {
   const [params, setParams] = useSearchParams()
   const tab = params.get('tab') ?? 'deposits'
   const [done, setDone] = useState<string | null>(null)
+  const badges = useBadges(`${tab}|${done}`)   // 탭마다 처리할 건수 (처리하면 다시 셈)
 
   return (
     <>
@@ -45,6 +47,7 @@ export default function AdminPaymentsPage() {
             }}
           >
             {label}
+            {badges[k] !== undefined && <em className={badges[k]! > 0 ? 'hot' : ''}>{badges[k]}</em>}
           </a>
         ))}
       </nav>

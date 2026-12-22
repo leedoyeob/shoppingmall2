@@ -55,6 +55,8 @@ public interface NotifyMapper {
 
     int markDormantNoticed(@Param("memberId") long memberId);
 
+    List<Event> newDeviceLogins(@Param("prefix") String prefix, @Param("since") LocalDateTime since);
+
     /** 이메일 받는 곳: 주문이면 주문자 이메일(암호문), 아니면 정상 회원 이메일 */
     record EmailTarget(String ordererEmailEnc, String memberEmail) {
     }

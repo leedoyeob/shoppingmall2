@@ -49,6 +49,7 @@ public class AdminPaymentController {
     public record TransferBody(@NotBlank(message = "은행 송금번호를 적어 주세요.") @Size(max = 50) String transferNo) {
     }
 
+    @StepUp
     @PostMapping("/refund-transfers/{paymentCancelId}/done")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void transferDone(@AuthenticationPrincipal LoginAdmin a, @PathVariable long paymentCancelId, @Valid @RequestBody TransferBody b,

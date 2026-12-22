@@ -51,6 +51,7 @@ public class AdminClaimController {
         return Map.of("dispatchId", service.createResend(a, id, ClientInfo.ip(http)));
     }
 
+    @StepUp
     @PostMapping("/{id}/complete")
     public AdminReturnService.CompleteResult complete(@AuthenticationPrincipal LoginAdmin a, @PathVariable long id, HttpServletRequest http) {
         return service.complete(a, id, ClientInfo.ip(http));

@@ -101,6 +101,14 @@
          LIMIT 200
     </select>
 
+    <!-- 관리자 메뉴 숫자: 각 목록(findBankWaitingList · findTransferQueue · findWebhooks('실패'))과 같은 조건 -->
+    <select id="workCounts" resultType="com.shop.order.DepositMapper$WorkCounts">
+        SELECT (SELECT COUNT(*) FROM PAYMENT_DETAIL D JOIN PAYMENT P ON P.PAYMENT_ID = D.PAYMENT_ID JOIN ORDERS O ON O.ORDER_NO = P.ORDER_NO
+                 WHERE D.PAY_METHOD = '무통장입금' AND D.APPROVAL_STATUS = '승인대기' AND O.ORDER_STATUS = '주문접수') AS DEPOSITS,
+               (SELECT COUNT(*) FROM PAYMENT_CANCEL C WHERE C.CANCEL_METHOD = '계좌환불' AND C.CANCEL_STATUS IN ('요청', '처리중')) AS TRANSFERS,
+               (SELECT COUNT(*) FROM PG_WEBHOOK_EVENT W WHERE W.PROCESS_STATUS = '실패') AS WEBHOOKS
+    </select>
+
     <!-- ── PG 웹훅 -->
 
     <insert id="insertWebhook" useGeneratedKeys="true" keyProperty="webhookEventId" keyColumn="WEBHOOK_EVENT_ID">

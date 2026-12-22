@@ -34,6 +34,7 @@ public class AdminAuthController {
     static final String PENDING = "ADMIN_LOGIN_PENDING";
 
     private final AdminAuthService auth;
+    private final StepUpGuard stepUp;
     private final SecurityContextRepository contextRepository;
     private final SecurityContextHolderStrategy holder = SecurityContextHolder.getContextHolderStrategy();
 
@@ -97,6 +98,31 @@ public class AdminAuthController {
     @GetMapping("/me")
     public LoginAdmin me(@AuthenticationPrincipal LoginAdmin a) {
         return a;
+    }
+
+    // ── 위험 작업 전 다시 인증 (@StepUp, 2026-12-22)
+
+    /** 지금 다시 인증된 상태인지 (until: 이때까지 안 물음, 없으면 null). 로컬 개발은 지금 6자리(devCode)도 */
+    @GetMapping("/step-up")
+    public Map<String, Object> stepUpState(@AuthenticationPrincipal LoginAdmin a, HttpServletRequest http) {
+        Map<String, Object> body = new java.util.HashMap<>();
+        body.put("until", stepUp.until(http.getSession(false), a.adminId()));
+        String dev = auth.devCodeFor(a.adminId());
+        if (dev != null) body.put("devCode", dev);
+        return body;
+    }
+
+    /** 인증 앱 6자리를 다시 넣음 → 세션에 표시. 틀리면 400 (로그인과 같은 실패 횟수, 다 틀리면 잠금 → 401) */
+    @PostMapping("/step-up")
+    public ResponseEntity<?> stepUpVerify(@AuthenticationPrincipal LoginAdmin a, @Valid @RequestBody OtpRequest req, HttpServletRequest http) {
+        AdminAuthService.Failure f = auth.stepUp(a, req.code(), ClientInfo.ip(http));
+        if (f != null) {
+            HttpStatus st = f.code().equals("ADMIN_LOCKED") || f.code().equals("ADMIN_INACTIVE") ? HttpStatus.UNAUTHORIZED : HttpStatus.BAD_REQUEST;
+            return ResponseEntity.status(st).body(new ApiError(f.code(), null, f.message()));
+        }
+        HttpSession s = http.getSession();
+        stepUp.mark(s, a.adminId());
+        return ResponseEntity.ok(Map.of("until", stepUp.until(s, a.adminId())));
     }
 
     private AdminAuthService.Pending pending(HttpServletRequest http) {

@@ -30,17 +30,18 @@ import java.util.regex.Pattern;
 public class NotifyService {
 
     /** 이벤트마다 v1~v4가 틀의 어느 자리인지 */
-    static final Map<String, List<String>> VARS = Map.of(
-            "결제완료", List.of("고객명", "주문번호", "결제내역"),
-            "발송", List.of("주문번호", "택배사", "운송장번호", "배송조회링크"),
-            "배송완료", List.of("주문번호"),
-            "주문취소", List.of("주문번호", "취소사유"),
-            "환불완료", List.of("주문번호", "환불금액"),
-            "교환반품접수", List.of("신청유형", "회수기한"),
-            "재입고", List.of("상품명", "옵션"),
-            "쿠폰발급", List.of("쿠폰명"),
-            "적립금소멸예정", List.of("만료일", "금액"),
-            "휴면예정", List.of("휴면예정일"));
+    static final Map<String, List<String>> VARS = Map.ofEntries(
+            Map.entry("결제완료", List.of("고객명", "주문번호", "결제내역")),
+            Map.entry("발송", List.of("주문번호", "택배사", "운송장번호", "배송조회링크")),
+            Map.entry("배송완료", List.of("주문번호")),
+            Map.entry("주문취소", List.of("주문번호", "취소사유")),
+            Map.entry("환불완료", List.of("주문번호", "환불금액")),
+            Map.entry("교환반품접수", List.of("신청유형", "회수기한")),
+            Map.entry("재입고", List.of("상품명", "옵션")),
+            Map.entry("쿠폰발급", List.of("쿠폰명")),
+            Map.entry("적립금소멸예정", List.of("만료일", "금액")),
+            Map.entry("휴면예정", List.of("휴면예정일")),
+            Map.entry("새기기로그인", List.of("일시", "기기", "접속IP")));
     static final int MAX_RETRY = 3;
     private static final Pattern VAR = Pattern.compile("#\\{([^}]+)}");
 
@@ -111,6 +112,8 @@ public class NotifyService {
         for (Map<String, NotifyMapper.Template> m : List.of(tpl, mail)) {
             NotifyMapper.Template points = m.get("적립금소멸예정");
             if (points != null) for (var e : mapper.expiringPoints(prefix(points), pointNoticeDays)) if (insertFor(points, e)) n++;
+            NotifyMapper.Template newLogin = m.get("새기기로그인");
+            if (newLogin != null) for (var e : mapper.newDeviceLogins(prefix(newLogin), since)) if (insertFor(newLogin, e)) n++;
             NotifyMapper.Template dormant = m.get("휴면예정");
             if (dormant != null) {
                 for (var e : mapper.dormantSoon(prefix(dormant), dormantNoticeDays)) {

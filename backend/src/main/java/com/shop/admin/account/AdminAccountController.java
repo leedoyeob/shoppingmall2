@@ -1,5 +1,6 @@
 package com.shop.admin.account;
 
+import com.shop.admin.StepUp;
 import com.shop.admin.LoginAdmin;
 import com.shop.common.ClientInfo;
 import jakarta.servlet.http.HttpServletRequest;
@@ -25,6 +26,7 @@ public class AdminAccountController {
         return service.list(a);
     }
 
+    @StepUp
     @PostMapping("/admins")
     @ResponseStatus(HttpStatus.CREATED)
     public Map<String, String> create(@AuthenticationPrincipal LoginAdmin a, @RequestBody AdminAccountService.NewAccount b, HttpServletRequest http) {
@@ -40,6 +42,7 @@ public class AdminAccountController {
     public record MenusBody(Map<String, String> menus, String reason) {
     }
 
+    @StepUp
     @PutMapping("/admins/{id}/menus")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void menus(@AuthenticationPrincipal LoginAdmin a, @PathVariable String id, @RequestBody MenusBody b, HttpServletRequest http) {
@@ -49,6 +52,7 @@ public class AdminAccountController {
     public record StatusBody(String status, String reason) {
     }
 
+    @StepUp
     @PostMapping("/admins/{id}/status")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void status(@AuthenticationPrincipal LoginAdmin a, @PathVariable String id, @RequestBody StatusBody b, HttpServletRequest http) {
@@ -58,6 +62,7 @@ public class AdminAccountController {
     public record ResetPasswordBody(String password, String reason) {
     }
 
+    @StepUp
     @PostMapping("/admins/{id}/reset-password")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void resetPassword(@AuthenticationPrincipal LoginAdmin a, @PathVariable String id, @RequestBody ResetPasswordBody b, HttpServletRequest http) {
@@ -67,6 +72,7 @@ public class AdminAccountController {
     public record ReasonBody(String reason) {
     }
 
+    @StepUp
     @PostMapping("/admins/{id}/reset-otp")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void resetOtp(@AuthenticationPrincipal LoginAdmin a, @PathVariable String id, @RequestBody ReasonBody b, HttpServletRequest http) {

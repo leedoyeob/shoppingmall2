@@ -23,7 +23,8 @@ public interface DeliveryProblemMapper {
     record Row(long problemId, String orderNo, long dispatchId, String shipmentType, String shipmentStatus, String carrierName, String trackingNo,
                Long dispatchItemId, String productName, String optionName, String typeCode, String typeName, String category,
                String detail, LocalDateTime occurredAt, String status, LocalDateTime nextActionAt, String resolutionType,
-               LocalDateTime resolvedAt, String cancelReason, String responsible, String adminId, String adminName) {
+               LocalDateTime resolvedAt, String cancelReason, String responsible, String adminId, String adminName,
+               String nextStep, LocalDateTime nextStepDueAt) {   // 아직 안 한 첫 필수 단계와 그 기한 (2026-12-22)
     }
 
     /** status: 'open' = 접수·처리중·보류, '' = 전체, 그 밖은 그 상태 */

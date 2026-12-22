@@ -228,6 +228,38 @@ public class AdminAuthService {
         }
     }
 
+    // ── 위험 작업 전 다시 인증 (step-up, 2026-12-22)
+
+    /**
+     * 로그인한 관리자가 인증 앱 6자리를 다시 넣음. 맞으면 null, 틀리면 실패 (로그인과 같은 실패 횟수 → N번이면 잠금 → 세션도 끊김).
+     * 같은 30초 번호를 두 번 받지 않는 규칙도 로그인과 같음.
+     */
+    public Failure stepUp(LoginAdmin me, String code, String ip) {
+        return actor.run(me.adminId(), ip, () -> {
+            AdminMapper.AdminLoginRow a = admins.lockForLogin(me.adminId());
+            if (a == null || !"재직".equals(a.adminStatus())) return new Failure("ADMIN_INACTIVE", "쓸 수 없는 계정입니다.");
+            if (a.otpEnabledAt() == null || a.otpSecretEnc() == null) return new Failure("STEP_UP_NO_OTP", "인증 앱이 등록되지 않았습니다. 다시 로그인해 주세요.");
+            String typed = code == null ? "" : code.replaceAll("\\s", "");
+            long step = Totp.accept(crypto.decrypt(a.otpSecretEnc()), typed, replayGuard ? a.otpLastStep() : null, Instant.now());
+            if (step < 0) return fail(a, ip, "재인증오류", "인증 앱의 6자리 번호가 맞지 않습니다.", true);
+            admins.setOtpStep(a.adminId(), step);
+            if (a.loginFailCount() > 0) admins.setLoginFail(a.adminId(), 0);
+            admins.insertLog(a.adminId(), "로그인", null, "재인증", "위험 작업", null, ip);
+            return null;
+        });
+    }
+
+    /** 로컬 개발·시험: 지금 6자리 (인증 앱 대신). 운영은 null */
+    public String devCodeFor(String adminId) {
+        if (!exposeCode) return null;
+        AdminMapper.AdminLoginRow a = admins.lockForLogin(adminId);
+        if (a == null || a.otpSecretEnc() == null) return null;
+        // 같은 30초 번호를 두 번 못 쓰게 해 둔 서버(데모)는 로그인에 쓴 번호를 또 주면 틀림 → 다음 구간 번호 (받는 범위 안)
+        long step = Totp.stepOf(Instant.now());
+        if (replayGuard && a.otpLastStep() != null && a.otpLastStep() >= step) step = a.otpLastStep() + 1;
+        return Totp.code(crypto.decrypt(a.otpSecretEnc()), step);
+    }
+
     public void logout(String adminId, String ip) {
         actor.run(adminId, ip, () -> {
             admins.insertLog(adminId, "로그아웃", null, null, null, null, ip);

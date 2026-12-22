@@ -9,20 +9,20 @@ import { msg, n, won, wonShort } from './adminFormat'
 import { BarList, ColumnChart, Stat } from './statsCharts'
 import { useAdmin } from './useAdmin'
 
-/** 운영 이상 종류 → 설명 · 가서 처리할 화면 */
-const ALERTS: Record<string, { text: string; to?: string }> = {
-  결제승인응답없음: { text: '카드사 응답이 10분 넘게 없음' },
-  결제실패: { text: '하루 안 결제 실패' },
-  PG알림처리실패: { text: '결제사 알림 처리 실패' },
+/** 운영 이상 종류 → 설명 · 가서 처리할 화면. info = 참고만 (고객 쪽 실패라 관리자가 할 일이 없음 → 회색, 아래로) */
+const ALERTS: Record<string, { text: string; to?: string; info?: boolean; hint?: string }> = {
+  결제승인응답없음: { text: '카드사 응답이 10분 넘게 없음', to: '/admin/payments?tab=recon' },
+  결제실패: { text: '하루 안 결제 실패 (카드 거절 등)', info: true },
+  PG알림처리실패: { text: '결제사 알림 처리 실패', to: '/admin/payments?tab=webhooks' },
   환불지연: { text: '환불이 3일 넘게 안 끝났거나 실패', to: '/admin/orders?view=환불지연' },
   배송누락: { text: '결제됐는데 배송이 안 만들어짐', to: '/admin/orders?view=발송대기' },
   출고지연: { text: '발송 약속일이 지났는데 안 보냄', to: '/admin/orders?view=발송지연' },
   클레임접수지연: { text: '반품·교환 신청을 2일 넘게 안 봄', to: '/admin/orders?view=반품교환' },
   회수기한초과: { text: '회수 기한이 지났는데 물건이 안 옴', to: '/admin/orders?view=반품교환' },
-  계좌인증실패: { text: '하루 안 환불 계좌 인증 실패' },
-  통계갱신지연: { text: '통계 새로 고침이 2시간 넘게 안 됨' },
-  알림결과미확정: { text: '알림 발송 결과가 30분 넘게 안 옴' },
-  알림최종실패: { text: '다시 보내도 실패한 알림' },
+  계좌인증실패: { text: '하루 안 환불 계좌 인증 실패 (고객이 번호를 틀림 등)', info: true },
+  통계갱신지연: { text: '통계 새로 고침이 2시간 넘게 안 됨', hint: "위 '지금 새로 고침'" },
+  알림결과미확정: { text: '알림 발송 결과가 30분 넘게 안 옴', to: '/admin/notifications?status=접수' },
+  알림최종실패: { text: '다시 보내도 실패한 알림', to: '/admin/notifications?status=실패' },
 }
 
 const RANGES = [7, 30, 90] as const
@@ -125,7 +125,10 @@ export default function AdminDashboardPage() {
 
 function TodaySection({ ov }: { ov: Overview }) {
   const t = ov.today
+  // 처리할 것 먼저, 참고는 뒤로 (머리 숫자는 처리할 것만)
   const alerts = ov.alerts.filter((a) => a.alertCount > 0)
+    .sort((a, b) => Number(!!ALERTS[a.alertType]?.info) - Number(!!ALERTS[b.alertType]?.info) || a.sortNo - b.sortNo)
+  const todo = alerts.filter((a) => !ALERTS[a.alertType]?.info).length
   const hourly = ov.hourly.map((h) => ({
     key: String(h.hourOfDay),
     label: `${h.hourOfDay}시`,
@@ -157,7 +160,7 @@ function TodaySection({ ov }: { ov: Overview }) {
       </div>
       <div className="dash-cols">
         <div className="dash-card">
-          <h3>운영 확인 {alerts.length > 0 && <span className="admin-status hot">{alerts.length}</span>}</h3>
+          <h3>운영 확인 {todo > 0 && <span className="admin-status hot">{todo}</span>}</h3>
           {alerts.length === 0 ? (
             <p className="ok small">✓ 확인할 일이 없습니다.</p>
           ) : (
@@ -165,13 +168,14 @@ function TodaySection({ ov }: { ov: Overview }) {
               {alerts.map((a) => {
                 const info = ALERTS[a.alertType] ?? { text: a.alertType }
                 return (
-                  <li key={a.alertType}>
-                    <span className="dash-alert-icon" aria-hidden>!</span>
+                  <li key={a.alertType} className={info.info ? 'info' : undefined}>
+                    <span className="dash-alert-icon" aria-hidden>{info.info ? 'i' : '!'}</span>
                     <span>
                       <b>{a.alertType}</b> {n(a.alertCount)}건
                       <span className="muted small"> · {info.text}{a.oldestAt ? ` · 가장 오래된 것 ${when(a.oldestAt, false)}` : ''}</span>
                     </span>
-                    {info.to && <Link className="small" to={info.to}>처리하러 가기 →</Link>}
+                    {info.to ? <Link className="small" to={info.to}>처리하러 가기 →</Link>
+                      : <span className="muted small">{info.info ? '참고' : info.hint ?? ''}</span>}
                   </li>
                 )
               })}

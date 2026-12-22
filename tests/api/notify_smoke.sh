@@ -102,7 +102,8 @@ check "알림 메뉴 없음(admin01)" 403 "'알림' 메뉴" "$(call "$J1" GET /a
 check "재발송 권한 없음(admin01)" 403 '' "$(call "$J1" POST /api/admin/notifications/$LAST/resend)"
 check "이미 다시 보낸 것은 못 함" 409 NOTI_RETRIED "$(call "$J2" POST /api/admin/notifications/$FIRST/resend)"
 check "관리자 재발송 (3차)" 200 "\"requestKey\":\"$K#R3\"" "$(call "$J2" POST /api/admin/notifications/$LAST/resend)"
-same "재발송 행: 관리자·요청" "admin02|요청|3" "$(SQL "SELECT CONCAT(ADMIN_ID, '|', SEND_STATUS, '|', RETRY_NO) FROM NOTIFICATION WHERE SEND_REQUEST_KEY = '$K#R3'")"
+# 10초마다 도는 자동 발송이 확인 전에 이 행을 먼저 보낼 수 있음 (가짜 업체가 아직 실패 중이라 '실패') → 둘 다 맞음 (2026-12-22 불안정 원인)
+same "재발송 행: 관리자·요청(또는 바로 보내져 실패)" "admin02|요청|3" "$(SQL "SELECT CONCAT(ADMIN_ID, '|', IF(SEND_STATUS IN ('요청', '실패'), '요청', SEND_STATUS), '|', RETRY_NO) FROM NOTIFICATION WHERE SEND_REQUEST_KEY = '$K#R3'")"
 run
 R3=$(SQL "SELECT NOTIFICATION_ID FROM NOTIFICATION WHERE SEND_REQUEST_KEY = '$K#R3'")
 check "3번 다 쓰면 더 못 함" 409 NOTI_RETRY_MAX "$(call "$J2" POST /api/admin/notifications/$R3/resend)"
@@ -158,6 +159,26 @@ check "보낸 신청은 취소 못 함" 404 '' "$(call "$A" DELETE /api/restock/
 check "마이페이지: 보냄·지금 살 수 있음" 200 "\"interestId\":$IID,.*\"alertStatus\":\"발송완료\",\"buyable\":true" "$(call "$A" GET /api/mypage/restock)"
 check "상품 상세: 기다리는 옵션 없음" 200 '^\[\]$' "$(call "$A" GET "/api/restock/options?productId=1250")"
 check "알림함에 재입고" 200 '"eventType":"재입고"' "$(call "$A" GET /api/mypage/notifications)"
+
+echo "── 새 기기 로그인 알림 (2026-12-22)"
+D=$(mktemp); NDID="nd$(date +%s%N | cut -c6-14)"; signup "$D" "$NDID" 4321
+NDM=$(SQL "SELECT MEMBER_ID FROM MEMBER WHERE LOGIN_ID = '$NDID'")
+nd_count() { SQL "SELECT COUNT(*) FROM NOTIFICATION N JOIN NOTIFICATION_TEMPLATE T ON T.TEMPLATE_CODE = N.TEMPLATE_CODE WHERE N.MEMBER_ID = $NDM AND T.EVENT_TYPE = '새기기로그인'"; }
+login_as() {  # login_as 쿠키 기기정보 → 그 기기로 로그인
+  curl -s -b "$1" -c "$1" -A "$2" -H "Content-Type: application/json" -H "X-XSRF-TOKEN: $(xsrf "$1")" \
+       --data '{"loginId":"'$NDID'","password":"abcd1234"}' -o /dev/null -w '%{http_code}' "$B/api/auth/login"
+}
+run
+same "가입 뒤 첫 로그인은 알림 없음" 0 "$(nd_count)"
+call "$D" POST /api/auth/login '{"loginId":"'$NDID'","password":"abcd1234"}' > /dev/null; run
+same "같은 기기로 다시 로그인: 알림 없음" 0 "$(nd_count)"
+IPHONE='Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1'
+same "처음 보는 기기로 로그인" 200 "$(login_as "$D" "$IPHONE")"; run
+same "새 기기 알림 (문자)" 1 "$(nd_count)"
+same "알림 문구: 기기 이름·비밀번호 안내" 1 "$(SQL "SELECT COUNT(*) FROM NOTIFICATION WHERE MEMBER_ID = $NDM AND SENT_BODY LIKE '%새 기기(Safari · iOS,%비밀번호를 바꿔%'")"
+same "그 기기로 또 로그인: 더 안 보냄" 200 "$(login_as "$D" "$IPHONE")"; run
+same "새 기기 알림은 그대로 1건" 1 "$(nd_count)"
+rm -f "$D" "$D.body"
 
 echo "통과 $OK / 실패 $NG"
 for f in $A $F $P $J1 $J2; do rm -f "$f" "$f.body" "$f.out"; done

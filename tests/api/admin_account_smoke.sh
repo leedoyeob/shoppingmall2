@@ -93,6 +93,22 @@ same "퇴사하면 권한 0·퇴사일시" "0|1" "$(SQL "SELECT CONCAT((SELECT C
 check "퇴사는 되돌릴 수 없음" 400 'ADMIN_RETIRED' "$(call "$J2" POST /api/admin/admins/$NEW/status '{"status":"재직","reason":"x"}')"
 check "퇴사 계정 로그인 안 됨" 401 '' "$(call "$(fresh)" POST /api/admin/auth/login "{\"adminId\":\"$NEW\",\"password\":\"Reset-pass-9999\"}")"
 
+echo "── 위험 작업 전 다시 인증 (step-up, 2026-12-22)"
+J3=$(fresh); NO_STEPUP=1 alogin "$J3" '{"adminId":"admin02","password":"admin1234!"}' > /dev/null
+check "다시 인증 전: 권한 바꾸기 막힘" 403 'STEP_UP_REQUIRED' "$(call "$J3" PUT /api/admin/admins/admin02/menus '{"menus":{},"reason":"x"}')"
+check "다시 인증 전: 적립금 주기 막힘" 403 'STEP_UP_REQUIRED' "$(call "$J3" POST /api/admin/members/1/points '{"amount":1,"reason":"x"}')"
+check "다시 인증 전: 위험하지 않은 조회는 됨" 200 '"adminId":"admin02"' "$(call "$J3" GET /api/admin/admins)"
+check "지금 상태: 아직 안 함" 200 '"until":null' "$(call "$J3" GET /api/admin/auth/step-up)"
+check "틀린 6자리 → 400 (횟수)" 400 'ADMIN_LOGIN_FAILED' "$(call "$J3" POST /api/admin/auth/step-up '{"code":"000000"}')"
+same "틀린 다시 인증도 실패 횟수에" 1 "$(SQL "SELECT LOGIN_FAIL_COUNT FROM ADMIN WHERE ADMIN_ID = 'admin02'")"
+check "맞는 6자리 → 통과 시각" 200 '"until":"' "$(stepup "$J3")"
+same "맞으면 실패 횟수 0" 0 "$(SQL "SELECT LOGIN_FAIL_COUNT FROM ADMIN WHERE ADMIN_ID = 'admin02'")"
+same "다시 인증이 작업 기록에" 1 "$(SQL "SELECT COUNT(*) > 0 FROM ADMIN_LOG WHERE ADMIN_ID = 'admin02' AND TARGET_TYPE = '재인증'")"
+check "다시 인증 뒤: 막힘 풀림 (자기 권한이라 규칙에서 막힘)" 400 'ADMIN_SELF' "$(call "$J3" PUT /api/admin/admins/admin02/menus '{"menus":{},"reason":"x"}')"
+J4=$(fresh); NO_STEPUP=1 alogin "$J4" '{"adminId":"admin02","password":"admin1234!"}' > /dev/null
+check "다른 세션은 따로 다시 인증해야 함" 403 'STEP_UP_REQUIRED' "$(call "$J4" PUT /api/admin/admins/admin02/menus '{"menus":{},"reason":"x"}')"
+check "로그인 안 한 사람은 다시 인증 못 함" 401 '' "$(call "$(fresh)" POST /api/admin/auth/step-up '{"code":"123456"}')"
+
 echo "── 작업 기록"
 check "작업 기록 (대상 관리자로 찾기)" 200 '"logType":"상태변경"' "$(call "$J2" GET "/api/admin/logs?targetAdminId=$NEW")"
 check "작업 기록 권한 없음" 403 '' "$(call "$J1" GET /api/admin/logs)"

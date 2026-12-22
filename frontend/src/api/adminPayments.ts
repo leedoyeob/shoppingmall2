@@ -87,3 +87,7 @@ export type ReconView = { last: ReconSummary | null; counts: { unresolved: numbe
 export const fetchRecon = (status: string) => api<ReconView>(`/admin/payments/recon?status=${encodeURIComponent(status)}`)
 export const runRecon = () => api<ReconSummary>('/admin/payments/recon/run', post())
 export const resolveRecon = (id: number, memo: string) => api<void>(`/admin/payments/recon/${id}/resolve`, post({ memo }))
+
+/** 왼쪽 메뉴·탭의 처리 대기 숫자 (볼 수 있는 메뉴만 들어 있음) */
+export type AdminBadges = Partial<Record<'orders' | 'claims' | 'deliveryProblems' | 'inquiries' | 'payments' | 'deposits' | 'transfers' | 'webhooks' | 'recon', number>>
+export const fetchBadges = () => api<AdminBadges>('/admin/badges')

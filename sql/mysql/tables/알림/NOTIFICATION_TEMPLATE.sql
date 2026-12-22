@@ -27,7 +27,7 @@ CREATE TABLE `NOTIFICATION_TEMPLATE` (
   UNIQUE KEY `UX_NTPL_ACTIVE` (((case when (`USE_YN` = _utf8mb4'Y') then `EVENT_TYPE` end)),((case when (`USE_YN` = _utf8mb4'Y') then `CHANNEL` end))),
   CONSTRAINT `CK_NTPL_AD` CHECK (((`MESSAGE_KIND` <> _utf8mb4'광고성') or ((locate(_utf8mb4'수신거부',`BODY`) > 0) and (((`CHANNEL` = _utf8mb4'이메일') and (`TITLE` like _utf8mb4'(광고)%')) or ((`CHANNEL` <> _utf8mb4'이메일') and (`BODY` like _utf8mb4'(광고)%')))))),
   CONSTRAINT `CK_NTPL_CHANNEL` CHECK (((`CHANNEL` in (_utf8mb4'알림톡',_utf8mb4'SMS',_utf8mb4'이메일')) and (`MESSAGE_KIND` in (_utf8mb4'정보성',_utf8mb4'광고성')) and (`USE_YN` in (_utf8mb4'Y',_utf8mb4'N')))),
-  CONSTRAINT `CK_NTPL_EVENT` CHECK ((`EVENT_TYPE` in (_utf8mb4'주문접수',_utf8mb4'입금안내',_utf8mb4'결제완료',_utf8mb4'발송',_utf8mb4'배송완료',_utf8mb4'배송지연',_utf8mb4'배송문제',_utf8mb4'주문취소',_utf8mb4'교환반품접수',_utf8mb4'환불완료',_utf8mb4'재입고',_utf8mb4'쿠폰발급',_utf8mb4'적립금소멸예정',_utf8mb4'휴면예정',_utf8mb4'광고'))),
+  CONSTRAINT `CK_NTPL_EVENT` CHECK ((`EVENT_TYPE` in (_utf8mb4'주문접수',_utf8mb4'입금안내',_utf8mb4'결제완료',_utf8mb4'발송',_utf8mb4'배송완료',_utf8mb4'배송지연',_utf8mb4'배송문제',_utf8mb4'주문취소',_utf8mb4'교환반품접수',_utf8mb4'환불완료',_utf8mb4'재입고',_utf8mb4'쿠폰발급',_utf8mb4'적립금소멸예정',_utf8mb4'휴면예정',_utf8mb4'새기기로그인',_utf8mb4'광고'))),
   CONSTRAINT `CK_NTPL_KAKAO` CHECK ((((`CHANNEL` = _utf8mb4'알림톡') and (`KAKAO_TEMPLATE_CODE` is not null) and (`MESSAGE_KIND` = _utf8mb4'정보성')) or ((`CHANNEL` <> _utf8mb4'알림톡') and (`KAKAO_TEMPLATE_CODE` is null)))),
   CONSTRAINT `CK_NTPL_KIND` CHECK (((`EVENT_TYPE` = _utf8mb4'쿠폰발급') or ((`EVENT_TYPE` = _utf8mb4'광고') and (`MESSAGE_KIND` = _utf8mb4'광고성')) or ((`EVENT_TYPE` not in (_utf8mb4'광고',_utf8mb4'쿠폰발급')) and (`MESSAGE_KIND` = _utf8mb4'정보성')))),
   CONSTRAINT `CK_NTPL_TITLE` CHECK (((`CHANNEL` <> _utf8mb4'이메일') or (`TITLE` is not null)))

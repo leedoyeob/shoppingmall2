@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, NavLink, Navigate, useLocation } from 'react-router-dom'
 import { useAdmin } from './useAdmin'
+import { useBadges } from './useBadges'
+import StepUpDialog from './StepUpDialog'
+import type { AdminBadges } from '../api/adminPayments'
 
 /** 관리자 첫 화면: 통계를 볼 수 있으면 대시보드, 아니면 주문관리 */
 export function AdminHome() {
@@ -9,7 +12,8 @@ export function AdminHome() {
 }
 
 type Menus = Record<string, string>
-type Item = { to: string; label: string; icon: keyof typeof ICONS; show: (m: Menus) => boolean; view?: string }
+/** badge = 처리 대기 숫자 (/api/admin/badges 이름) */
+type Item = { to: string; label: string; icon: keyof typeof ICONS; show: (m: Menus) => boolean; view?: string; badge?: keyof AdminBadges }
 type Group = { title: string; items: Item[] }
 
 /** 왼쪽 메뉴: 하는 일끼리 묶음 (권한 있는 메뉴만, 비어 있는 묶음은 숨김) */
@@ -18,9 +22,9 @@ const GROUPS: Group[] = [
   {
     title: '주문·배송',
     items: [
-      { to: '/admin/orders', label: '주문관리', icon: 'order', show: (m) => !!m.주문 },
-      { to: '/admin/orders?view=반품교환', label: '반품·교환', icon: 'return', show: (m) => !!m.주문, view: '반품교환' },
-      { to: '/admin/delivery-problems', label: '배송 문제', icon: 'alert', show: (m) => !!m.배송 },
+      { to: '/admin/orders', label: '주문관리', icon: 'order', show: (m) => !!m.주문, badge: 'orders' },
+      { to: '/admin/orders?view=반품교환', label: '반품·교환', icon: 'return', show: (m) => !!m.주문, view: '반품교환', badge: 'claims' },
+      { to: '/admin/delivery-problems', label: '배송 문제', icon: 'alert', show: (m) => !!m.배송, badge: 'deliveryProblems' },
       { to: '/admin/carriers', label: '택배계약', icon: 'truck', show: (m) => !!m.배송 },
       { to: '/admin/shipping', label: '배송비 정책', icon: 'box', show: (m) => !!m.배송 },
     ],
@@ -45,14 +49,14 @@ const GROUPS: Group[] = [
       { to: '/admin/members', label: '회원', icon: 'user', show: (m) => !!m.회원 },
       { to: '/admin/grades', label: '회원 등급', icon: 'medal', show: (m) => !!m.회원 },
       { to: '/admin/reviews', label: '후기', icon: 'star', show: (m) => !!m.상품 },
-      { to: '/admin/inquiries', label: '문의', icon: 'chat', show: (m) => !!(m.주문 || m.상품) },
+      { to: '/admin/inquiries', label: '문의', icon: 'chat', show: (m) => !!(m.주문 || m.상품), badge: 'inquiries' },
       { to: '/admin/notifications', label: '알림', icon: 'bell', show: (m) => !!m.알림 },
     ],
   },
   {
     title: '정산',
     items: [
-      { to: '/admin/payments', label: '결제', icon: 'card', show: (m) => !!m.결제 },
+      { to: '/admin/payments', label: '결제', icon: 'card', show: (m) => !!m.결제, badge: 'payments' },
       { to: '/admin/costs', label: '비용', icon: 'coin', show: (m) => !!m.비용관리 },
     ],
   },
@@ -106,6 +110,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
   const loc = useLocation()
   const [me, setMe] = useState(false)
   const meRef = useRef<HTMLDivElement>(null)
+  const badges = useBadges(loc.pathname + loc.search, !!admin)
   useEffect(() => {
     if (!me) return
     const close = (e: MouseEvent) => { if (!meRef.current?.contains(e.target as Node)) setMe(false) }
@@ -141,6 +146,9 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
                 <NavLink key={it.to} to={it.to} className={() => (isOn(it) ? 'active' : '')}>
                   <Icon name={it.icon} />
                   {it.label}
+                  {it.badge && (badges[it.badge] ?? 0) > 0 && (
+                    <span className="admin-nav-badge" aria-label={`처리 대기 ${badges[it.badge]}건`}>{badges[it.badge]! > 999 ? '999+' : badges[it.badge]}</span>
+                  )}
                 </NavLink>
               ))}
             </div>
@@ -186,6 +194,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
           </button>
         </header>
         <main className="admin-body">{children}</main>
+        <StepUpDialog />
       </div>
     </div>
   )

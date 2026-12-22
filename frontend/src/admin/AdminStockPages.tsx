@@ -165,8 +165,15 @@ function StockTable({ rows }: { rows: StockRow[] }) {
                 <Link to={`/admin/products/${o.productId}`}>{o.productName}</Link>
               </td>
               <td className="small">
-                {o.productStatus}
-                {o.optionStatus !== '판매중' && ` · 옵션 ${o.optionStatus}`}
+                {/* 상품을 직접 '품절'로 둔 것(재고가 있어도 못 삼)과 옵션 재고가 0이라 품절인 것을 나눠 보여 줌 */}
+                {o.productStatus === '품절' && o.stockQty > 0 ? (
+                  <span className="warn-chip" title="상품 상태를 직접 '품절'로 바꿔 둬서 재고가 있어도 고객이 살 수 없습니다. 상품 화면에서 '판매중'으로 바꾸세요.">
+                    품절(직접 설정) · 재고 있음
+                  </span>
+                ) : (
+                  o.productStatus
+                )}
+                {o.optionStatus !== '판매중' && ` · 옵션 ${o.optionStatus}${o.optionStatus === '품절' && o.stockQty === 0 ? '(재고 0)' : ''}`}
               </td>
               <td className={`num ${low ? 'error' : ''}`}>
                 <b>{n(o.stockQty)}</b>

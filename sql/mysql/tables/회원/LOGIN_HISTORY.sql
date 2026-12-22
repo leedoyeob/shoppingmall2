@@ -25,6 +25,7 @@ CREATE TABLE `LOGIN_HISTORY` (
   `UPDATED_AT` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '고친일시 · 이 행을 마지막으로 언제 고쳤는지',
   PRIMARY KEY (`LOGIN_HISTORY_ID`),
   KEY `IX_LOGIN_MEMBER` (`MEMBER_ID`,`LOGIN_AT`),
+  KEY `IX_LOGIN_AT` (`LOGIN_AT`),
   CONSTRAINT `FKM_LOGIN_MEMBER` FOREIGN KEY (`MEMBER_ID`) REFERENCES `MEMBER` (`MEMBER_ID`),
   CONSTRAINT `CK_LOGIN_FAIL` CHECK ((((`LOGIN_SUCCESS_YN` = _utf8mb4'Y') and (`FAIL_REASON` is null)) or ((`LOGIN_SUCCESS_YN` = _utf8mb4'N') and (`FAIL_REASON` is not null) and (`FAIL_REASON` in (_utf8mb4'비번오류',_utf8mb4'잠김',_utf8mb4'휴면',_utf8mb4'탈퇴',_utf8mb4'정지'))))),
   CONSTRAINT `CK_LOGIN_METHOD` CHECK ((`LOGIN_METHOD` in (_utf8mb4'자체로그인',_utf8mb4'카카오',_utf8mb4'네이버',_utf8mb4'구글',_utf8mb4'애플')))

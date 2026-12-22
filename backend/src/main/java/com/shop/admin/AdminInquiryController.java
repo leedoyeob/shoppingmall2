@@ -24,7 +24,7 @@ import java.util.List;
 public class AdminInquiryController {
 
     private static final int PAGE_SIZE = 20;
-    private static final List<String> ORDER_TYPES = List.of("주문", "배송", "취소교환반품");
+    static final List<String> ORDER_TYPES = List.of("주문", "배송", "취소교환반품");   // AdminBadgeController도 씀
 
     private final InquiryMapper inquiries;
     private final AdminMapper admins;

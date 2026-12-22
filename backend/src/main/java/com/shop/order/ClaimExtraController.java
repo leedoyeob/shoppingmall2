@@ -116,7 +116,8 @@ public class ClaimExtraController {
         if (photos.uploadedHere(session, name)) return true;
         Authentication a = SecurityContextHolder.getContext().getAuthentication();
         Object who = a == null ? null : a.getPrincipal();
-        if (who instanceof LoginAdmin) return true;
+        // 관리자: 반품·교환을 다루는 메뉴('주문' 또는 '배송')를 볼 수 있을 때만 (2026-12-22, 다른 메뉴만 가진 관리자는 못 봄)
+        if (who instanceof LoginAdmin ad) return ad.canView("주문") || ad.canView("배송");
         ClaimExtraMapper.PhotoOwner o = extras.findPhotoOwner(ClaimPhotos.URL_PREFIX + name);
         if (o == null) return false;
         if (who instanceof LoginMember m) return o.memberId() != null && o.memberId() == m.memberId();

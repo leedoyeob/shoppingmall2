@@ -21,7 +21,16 @@ const FILTERS = [
 ] as const
 
 const where = (p: Problem) => `상자 #${p.dispatchId}${p.productName ? ` · ${p.productName}${p.optionName ? ` (${p.optionName})` : ''}` : ''}`
-const overdue = (p: Problem) => isOpen(p.status) && p.nextActionAt != null && new Date(p.nextActionAt) < new Date()
+/** 다음 기한: 관리자가 정한 시각, 없으면 아직 안 한 첫 필수 단계의 기한 */
+const dueOf = (p: Problem) => p.nextActionAt ?? p.nextStepDueAt
+const overdue = (p: Problem) => isOpen(p.status) && dueOf(p) != null && new Date(dueOf(p)!) < new Date()
+/** 다음 할 일 칸: "SMS발송 · 12.22 15:45" (정한 시각이 있으면 시각만) */
+function NextCell({ p }: { p: Problem }) {
+  if (!isOpen(p.status)) return <>-</>
+  if (p.nextActionAt) return <>{when(p.nextActionAt)}{overdue(p) && ' (지남)'}</>
+  if (p.nextStep) return <><b>{p.nextStep}</b><br />{p.nextStepDueAt ? when(p.nextStepDueAt) : '기한 없음'}{overdue(p) && ' (지남)'}</>
+  return <span className="muted">필수 단계 끝 · 해결 처리 대기</span>
+}
 
 /**
  * 배송 문제 목록 (메뉴 '배송'). 분실·파손·수취인 부재 같은 문제를 접수 → 처리 기록 → 해결/취소까지 따라감.
@@ -65,7 +74,7 @@ export default function AdminDeliveryProblemsPage() {
           <span className="stat-sub">접수·처리중·보류</span>
         </button>
         <button type="button" className="stat noti-stat" onClick={() => go('open', q)}>
-          <span className="stat-label">다음 할 일 시각 지남</span>
+          <span className="stat-label">다음 할 일 기한 지남</span>
           <b className={`stat-value${(s?.overdue ?? 0) > 0 ? ' error' : ''}`}>{n(s?.overdue)}</b>
           <span className="stat-sub">목록 맨 위에</span>
         </button>
@@ -146,7 +155,7 @@ function ProblemTable({ rows, showOrder = true }: { rows: Problem[]; showOrder?:
               <span className={`admin-status${isOpen(p.status) ? '' : ' line'}`}>{p.status}</span>
               {p.resolutionType && <span className="muted small"> {p.resolutionType}</span>}
             </td>
-            <td className={`small${overdue(p) ? ' error' : ''}`}>{p.nextActionAt ? when(p.nextActionAt) : '-'}</td>
+            <td className={`small${overdue(p) ? ' error' : ''}`}><NextCell p={p} /></td>
             <td className="small">{p.adminName ?? p.adminId ?? '-'}</td>
           </tr>
         ))}
@@ -257,7 +266,7 @@ export function AdminDeliveryProblemPage() {
           {open && (
             <tr>
               <th>다음 할 일 시각</th>
-              <td className={overdue(p) ? 'error' : ''}>{p.nextActionAt ? when(p.nextActionAt) + (overdue(p) ? ' (지남)' : '') : '-'}</td>
+              <td className={overdue(p) ? 'error' : ''}><NextCell p={p} /></td>
             </tr>
           )}
           {p.status === '해결' && (

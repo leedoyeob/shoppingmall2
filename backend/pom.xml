@@ -28,6 +28,8 @@
 	</scm>
 	<properties>
 		<java.version>21</java.version>
+		<!-- Trivy (2026-12-22): Spring Boot 4.1.3 기본 Tomcat 11.0.27에 CVE-2026-118028 (CRITICAL, RewriteValve — 이 앱은 안 씀). 고쳐진 판으로 올림. Boot를 올리면 지움 -->
+		<tomcat.version>11.0.29</tomcat.version>
 	</properties>
 	<dependencies>
 		<dependency>

@@ -85,4 +85,9 @@ export async function adminLogin(b, id = 'admin02', pw = 'admin1234!') {
   const code = await b.js(`document.body.innerText.match(/지금 번호 (\\d{6})/)[1]`)
   await b.fill('input[autocomplete=one-time-code]', code)
   await b.js(`document.querySelector('form button[type=submit]').click()`); await b.until(`!location.pathname.includes('login')`, '로그인 후 이동')
+  // 2026-12-22: 위험 작업(환불·권한 등)은 6자리를 한 번 더 → 시험은 로그인하자마자 다시 인증해 둠 (화면 창은 tests/ui/stepup.mjs가 따로 봄)
+  if (!globalThis.NO_STEPUP) {
+    const dev = JSON.parse((await b.api('GET', '/admin/auth/step-up')).body).devCode
+    await b.api('POST', '/admin/auth/step-up', { code: dev })
+  }
 }

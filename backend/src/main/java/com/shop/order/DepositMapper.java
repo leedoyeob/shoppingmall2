@@ -93,6 +93,12 @@ public interface DepositMapper {
 
     List<WaitingRow> findBankWaitingList();
 
+    /** 관리자 메뉴 숫자: 입금 확인을 기다리는 무통장 · 보낼 계좌 환불 · 처리 실패한 PG 알림 (2026-12-22) */
+    record WorkCounts(long deposits, long transfers, long webhooks) {
+    }
+
+    WorkCounts workCounts();
+
     // ── PG 웹훅
 
     @Getter

@@ -168,6 +168,29 @@
          ORDER BY M.MEMBER_ID LIMIT 500
     </select>
 
+    <!-- 새기기로그인 (문자·이메일, 2026-12-22): since 뒤 성공한 로그인 중 그 회원이 90일 안에 안 쓰던 기기(기기정보)로 들어온 것.
+         첫 로그인(가입 직후)은 빼고. IP만 바뀐 것(휴대폰 망)은 알리지 않음 → 같은 기기면 조용히.
+         v1 일시 · v2 기기(브라우저 · OS) · v3 접속IP(끝자리 가림). 키 = 로그인기록ID -->
+    <select id="newDeviceLogins" resultType="com.shop.notify.NotifyMapper$Event">
+        SELECT '새기기로그인', CAST(L.LOGIN_HISTORY_ID AS CHAR), NULL, L.MEMBER_ID, NULL, NULL, M.MEMBER_PHONE, NULL, NULL, NULL,
+               DATE_FORMAT(L.LOGIN_AT, '%Y.%m.%d %H:%i'),
+               CONCAT(CASE WHEN L.USER_AGENT LIKE '%Edg/%' THEN 'Edge' WHEN L.USER_AGENT LIKE '%Chrome/%' THEN 'Chrome'
+                           WHEN L.USER_AGENT LIKE '%Firefox/%' THEN 'Firefox' WHEN L.USER_AGENT LIKE '%Safari/%' THEN 'Safari' ELSE '앱·기타' END, ' · ',
+                      CASE WHEN L.USER_AGENT LIKE '%Android%' THEN 'Android' WHEN L.USER_AGENT LIKE '%iPhone%' OR L.USER_AGENT LIKE '%iPad%' THEN 'iOS'
+                           WHEN L.USER_AGENT LIKE '%Windows%' THEN 'Windows' WHEN L.USER_AGENT LIKE '%Mac OS%' THEN 'Mac' ELSE '기타' END),
+               CASE WHEN L.ACCESS_IP LIKE '%.%.%.%' THEN CONCAT(SUBSTRING_INDEX(L.ACCESS_IP, '.', 3), '.*') ELSE IFNULL(L.ACCESS_IP, '알 수 없음') END,
+               NULL
+          FROM LOGIN_HISTORY L
+          JOIN MEMBER M ON M.MEMBER_ID = L.MEMBER_ID
+         WHERE L.LOGIN_AT &gt;= #{since} AND L.LOGIN_SUCCESS_YN = 'Y' AND M.MEMBER_STATUS = '정상'
+           AND EXISTS (SELECT 1 FROM LOGIN_HISTORY P WHERE P.MEMBER_ID = L.MEMBER_ID AND P.LOGIN_SUCCESS_YN = 'Y' AND P.LOGIN_HISTORY_ID &lt; L.LOGIN_HISTORY_ID)
+           AND NOT EXISTS (SELECT 1 FROM LOGIN_HISTORY P
+                            WHERE P.MEMBER_ID = L.MEMBER_ID AND P.LOGIN_SUCCESS_YN = 'Y' AND P.LOGIN_HISTORY_ID &lt; L.LOGIN_HISTORY_ID
+                              AND P.LOGIN_AT &gt;= L.LOGIN_AT - INTERVAL 90 DAY AND P.USER_AGENT &lt;=&gt; L.USER_AGENT)
+           AND NOT EXISTS (SELECT 1 FROM NOTIFICATION N WHERE N.SEND_REQUEST_KEY = CONCAT(#{prefix}, L.LOGIN_HISTORY_ID))
+         ORDER BY L.LOGIN_HISTORY_ID LIMIT 500
+    </select>
+
     <update id="markDormantNoticed">
         UPDATE MEMBER SET DORMANT_NOTICE_AT = NOW(), UPDATED_BY = 'SYSTEM' WHERE MEMBER_ID = #{memberId} AND MEMBER_STATUS = '정상'
     </update>

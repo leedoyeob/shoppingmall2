@@ -34,6 +34,9 @@ export type Problem = {
   occurredAt: string
   status: ProblemStatus
   nextActionAt: string | null
+  /** 아직 안 한 첫 필수 단계와 기한 (끝난 문제는 null) */
+  nextStep: string | null
+  nextStepDueAt: string | null
   resolutionType: string | null
   resolvedAt: string | null
   cancelReason: string | null

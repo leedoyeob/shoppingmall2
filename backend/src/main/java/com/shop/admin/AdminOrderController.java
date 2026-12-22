@@ -75,6 +75,7 @@ public class AdminOrderController {
         service.cancelBox(a, id, ClientInfo.ip(http));
     }
 
+    @StepUp
     @PostMapping("/refunds/{id}/retry")
     public AdminOrderService.RetryResult retry(@AuthenticationPrincipal LoginAdmin a, @PathVariable long id, HttpServletRequest http) {
         return service.retryRefund(a, id, ClientInfo.ip(http));

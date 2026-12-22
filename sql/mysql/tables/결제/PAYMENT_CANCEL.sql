@@ -207,6 +207,11 @@ CREATE TRIGGER `TRG_PC_GUARD_U` BEFORE UPDATE ON `PAYMENT_CANCEL` FOR EACH ROW m
         END IF;
         LEAVE main;
     END IF;
+    -- 요청·승인 분리 (2026-12-21): 계좌로 직접 보내는 환불은 그 환불을 만든 관리자가 송금 완료(승인)할 수 없음 → 관리자 혼자 돈을 내보낼 수 없게
+    --   고객·시스템이 만든 환불(member:… / SYSTEM)은 관리자가 승인하므로 해당 없음
+    IF NEW.CANCEL_METHOD = '계좌환불' AND NEW.CANCEL_STATUS = '완료' AND NEW.REFUND_APPROVED_BY = OLD.CREATED_BY THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '-20611 TRG_PC_GUARD_U 환불을 만든 관리자는 송금을 승인할 수 없음 (다른 관리자가 승인해야 함)';
+    END IF;
     CALL PR_PC_GUARD(0, NEW.REFUND_TRANSFER_NO, NOT (NEW.REFUND_TRANSFER_NO <=> OLD.REFUND_TRANSFER_NO), NEW.CANCELED_AT, NEW.CANCEL_REQUESTED_BY, OLD.CREATED_AT,
                      NEW.REFUND_DUE_DATE, NEW.CLAIM_ID, NOT (NEW.CLAIM_ID <=> OLD.CLAIM_ID), NEW.PAYMENT_DETAIL_ID, NEW.CANCEL_METHOD);
 END//

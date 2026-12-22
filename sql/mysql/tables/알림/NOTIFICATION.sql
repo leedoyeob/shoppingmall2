@@ -137,7 +137,7 @@ CREATE TRIGGER `TRG_NOTI_RULES_I` BEFORE INSERT ON `NOTIFICATION` FOR EACH ROW m
        OR (v_event = '교환반품접수' AND NEW.CLAIM_ID IS NULL)
        OR (v_event = '재입고' AND (NEW.INTEREST_ID IS NULL OR NEW.MEMBER_ID IS NULL))
        OR (v_event = '쿠폰발급' AND (NEW.MEMBER_COUPON_ID IS NULL OR NEW.MEMBER_ID IS NULL))
-       OR (v_event IN ('적립금소멸예정', '휴면예정') AND NEW.MEMBER_ID IS NULL) THEN
+       OR (v_event IN ('적립금소멸예정', '휴면예정', '새기기로그인') AND NEW.MEMBER_ID IS NULL) THEN
         SET @err_msg = IFNULL(SUBSTRING('-20524 ' || ('TRG_NOTI_RULES ' || IFNULL(v_event, '') || ' 알림에 필요한 연결 칸(주문·발송·신청·관심상품·쿠폰·회원)이 없음'), 1, 128), '-20524 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
     END IF;
     
@@ -245,7 +245,7 @@ CREATE TRIGGER `TRG_NOTI_RULES_U` BEFORE UPDATE ON `NOTIFICATION` FOR EACH ROW m
        OR (v_event = '교환반품접수' AND NEW.CLAIM_ID IS NULL)
        OR (v_event = '재입고' AND (NEW.INTEREST_ID IS NULL OR NEW.MEMBER_ID IS NULL))
        OR (v_event = '쿠폰발급' AND (NEW.MEMBER_COUPON_ID IS NULL OR NEW.MEMBER_ID IS NULL))
-       OR (v_event IN ('적립금소멸예정', '휴면예정') AND NEW.MEMBER_ID IS NULL) THEN
+       OR (v_event IN ('적립금소멸예정', '휴면예정', '새기기로그인') AND NEW.MEMBER_ID IS NULL) THEN
         SET @err_msg = IFNULL(SUBSTRING('-20524 ' || ('TRG_NOTI_RULES ' || IFNULL(v_event, '') || ' 알림에 필요한 연결 칸(주문·발송·신청·관심상품·쿠폰·회원)이 없음'), 1, 128), '-20524 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
     END IF;
     

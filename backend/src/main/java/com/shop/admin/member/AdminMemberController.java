@@ -1,5 +1,6 @@
 package com.shop.admin.member;
 
+import com.shop.admin.StepUp;
 import com.shop.admin.AdminMapper;
 import com.shop.admin.LoginAdmin;
 import com.shop.common.ClientInfo;
@@ -78,6 +79,7 @@ public class AdminMemberController {
     public record SuspendBody(String reason, LocalDate until) {
     }
 
+    @StepUp
     @PostMapping("/members/{id}/suspend")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void suspend(@AuthenticationPrincipal LoginAdmin a, @PathVariable long id, @RequestBody SuspendBody b, HttpServletRequest http) {
@@ -98,6 +100,7 @@ public class AdminMemberController {
     public record PointResult(long balance) {
     }
 
+    @StepUp
     @PostMapping("/members/{id}/points")
     public PointResult grantPoint(@AuthenticationPrincipal LoginAdmin a, @PathVariable long id, @RequestBody PointBody b, HttpServletRequest http) {
         a.requireDo(MENU);

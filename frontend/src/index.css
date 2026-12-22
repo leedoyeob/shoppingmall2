@@ -766,6 +766,9 @@ a.btn-block { display: block; text-align: center; background: var(--ink); color:
 .dash-alerts li { display: grid; grid-template-columns: 20px 1fr auto; gap: 8px; align-items: baseline; }
 .dash-alert-icon { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--sale); color: #fff; font-size: 11px; font-weight: 700; }
 .dash-alerts a { white-space: nowrap; border-bottom: 1px solid var(--ink); }
+.dash-alerts li.info { color: var(--muted, #888); }
+.dash-alerts li.info .dash-alert-icon { background: #b9bec7; font-style: italic; }
+.dash-alerts li.info b { font-weight: 600; }
 .dash-table { margin-top: 10px; }
 .dash-table summary { cursor: pointer; color: var(--muted); }
 .dash-table table { margin-top: 8px; }
@@ -1243,6 +1246,10 @@ h1, h2, h3, b, strong { color: var(--strong); }
 .admin .admin-nav nav a:hover { background: #f3f4f6; color: var(--a-text); }
 .admin .admin-nav nav a.active { background: var(--a-primary-soft); color: var(--a-primary); font-weight: 600; text-decoration: none; }
 .admin .admin-nav nav a.active .ico { color: var(--a-primary); }
+.stepup-code { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.stepup-code input { width: 100%; padding: 12px 14px; font-size: 22px; letter-spacing: 0.35em; text-align: center; border: 1px solid #cfd4dc; border-radius: 8px; font-variant-numeric: tabular-nums; }
+.admin .warn-chip { display: inline-block; padding: 1px 7px; border-radius: 6px; background: #fff4e0; color: #a85b00; font-weight: 600; cursor: help; }
+.admin .admin-nav-badge { margin-left: auto; min-width: 20px; padding: 1px 7px; border-radius: 10px; background: #fde8e8; color: #c62828; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; }
 
 /* 위 막대 */
 .admin .admin-top { position: sticky; top: 0; z-index: 20; height: 60px; padding: 0 28px; gap: 14px; background: rgba(255, 255, 255, 0.92); backdrop-filter: blur(6px); border-bottom: 1px solid var(--a-line); }
