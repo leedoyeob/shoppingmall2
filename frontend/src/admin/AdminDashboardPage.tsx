@@ -12,6 +12,7 @@ import { useAdmin } from './useAdmin'
 
 /** 운영 이상 종류 → 설명 · 가서 처리할 화면. info = 참고만 (고객 쪽 실패라 관리자가 할 일이 없음 → 회색, 아래로) */
 const ALERTS: Record<string, { text: string; to?: string; info?: boolean; hint?: string }> = {
+  관리자낯선곳로그인: { text: '24시간 안에 관리자가 90일간 안 쓰던 IP 대역에서 로그인', to: '/admin/logs?type=%EB%A1%9C%EA%B7%B8%EC%9D%B8&q=%EB%82%AF%EC%84%A0IP' },
   결제승인응답없음: { text: '카드사 응답이 10분 넘게 없음', to: '/admin/payments?tab=recon' },
   결제실패: { text: '하루 안 결제 실패 (카드 거절 등)', info: true },
   PG알림처리실패: { text: '결제사 알림 처리 실패', to: '/admin/payments?tab=webhooks' },
@@ -161,9 +162,9 @@ function TodaySection({ ov }: { ov: Overview }) {
           to={ordersLink('전체', t.baseDate, t.baseDate, 'paid')} />
         <div className="stat-grid">
           <Stat label="결제 주문" value={`${n(t.payCount)}건`} to={ordersLink('전체', t.baseDate, t.baseDate, 'paid')} />
-          <Stat label="취소 신청" value={`${n(t.cancelRequests)}건`} sub="신청 수 (한 주문에 여러 번일 수 있음)" to={ordersLink('전체', t.baseDate, t.baseDate, 'cancel')} />
-          <Stat label="반품 · 교환 신청" value={`${n(t.returnRequests)} · ${n(t.exchangeRequests)}건`} sub="신청 수" to={ordersLink('전체', t.baseDate, t.baseDate, 'claim')} />
-          <Stat label="발송 · 배송완료" value={`${n(t.shippedCount)} · ${n(t.deliveredCount)}건`} sub="상자 수 (한 주문이 여러 상자일 수 있음)" to={ordersLink('전체', t.baseDate, t.baseDate, 'shipped')} />
+          <Stat label="취소 신청" value={`${n(t.cancelRequests)}건`} sub="신청 수 기준" to={ordersLink('전체', t.baseDate, t.baseDate, 'cancel')} />
+          <Stat label="반품 · 교환 신청" value={`${n(t.returnRequests)} · ${n(t.exchangeRequests)}건`} sub="신청 수 기준" to={ordersLink('전체', t.baseDate, t.baseDate, 'claim')} />
+          <Stat label="발송 · 배송완료" value={`${n(t.shippedCount)} · ${n(t.deliveredCount)}건`} sub="상자 수 기준" to={ordersLink('전체', t.baseDate, t.baseDate, 'shipped')} />
           <Stat label="배송 문제 (새로 · 열림)" value={`${n(t.newProblems)} · ${n(t.openProblems)}건`} to="/admin/delivery-problems"
             sub={t.overdueProblems > 0 ? `처리 기한 지남 ${n(t.overdueProblems)}건` : undefined} warn={t.overdueProblems > 0} />
         </div>

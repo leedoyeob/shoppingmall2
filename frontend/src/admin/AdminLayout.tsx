@@ -3,6 +3,7 @@ import { Link, NavLink, Navigate, useLocation, useNavigate } from 'react-router-
 import { useAdmin } from './useAdmin'
 import { useBadges } from './useBadges'
 import StepUpDialog from './StepUpDialog'
+import NewPlaceNotice from './NewPlaceNotice'
 import type { AdminBadges } from '../api/adminPayments'
 
 /** 관리자 첫 화면: 통계를 볼 수 있으면 대시보드, 아니면 주문관리 */
@@ -207,7 +208,10 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
             로그아웃
           </button>
         </header>
-        <main className="admin-body" onClick={openRow}>{children}</main>
+        <main className="admin-body" onClick={openRow}>
+          <NewPlaceNotice adminId={admin.adminId} />
+          {children}
+        </main>
         <StepUpDialog />
       </div>
     </div>

@@ -16,6 +16,7 @@ import java.io.Serializable;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -184,11 +185,28 @@ public class AdminAuthService {
 
     private Success finish(AdminMapper.AdminLoginRow a, String ip) {
         admins.loginOk(a.adminId());
-        admins.insertLog(a.adminId(), "로그인", null, null, null, null, ip);
+        // 최근 90일 로그인 IP와 대역(IPv4 앞 3칸 · IPv6 앞 4칸)이 하나도 안 겹치면 '낯선IP'로 표시 → 대시보드 경보 · 본인 다음 로그인 때 안내
+        // 첫 로그인(기록 없음)은 비교할 곳이 없어 표시 안 함
+        List<String> before = admins.recentLoginIps(a.adminId(), 90);
+        boolean newPlace = !before.isEmpty() && before.stream().noneMatch(old -> sameNetwork(old, ip));
+        if (newPlace) admins.insertLog(a.adminId(), "로그인", null, "로그인위치", "낯선IP", null, ip);
+        else admins.insertLog(a.adminId(), "로그인", null, null, null, null, ip);
         Map<String, String> menus = new LinkedHashMap<>();
         admins.findMenus(a.adminId()).forEach(m -> menus.put(m.menu(), m.accessLevel()));
         AdminMapper.SessionState s = admins.sessionState(a.adminId());
         return new Success(new LoginAdmin(a.adminId(), a.adminName(), Map.copyOf(menus), LoginAdmin.stampOf(s.passwordHash(), s.otpEnabledAt())));
+    }
+
+    /** 같은 망으로 볼지: IPv4는 앞 3칸(/24), IPv6는 앞 4칸(/64)이 같으면 같은 곳 (집·회사 공유기에서 끝자리만 바뀌는 건 낯설지 않음) */
+    static boolean sameNetwork(String a, String b) {
+        if (a == null || b == null) return false;
+        if (a.equals(b)) return true;
+        String[] x = a.contains(":") ? a.split(":") : a.split("\\.");
+        String[] y = b.contains(":") ? b.split(":") : b.split("\\.");
+        int n = a.contains(":") ? 4 : 3;
+        if (a.contains(":") != b.contains(":") || x.length < n || y.length < n) return false;
+        for (int i = 0; i < n; i++) if (!x[i].equalsIgnoreCase(y[i])) return false;
+        return true;
     }
 
     private Failure blocked(AdminMapper.AdminLoginRow a, String ip) {

@@ -39,7 +39,13 @@ public class AdminStatsController {
     @GetMapping("/overview")
     public Overview overview(@AuthenticationPrincipal LoginAdmin a, HttpServletRequest http) {
         a.requireView(MENU);
-        var o = new Overview(stats.today(), stats.refreshStatus(), stats.alerts(), stats.hourly());
+        var alerts = new java.util.ArrayList<>(stats.alerts());
+        // 관리자 낯선 곳 로그인 (24시간): '관리자' 메뉴를 볼 수 있는 사람에게만 (누가·어디서는 작업 기록에서)
+        if (a.canView("관리자")) {
+            var np = admins.newPlaceLogins(null, 24);
+            if (!np.isEmpty()) alerts.add(new StatsMapper.Alert("관리자낯선곳로그인", 0, np.size(), np.get(np.size() - 1).occurredAt()));
+        }
+        var o = new Overview(stats.today(), stats.refreshStatus(), alerts, stats.hourly());
         admins.insertLog(a.adminId(), "조회", MENU, "대시보드", String.valueOf(o.today().baseDate()), 1, ClientInfo.ip(http));
         return o;
     }

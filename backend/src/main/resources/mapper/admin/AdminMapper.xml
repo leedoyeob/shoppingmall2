@@ -76,4 +76,20 @@
                (SELECT GROUP_CONCAT(CONCAT(MENU, '=', ACCESS_LEVEL) ORDER BY MENU SEPARATOR ',') FROM ADMIN_MENU M WHERE M.ADMIN_ID = A.ADMIN_ID) MENUS
           FROM ADMIN A WHERE ADMIN_ID = #{adminId}
     </select>
+
+    <!-- 낯선 곳 로그인 (2026-12-22) -->
+    <select id="recentLoginIps" resultType="string">
+        SELECT DISTINCT ACCESS_IP FROM ADMIN_LOG
+         WHERE ADMIN_ID = #{adminId} AND LOG_TYPE = '로그인' AND (TARGET_TYPE IS NULL OR TARGET_TYPE = '로그인위치')
+           AND OCCURRED_AT &gt;= NOW() - INTERVAL #{days} DAY
+    </select>
+
+    <select id="newPlaceLogins" resultType="com.shop.admin.AdminMapper$NewPlaceLogin">
+        SELECT L.ADMIN_LOG_ID, L.OCCURRED_AT, L.ADMIN_ID, A.ADMIN_NAME, L.ACCESS_IP
+          FROM ADMIN_LOG L JOIN ADMIN A ON A.ADMIN_ID = L.ADMIN_ID
+         WHERE L.LOG_TYPE = '로그인' AND L.TARGET_TYPE = '로그인위치' AND L.TARGET_KEY = '낯선IP'
+           AND L.OCCURRED_AT &gt;= NOW() - INTERVAL #{hours} HOUR
+           <if test="adminId != null">AND L.ADMIN_ID = #{adminId}</if>
+         ORDER BY L.OCCURRED_AT DESC, L.ADMIN_LOG_ID DESC
+    </select>
 </mapper>

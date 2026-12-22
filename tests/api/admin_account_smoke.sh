@@ -53,6 +53,8 @@ check "같은 아이디 다시" 400 'ADMIN_ID_TAKEN' "$(call "$J2" POST /api/adm
 same "새 계정은 임시 비밀번호·인증 앱 없음" "Y|0" "$(SQL "SELECT CONCAT(PASSWORD_TEMP_YN, '|', OTP_SECRET_ENC IS NOT NULL) FROM ADMIN WHERE ADMIN_ID = '$NEW'")"
 same "권한 부여가 기록에 (DB 트리거)" 1 "$(SQL "SELECT COUNT(*) FROM ADMIN_LOG WHERE TARGET_ADMIN_ID = '$NEW' AND LOG_TYPE = '권한부여'")"
 
+# 낯선 곳 로그인 시험 준비: 이 계정이 10일 전 다른 곳(203.0.113.7)에서 로그인한 적 있는 것처럼 (시험 서버는 늘 내 PC 주소라)
+SQL "INSERT INTO ADMIN_LOG (ADMIN_LOG_ID, ADMIN_ID, LOG_TYPE, ACCESS_IP, OCCURRED_AT, CREATED_BY) VALUES (NEXTVAL('SEQ_ADMIN_LOG'), '$NEW', '로그인', '203.0.113.7', NOW() - INTERVAL 10 DAY, 'TEST')" > /dev/null
 echo "── 새 계정 첫 로그인: 인증 앱 등록 → 비밀번호 바꾸기"
 JN=$(fresh)
 R=$(call "$JN" POST /api/admin/auth/login "{\"adminId\":\"$NEW\",\"password\":\"Temp-pass-1234\"}")
@@ -65,6 +67,15 @@ check "새 비밀번호 → 로그인 끝" 200 '"step":"DONE"' "$(call "$JN" POS
 check "주문 조회 됨" 200 '"rows"' "$(call "$JN" GET "/api/admin/orders?view=%EC%A0%84%EC%B2%B4")"
 check "권한 없는 메뉴(상품) 막힘" 403 '' "$(call "$JN" GET /api/admin/products)"
 same "등록·변경 뒤 임시 비밀번호 아님·인증 앱 있음" "N|1" "$(SQL "SELECT CONCAT(PASSWORD_TEMP_YN, '|', OTP_ENABLED_AT IS NOT NULL) FROM ADMIN WHERE ADMIN_ID = '$NEW'")"
+
+echo "── 낯선 곳 로그인 (2026-12-22)"
+same "90일 동안 안 쓰던 곳에서 로그인 → 작업 기록에 낯선IP" 1 "$(SQL "SELECT COUNT(*) FROM ADMIN_LOG WHERE ADMIN_ID = '$NEW' AND LOG_TYPE = '로그인' AND TARGET_TYPE = '로그인위치' AND TARGET_KEY = '낯선IP'")"
+check "본인: 내 낯선 곳 로그인 목록" 200 "\"adminId\":\"$NEW\"" "$(call "$JN" GET /api/admin/auth/new-place-logins)"
+check "관리자 권한 있는 사람(admin02) 대시보드 경보" 200 '"alertType":"관리자낯선곳로그인"' "$(call "$J2" GET /api/admin/stats/overview)"
+R=$(call "$J1" GET /api/admin/stats/overview)
+same "관리자 권한 없는 사람(admin01)에게는 경보 없음" 0 "$(printf '%s' "$R" | grep -c '관리자낯선곳로그인')"
+check "작업 기록에서 낯선IP로 찾기" 200 "\"adminId\":\"$NEW\"" "$(call "$J2" GET "/api/admin/logs?type=%EB%A1%9C%EA%B7%B8%EC%9D%B8&q=%EB%82%AF%EC%84%A0IP")"
+same "admin02 본인 목록에 $NEW 없음" 0 "$(call "$J2" GET /api/admin/auth/new-place-logins | grep -c "$NEW")"
 
 echo "── 권한·상태 바꾸면 로그인돼 있던 세션에 바로 반영"
 check "권한 바꾸기 이유 없음" 400 'REASON' "$(call "$J2" PUT /api/admin/admins/$NEW/menus '{"menus":{"주문":"조회","상품":"조회"}}')"

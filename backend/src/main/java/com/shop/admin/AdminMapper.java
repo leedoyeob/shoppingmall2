@@ -61,4 +61,15 @@ public interface AdminMapper {
     /** menus = "메뉴=권한수준,…" (메뉴 이름 순) */
     record SessionState(String adminStatus, String passwordHash, java.time.LocalDateTime otpEnabledAt, String passwordTempYn, String menus) {
     }
+
+    // ── 낯선 곳 로그인 (2026-12-22): 최근 90일 성공 로그인 IP와 대역이 다르면 작업 기록에 '낯선IP'로 남김
+
+    /** 이 관리자가 최근 days일 안에 로그인에 성공한 IP들 (재인증 기록은 뺌) */
+    java.util.List<String> recentLoginIps(@Param("adminId") String adminId, @Param("days") int days);
+
+    record NewPlaceLogin(long adminLogId, java.time.LocalDateTime occurredAt, String adminId, String adminName, String accessIp) {
+    }
+
+    /** 최근 hours시간 안 낯선 곳 로그인 (adminId가 있으면 그 사람 것만) */
+    java.util.List<NewPlaceLogin> newPlaceLogins(@Param("adminId") String adminId, @Param("hours") int hours);
 }

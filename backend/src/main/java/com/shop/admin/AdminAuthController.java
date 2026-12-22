@@ -20,6 +20,7 @@ import org.springframework.security.web.authentication.logout.SecurityContextLog
 import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -35,6 +36,7 @@ public class AdminAuthController {
 
     private final AdminAuthService auth;
     private final StepUpGuard stepUp;
+    private final AdminMapper admins;
     private final SecurityContextRepository contextRepository;
     private final SecurityContextHolderStrategy holder = SecurityContextHolder.getContextHolderStrategy();
 
@@ -103,6 +105,12 @@ public class AdminAuthController {
     // ── 위험 작업 전 다시 인증 (@StepUp, 2026-12-22)
 
     /** 지금 다시 인증된 상태인지 (until: 이때까지 안 물음, 없으면 null). 로컬 개발은 지금 6자리(devCode)도 */
+    /** 내 낯선 곳 로그인 (최근 7일): 본인이 아니면 바로 비밀번호를 바꾸고 다른 관리자에게 인증 앱 초기화를 부탁하라고 화면 위에 안내 */
+    @GetMapping("/new-place-logins")
+    public List<AdminMapper.NewPlaceLogin> newPlaceLogins(@AuthenticationPrincipal LoginAdmin a) {
+        return admins.newPlaceLogins(a.adminId(), 24 * 7);
+    }
+
     @GetMapping("/step-up")
     public Map<String, Object> stepUpState(@AuthenticationPrincipal LoginAdmin a, HttpServletRequest http) {
         Map<String, Object> body = new java.util.HashMap<>();

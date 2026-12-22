@@ -1522,3 +1522,10 @@ h1, h2, h3, b, strong { color: var(--strong); }
 .admin .dash-more:hover { color: var(--a-text); }
 .admin a.stat .stat-label { padding-right: 22px; }
 .admin .admin-table tbody tr:has(a[href^="/admin/"]) { cursor: pointer; }
+/* 내 계정 낯선 곳 로그인 안내 (2026-12-22) */
+.admin .admin-notice { display: flex; align-items: flex-start; gap: 12px; margin: 0 0 20px; padding: 14px 16px; border-radius: var(--a-radius); background: var(--a-accent-soft); border: 1px solid #ebcfc6; color: var(--a-text); }
+.admin .admin-notice p { margin: 4px 0 0; }
+.admin .admin-notice a { color: var(--a-accent); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.admin .admin-notice > div { flex: 1; }
+.admin .admin-notice .line-btn { flex: none; font-size: 13px; padding: 6px 12px; }
+.admin-notice-icon { flex: none; width: 22px; height: 22px; border-radius: 50%; background: var(--a-accent); color: #fff; display: grid; place-items: center; font-weight: 700; font-size: 13px; }
