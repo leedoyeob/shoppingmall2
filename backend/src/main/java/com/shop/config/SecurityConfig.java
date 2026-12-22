@@ -34,7 +34,7 @@ public class SecurityConfig {
         http
             .addFilterAfter(new MemberSessionGuard(members), SecurityContextHolderFilter.class)   // 비밀번호 바뀜·정지·탈퇴면 세션을 끊음
             .addFilterAfter(new com.shop.admin.AdminSessionGuard(admins, contextRepository), MemberSessionGuard.class)   // 관리자: 퇴사·잠금·비밀번호/인증 앱 초기화면 끊음, 권한은 바로 반영
-            .csrf(c -> c.spa().ignoringRequestMatchers("/api/pg/webhook"))   // PG 알림: 서명으로 확인
+            .csrf(c -> c.spa().csrfTokenRepository(csrfCookie()).ignoringRequestMatchers("/api/pg/webhook"))   // PG 알림: 서명으로 확인
             .securityContext(s -> s.securityContextRepository(contextRepository))
             .authorizeHttpRequests(a -> a
                 .requestMatchers(HttpMethod.GET, "/api/health", "/api/demo", "/api/home", "/api/categories", "/api/shipping-policy", "/api/shipping-policy/**", "/api/grades", "/api/products", "/api/products/**", "/api/terms/**",
@@ -90,5 +90,15 @@ public class SecurityConfig {
         var encoder = (DelegatingPasswordEncoder) PasswordEncoderFactories.createDelegatingPasswordEncoder();
         encoder.setDefaultPasswordEncoderForMatches(new BCryptPasswordEncoder());
         return encoder;
+    }
+
+    /**
+     * CSRF 쿠키 (XSRF-TOKEN): 화면 JS가 읽어 헤더로 돌려보내야 해서 HttpOnly는 끔(spa 기본과 같음).
+     * SameSite=Lax를 붙여 다른 사이트에서 보낸 요청에는 쿠키가 안 실리게 (ZAP 10054, 2026-12-22)
+     */
+    private static org.springframework.security.web.csrf.CookieCsrfTokenRepository csrfCookie() {
+        var repo = org.springframework.security.web.csrf.CookieCsrfTokenRepository.withHttpOnlyFalse();
+        repo.setCookieCustomizer(b -> b.sameSite("Lax"));
+        return repo;
     }
 }

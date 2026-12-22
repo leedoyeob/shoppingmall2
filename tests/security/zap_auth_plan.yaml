@@ -1,0 +1,59 @@
+# ZAP 자동화 계획 (zap_auth.sh가 @…@ 값을 채워서 씀). 세션 쿠키·CSRF 토큰을 모든 요청에 붙임
+env:
+  contexts:
+    - name: shop
+      urls: ["https://shop.internal"]
+      includePaths: ["https://shop.internal.*"]
+      excludePaths:
+        - ".*logout.*"          # 로그아웃하면 뒷부분이 로그인 없이 검사됨
+        - ".*/withdraw.*"       # 탈퇴
+        - ".*/auth/login.*"
+  parameters:
+    failOnError: false
+    progressToStdout: true
+jobs:
+  - type: replacer
+    parameters:
+      deleteAllRules: true
+    rules:
+      - description: session
+        matchType: req_header
+        matchString: Cookie
+        matchRegex: false
+        replacementString: "JSESSIONID=@SID@; XSRF-TOKEN=@TOK@"
+      - description: csrf
+        matchType: req_header
+        matchString: X-XSRF-TOKEN
+        matchRegex: false
+        replacementString: "@TOK@"
+  - type: spider
+    parameters:
+      context: shop
+      url: "https://shop.internal@START@"
+      maxDuration: 2
+  - type: spiderAjax
+    parameters:
+      context: shop
+      url: "https://shop.internal@START@"
+      maxDuration: 4
+      numberOfBrowsers: 2
+      logoutAvoidance: true
+      inScopeOnly: true
+  - type: passiveScan-wait
+    parameters:
+      maxDuration: 5
+  - type: activeScan
+    parameters:
+      context: shop
+      maxScanDurationInMins: @MINS@
+      threadPerHost: 4
+  - type: report
+    parameters:
+      template: traditional-json
+      reportDir: /zap/wrk
+      reportFile: auth-@ROLE@.json
+  - type: report
+    parameters:
+      template: traditional-html
+      reportDir: /zap/wrk
+      reportFile: auth-@ROLE@.html

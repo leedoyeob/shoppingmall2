@@ -2,6 +2,8 @@
 #   db  : MySQL 8.4. 처음 켤 때 initdb/shop.sql.gz(스키마·트리거·샘플 데이터·상품 250개)를 넣음
 #   app : 백엔드 (backend/Dockerfile, Spring Boot, demo 프로필)
 #   web : 화면 (frontend/Dockerfile: React 빌드 + Caddy). 80·443, /api → app. 도메인이면 HTTPS 인증서 자동 (Let's Encrypt)
+#   backup   (profile ops, 필요할 때만): 암호화 백업·복구 도구 (deploy/backup/, 2026-12-22)
+#   drill-db (profile drill, 복구 연습 때만): 빈 MySQL. 백업을 여기에 되살려 맞춰 보고 지움 (deploy/restore_drill.sh)
 # 사용법: deploy/README.md
 services:
   db:
@@ -71,6 +73,43 @@ services:
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddydata:/data
+
+  backup:
+    build: ./backup
+    profiles: [ops]
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      BACKUP_AGE_RECIPIENT: ${BACKUP_AGE_RECIPIENT:-}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+      TZ: Asia/Seoul
+    volumes:
+      - ./backups:/backups
+      - uploads:/data/uploads
+
+  drill-db:
+    image: mysql:8.4
+    profiles: [drill]
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_as_cs
+      - --default-time-zone=+09:00
+      - --log-bin-trust-function-creators=1
+      - --event-scheduler=OFF     # 되살린 뒤 맞춰 보기 전에 예약 작업이 줄을 바꾸지 않게
+      - --innodb-buffer-pool-size=128M
+      - --performance-schema=OFF
+    environment:
+      MYSQL_ROOT_PASSWORD: drill-only
+      TZ: Asia/Seoul
+    tmpfs:
+      - /var/lib/mysql            # 연습용: 디스크에 안 남김
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin -h127.0.0.1 -uroot -pdrill-only ping >/dev/null 2>&1"]
+      interval: 3s
+      timeout: 3s
+      retries: 60
 
 volumes:
   dbdata:

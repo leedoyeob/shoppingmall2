@@ -80,6 +80,36 @@ cd deploy && docker compose up -d --build app web   # 프로그램만
 ./reset.sh                                          # DB 파일(initdb)이 바뀌었으면 DB도 다시
 ```
 
+## 7. 백업·복구 (2026-12-22, 보안 기준서 10.4)
+
+DB(표·트리거·프로시저·이벤트)와 후기 사진을 **age로 암호화**해서 `deploy/backups/`에 남깁니다. 서버에는 공개키만 있어서 서버나 백업 폴더를 통째로 뺏겨도 백업은 못 엽니다.
+
+```bash
+# (내 PC, 한 번) 열쇠 만들기: age 설치 후. 비밀키 파일은 금고에, 'Public key: age1…'만 서버 .env의 BACKUP_AGE_RECIPIENT로
+age-keygen -o shop-backup-key.txt
+# (서버) 매일 03:30 백업 + 14일 보관 (+ BACKUP_COPY_CMD가 있으면 다른 곳에 복사)
+chmod +x backup.sh restore_drill.sh
+(crontab -l 2>/dev/null; echo "30 3 * * * /opt/shoppingmall2/deploy/backup.sh >> /opt/shoppingmall2/deploy/backups/backup.log 2>&1") | crontab -
+```
+
+- 한 번 만들 때 생기는 것: `shop-<시각>.sql.gz.age`(DB) · `.uploads.tgz.age`(사진) · `.manifest`(표마다 줄 수·해시, 개인정보 없음)
+- **복구 연습** (매달, 운영 DB는 안 건드림 — 빈 DB에 되살려 맞춰 봄): `BACKUP_KEY_FILE=<비밀키> bash restore_drill.sh` → `backups/drill-<시각>.txt`
+- **실제 복구** (DB가 망가졌을 때): `docs/사고_대응.md` 5절 C
+
+```bash
+docker compose stop app
+docker compose --profile ops run --rm -T -v <비밀키 파일>:/key/age.txt:ro backup restore latest --uploads /data/uploads --yes
+docker compose start app
+```
+
+## 8. 보안 검사·사고 대응 연습 (내 PC 임시 서버에서)
+
+`.env`의 `DOMAIN=localhost, shop.internal`, `HTTP_PORT=8088`, `HTTPS_PORT=8443`로 켜면 내 PC가 임시 서버가 됩니다 (Caddy가 자체 인증서로 HTTPS).
+
+- ZAP: `bash tests/security/zap.sh` (수동 검사, 몇 분) · `bash tests/security/zap.sh full` (실제 공격 요청까지, 최대 40분). 받아들인 경고와 이유는 `tests/security/zap_rules.tsv`
+- 관리자 계정 탈취 연습: `bash tests/security/incident_drill.sh https://localhost:8443`
+- 능동 검사·연습은 데이터를 만들고 바꾸므로 운영 서버에서는 돌리지 않습니다
+
 ## 데모 모드에서 다른 점 (백엔드 `demo` 프로필, `backend/src/main/resources/application-demo.yml`)
 
 - 맨 위 남색 안내 띠: 포트폴리오 데모 · 실제 결제·배송 없음 · 초기화 시각 · 관리자 화면 링크

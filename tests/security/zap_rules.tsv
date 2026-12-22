@@ -1,0 +1,11 @@
+# ZAP 경고 중 '알고 받아들인 것' (2026-12-22). 형식: 규칙번호<TAB>IGNORE<TAB>(이유). 여기 없는 경고는 그대로 보고됨
+# 바꿀 때는 docs/보안_기준서_대비_점검.md 15절도 같이
+10010	IGNORE	(XSRF-TOKEN 쿠키 HttpOnly 없음: 화면 JS가 읽어 X-XSRF-TOKEN 헤더로 돌려보내는 이중 제출 방식이라 일부러. 세션 쿠키는 HttpOnly)
+10096	IGNORE	(Unix 시각 노출: /api/home의 Unsplash 사진 주소 안 숫자 photo-1544816155-… 라 시각 아님)
+10027	IGNORE	(의심 주석: 압축된 화면 JS 안 문자열(admin 주소 등). 주석이 아니라 코드이며 비밀 없음 — Gitleaks가 따로 검사)
+90004	IGNORE	(Cross-Origin-Embedder-Policy 없음: COEP를 켜면 다른 곳 글꼴·상품 사진(Unsplash)·우편번호(Daum)가 막힘. COOP·CORP는 켬)
+10109	IGNORE	(현대 웹앱 감지: 정보. SPA라서 ajax spider를 씀)
+10111	IGNORE	(인증 요청 감지: 정보)
+10112	IGNORE	(세션 응답 감지: 정보)
+10049	IGNORE	(저장 가능/불가 콘텐츠: 정보. API는 no-store, 빌드 파일은 1년 캐시가 의도)
+10015	IGNORE	(Cache-Control 다시 보기: 화면 HTML은 개인정보 없는 같은 껍데기라 no-cache(매번 새로 확인)가 의도. API 응답은 no-store)

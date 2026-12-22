@@ -38,6 +38,31 @@ for (const p of pages) {
   const fonts = await b.js(`[...document.fonts].filter(f=>f.status==='loaded').map(f=>f.family).filter((x,i,a)=>a.indexOf(x)===i).join(',')`)
   if (v.length) { ng++; console.log(`NG  ${p} 위반: ${v.join(' | ')}`) } else console.log(`OK  ${p} (글꼴 ${fonts || '없음'})`)
 }
+// 로그인해야 보이는 화면도 (2026-12-22: style-src에서 'unsafe-inline'을 뺀 뒤 그래프·표·마이페이지까지 확인)
+const call = (m, u, body) => b.js(`(async()=>{const x=document.cookie.match(/XSRF-TOKEN=([^;]+)/);const r=await fetch(${JSON.stringify(u)},{method:'${m}',headers:{'Content-Type':'application/json','X-XSRF-TOKEN':x?decodeURIComponent(x[1]):''}${body ? ',body:' + JSON.stringify(JSON.stringify(body)) : ''}});return r.status+' '+(await r.text())})()`)
+await call('GET', '/api/auth/csrf')
+// 고객: 시험용 회원을 새로 만들어 로그인 (휴대폰 인증 → 약관 → 가입)
+const uid = ('c' + Date.now()).slice(0, 20), phone = `010-${String(Date.now()).slice(-8, -4)}-${String(Date.now()).slice(-4)}`
+const sent = await call('POST', '/api/auth/phone/send', { phone })
+await call('POST', '/api/auth/phone/verify', { phone, code: (sent.match(/"devCode":"(\d{6})"/) ?? [])[1] })
+const terms = [...(await call('GET', '/api/terms/signup')).matchAll(/"termsId":(\d+)/g)].map((m) => Number(m[1]))
+await call('POST', '/api/members', { loginId: uid, password: 'abcd1234', memberName: 'CSP시험', memberPhone: phone, memberEmail: uid + '@example.com', agreedTermsIds: terms })
+const user = await call('POST', '/api/auth/login', { loginId: uid, password: 'abcd1234' })
+if (!user.startsWith('200')) { ng++; console.log(`NG  고객 로그인 못 함: ${user.slice(0, 80)}`) }
+const visit = async (p) => {
+  await b.cdp('Page.navigate', { url: `http://localhost:${PORT}${p}` }); await sleep(3500)
+  const v = await b.js(`[...new Set(window.__csp)]`)
+  const here = await b.js('location.pathname')
+  if (v.length) { ng++; console.log(`NG  ${p} 위반: ${v.join(' | ')}`) } else if (here.includes('login')) { ng++; console.log(`NG  ${p} 로그인 화면으로 감`) } else console.log(`OK  ${p}`)
+}
+for (const p of ['/cart', '/order', '/mypage/orders', '/mypage/points', '/mypage/profile']) await visit(p)
+// 관리자 (같은 세션이라 고객 로그인은 이때 바뀜 → 고객 화면을 먼저 봄)
+const adm = await call('POST', '/api/admin/auth/login', { adminId: 'admin02', password: 'admin1234!' })
+const code = (adm.match(/"devCode":"(\d{6})"/) ?? [])[1]
+const otp = code ? await call('POST', '/api/admin/auth/otp', { code }) : 'no code'
+if (!otp.startsWith('200')) { ng++; console.log(`NG  관리자 로그인 못 함: ${otp.slice(0, 80)}`) }
+const inner = ['/admin/dashboard', '/admin/orders', '/admin/products', '/admin/stock', '/admin/members', '/admin/payments', '/admin/costs', '/admin/promotions', '/admin/logs', '/admin/carriers']
+for (const p of inner) await visit(p)
 // 우편번호 찾기 스크립트(Daum)도 불러와지는지
 const daum = await b.js(`new Promise(r=>{const s=document.createElement('script');s.src='https://t1.daumcdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js';s.onload=()=>r('ok');s.onerror=()=>r('fail');document.head.appendChild(s);setTimeout(()=>r('timeout'),8000)})`)
 const dv = await b.js(`[...new Set(window.__csp)]`)

@@ -1,0 +1,6 @@
+# ZAP 로그인 검사 때만 (tests/security/zap_auth.sh가 씀): 요청 제한을 꺼서 공격 요청이 429로 막히지 않고 앱까지 가게
+#   요청 제한 자체는 따로 시험함 (tests/api/*의 요청 제한 시험). 운영에서는 절대 쓰지 않음
+services:
+  app:
+    environment:
+      SHOP_RATELIMIT_ENABLED: "false"

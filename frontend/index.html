@@ -5,11 +5,10 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>PORTFOLIO</title>
-    <!-- 글꼴 (2026-12-21): SUIT(본문, SIL OFL · 공식 배포) + Ysabeau Infant(작은 영문 표시, Google Fonts · OFL) -->
+    <!-- 글꼴 (2026-12-21): SUIT(본문, SIL OFL · 공식 배포) + Ysabeau Infant(작은 영문 표시, OFL — 2026-12-22부터 직접 제공: src/fonts.css) -->
     <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/sun-typeface/SUIT@2/fonts/static/woff2/SUIT.css" />
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Ysabeau+Infant:wght@400;500&display=swap" />
+    <!-- 글꼴 CSS: 판을 고정하고 해시(SRI)로 내용이 바뀌면 안 불러옴 (ZAP 90003, 2026-12-22). -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/sun-typeface/SUIT@2.0.5/fonts/static/woff2/SUIT.css" integrity="sha384-mMsv9ePXdDSZ5/ow3/9MfU9yh0kB3kl9FhTuYEPbeOmoJWs1mpXtQ2AlPvHVDLqs" crossorigin="anonymous" />
   </head>
   <body>
     <div id="root"></div>

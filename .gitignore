@@ -19,6 +19,8 @@ out/
 
 # 서버 비밀번호
 deploy/.env
+# 암호화 백업·복구 연습 기록 (서버에서만)
+deploy/backups/
 
 # 올린 후기 사진 (개발)
 backend/uploads/
