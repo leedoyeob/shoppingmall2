@@ -51,6 +51,14 @@ public class AdminOrderService {
     }
 
     public Page list(LoginAdmin a, String view, String q, int page, String ip) {
+        return list(a, view, q, null, null, null, page, ip);
+    }
+
+    private static final java.util.Set<String> DATE_BY = java.util.Set.of("ordered", "paid", "cancel", "claim", "shipped", "delivered");
+
+    public Page list(LoginAdmin a, String view, String q, java.time.LocalDate from, java.time.LocalDate to, String by, int page, String ip) {
+        String dateBy = by == null || by.isBlank() ? "ordered" : by;
+        if (!DATE_BY.contains(dateBy)) throw new com.shop.common.AppException(org.springframework.http.HttpStatus.BAD_REQUEST, "VALIDATION", "날짜 기준이 올바르지 않습니다.");
         a.requireView("주문");
         String query = q == null ? null : q.trim();
         String phoneHash = null;
@@ -58,10 +66,10 @@ public class AdminOrderService {
             phoneHash = crypto.phoneHash(Phones.normalize(query));
         }
         int p = Math.max(1, page);
-        var f = new AdminOrderMapper.Filter(view, query, phoneHash, (p - 1) * PAGE_SIZE, PAGE_SIZE);
+        var f = new AdminOrderMapper.Filter(view, query, phoneHash, from, to, dateBy, (p - 1) * PAGE_SIZE, PAGE_SIZE);
         List<AdminOrderMapper.OrderRow> rows = mapper.findOrders(f);
         long total = mapper.countOrders(f);
-        admins.insertLog(a.adminId(), "조회", "주문", "주문목록", view, rows.size(), ip);
+        admins.insertLog(a.adminId(), "조회", "주문", "주문목록", from == null && to == null ? view : view + " " + dateBy + " " + from + "~" + to, rows.size(), ip);
         return new Page(rows, total, p, PAGE_SIZE, mapper.findCounts());
     }
 

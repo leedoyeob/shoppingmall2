@@ -94,6 +94,26 @@ public class AdminStatsController {
         return r;
     }
 
+    public record Insights(Period period, Period prevPeriod, List<StatsMapper.DailySales> prevDaily,
+                           List<StatsMapper.DailyMembers> prevMembers, List<StatsMapper.StatusCount> orderStatus,
+                           List<StatsMapper.DeliveryDaily> delivery, List<StatsMapper.CarrierStat> carriers,
+                           List<StatsMapper.Monthly> monthly, List<StatsMapper.GradeCount> grades) {
+    }
+
+    /** 더 보기: 바로 앞 같은 길이 기간(비교용) · 주문 상태 · 배송 · 택배사 · 달별 구매 회원 · 등급별 회원 */
+    @GetMapping("/insights")
+    public Insights insights(@AuthenticationPrincipal LoginAdmin a, @RequestParam(required = false) LocalDate from,
+                             @RequestParam(required = false) LocalDate to, HttpServletRequest http) {
+        a.requireView(MENU);
+        Period p = period(from, to);
+        Period prev = new Period(p.from().minusDays(p.days()), p.from().minusDays(1), p.days());
+        var r = new Insights(p, prev, stats.dailySales(prev.from(), prev.to()), stats.dailyMembers(prev.from(), prev.to()),
+                stats.orderStatus(p.from(), p.to()), stats.deliveryDaily(p.from(), p.to()), stats.byCarrier(p.from(), p.to()),
+                stats.monthly(p.from(), p.to()), stats.grades());
+        admins.insertLog(a.adminId(), "조회", MENU, "운영통계", p.from() + "~" + p.to(), r.delivery().size(), ClientInfo.ip(http));
+        return r;
+    }
+
     /** 요약 표 지금 새로 고침 (보통은 1시간마다 DB가 함). 실패해도 이전 결과는 그대로 남음 */
     @PostMapping("/refresh")
     public StatsMapper.RefreshStatus refresh(@AuthenticationPrincipal LoginAdmin a, HttpServletRequest http) {

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Link, NavLink, Navigate, useLocation } from 'react-router-dom'
+import { Link, NavLink, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { useAdmin } from './useAdmin'
 import { useBadges } from './useBadges'
 import StepUpDialog from './StepUpDialog'
@@ -106,6 +106,20 @@ export function Icon({ name, size = 18 }: { name: keyof typeof ICONS; size?: num
 
 /** 관리자 화면 틀: 왼쪽 묶음 메뉴(권한 있는 메뉴만) + 위 막대(지금 위치 · 쇼핑몰 보기 · 내 계정). 로그인 전이면 로그인 화면으로 */
 export default function AdminLayout({ children }: { children: ReactNode }) {
+  const navRow = useNavigate()
+  /** 목록 표: 줄 아무 데나 눌러도 그 줄의 첫 링크(주문번호·상품·회원)로 이동. 단추·입력·링크·글자 고르기는 그대로 */
+  const openRow = (e: React.MouseEvent) => {
+    const t = e.target as HTMLElement
+    if (e.defaultPrevented || e.button !== 0 || t.closest('a, button, input, select, textarea, label, summary, details[open] table')) return
+    if (window.getSelection()?.toString()) return
+    const row = t.closest('.admin-table tbody tr')
+    if (row?.querySelector('input, select, textarea')) return   // 고치는 줄은 이동 안 함
+    const a = row?.querySelector<HTMLAnchorElement>('a[href^="/admin/"]')
+    if (!a) return
+    const href = a.getAttribute('href')!
+    if (e.ctrlKey || e.metaKey) window.open(href, '_blank')
+    else navRow(href)
+  }
   const { admin, ready, logout } = useAdmin()
   const loc = useLocation()
   const [me, setMe] = useState(false)
@@ -193,7 +207,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
             로그아웃
           </button>
         </header>
-        <main className="admin-body">{children}</main>
+        <main className="admin-body" onClick={openRow}>{children}</main>
         <StepUpDialog />
       </div>
     </div>

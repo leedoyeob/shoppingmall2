@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { fetchAdminOrders, VIEWS, type OrderPage, type View } from '../api/admin'
+import { DATE_BY, fetchAdminOrders, VIEWS, type DateBy, type OrderPage, type View } from '../api/admin'
 import { ApiFailure } from '../api/client'
 import { when } from '../api/orders'
 import { krw } from '../api/products'
@@ -15,22 +15,31 @@ export default function AdminOrdersPage() {
   const view = (VIEWS.includes(params.get('view') as View) ? params.get('view') : '발송대기') as View
   const q = params.get('q') ?? ''
   const page = Number(params.get('page') ?? '1') || 1
-  const key = `${view}|${q}|${page}`
+  const DATE = /^\d{4}-\d{2}-\d{2}$/
+  const from = DATE.test(params.get('from') ?? '') ? params.get('from')! : ''
+  const to = DATE.test(params.get('to') ?? '') ? params.get('to')! : ''
+  const by = (params.get('by') ?? 'ordered') in DATE_BY && (from || to) ? (params.get('by') ?? 'ordered') as DateBy : 'ordered'
+  const key = `${view}|${q}|${page}|${from}|${to}|${by}`
   const [data, setData] = useState<{ key: string; page: OrderPage } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [input, setInput] = useState(q)
 
   useEffect(() => {
     let stop = false
-    fetchAdminOrders(view, q, page)
+    fetchAdminOrders(view, q, page, from, to, by)
       .then((p) => !stop && (setData({ key, page: p }), setError(null)))
       .catch((e) => !stop && setError(e instanceof ApiFailure ? e.message : '서버에 연결하지 못했습니다.'))
     return () => {
       stop = true
     }
-  }, [key, view, q, page])
+  }, [key, view, q, page, from, to, by])
 
-  const go = (v: View, query = q, p = 1) => setParams({ view: v, ...(query ? { q: query } : {}), ...(p > 1 ? { page: String(p) } : {}) })
+  const go = (v: View, query = q, p = 1, range = { from, to }) =>
+    setParams({
+      view: v, ...(query ? { q: query } : {}), ...(p > 1 ? { page: String(p) } : {}),
+      ...(range.from ? { from: range.from } : {}), ...(range.to ? { to: range.to } : {}),
+      ...((range.from || range.to) && by !== 'ordered' ? { by } : {}),
+    })
   const search = (e: FormEvent) => {
     e.preventDefault()
     go(view, input.trim())
@@ -60,6 +69,12 @@ export default function AdminOrdersPage() {
           </button>
         )}
       </form>
+      {(from || to) && (
+        <p className="admin-filter-chip">
+          {DATE_BY[by]} <b>{from === to ? from : `${from || '처음'} ~ ${to || '오늘'}`}</b> 인 주문만 보는 중{by === 'cancel' || by === 'claim' || by === 'shipped' || by === 'delivered' ? ' (신청·상자가 여러 개여도 주문 1줄)' : ''}
+          <button type="button" aria-label="날짜 조건 지우기" onClick={() => go(view, q, 1, { from: '', to: '' })}>✕</button>
+        </p>
+      )}
       {error && <p className="error">{error}</p>}
       {!d ? (
         !error && <p className="muted">불러오는 중…</p>

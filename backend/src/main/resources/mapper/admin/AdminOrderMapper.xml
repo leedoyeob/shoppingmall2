@@ -30,6 +30,12 @@
         (SELECT COUNT(*) FROM CLAIM C WHERE C.ORDER_NO = O.ORDER_NO AND C.CLAIM_TYPE IN ('반품', '교환') AND C.CLAIM_STATUS IN ('접수', '승인', '회수중'))
     </sql>
 
+    <!-- 날짜 범위 (col = 거를 칸) -->
+    <sql id="dateRange">
+        <if test="from != null">AND ${col} &gt;= #{from}</if>
+        <if test="to != null">AND ${col} &lt; #{to} + INTERVAL 1 DAY</if>
+    </sql>
+
     <sql id="where">
         <where>
             <choose>
@@ -43,6 +49,18 @@
             <if test="q != null and q != ''">
                 AND (O.ORDER_NO = #{q} OR O.ORDERER_NAME = #{q} OR M.LOGIN_ID = #{q}
                      <if test="phoneHash != null">OR O.ORDERER_PHONE_HASH = #{phoneHash}</if>)
+            </if>
+            <if test="from != null or to != null">
+                <choose>
+                    <when test="by == 'paid'">AND EXISTS (SELECT 1 FROM PAYMENT DP WHERE DP.ORDER_NO = O.ORDER_NO <include refid="dateRange"><property name="col" value="DP.PAID_AT"/></include>)</when>
+                    <when test="by == 'cancel'">AND EXISTS (SELECT 1 FROM CLAIM DK WHERE DK.ORDER_NO = O.ORDER_NO AND DK.CLAIM_TYPE = '취소' <include refid="dateRange"><property name="col" value="DK.REQUESTED_AT"/></include>)</when>
+                    <when test="by == 'claim'">AND EXISTS (SELECT 1 FROM CLAIM DK WHERE DK.ORDER_NO = O.ORDER_NO AND DK.CLAIM_TYPE IN ('반품', '교환') <include refid="dateRange"><property name="col" value="DK.REQUESTED_AT"/></include>)</when>
+                    <when test="by == 'shipped'">AND EXISTS (SELECT 1 FROM DISPATCH DD JOIN DISPATCH_ITEM DI ON DI.DISPATCH_ID = DD.DISPATCH_ID
+                                                  WHERE DI.ORDER_NO = O.ORDER_NO AND DD.SHIPMENT_TYPE IN ('출고', '재발송') <include refid="dateRange"><property name="col" value="DD.SHIPPED_AT"/></include>)</when>
+                    <when test="by == 'delivered'">AND EXISTS (SELECT 1 FROM DISPATCH DD JOIN DISPATCH_ITEM DI ON DI.DISPATCH_ID = DD.DISPATCH_ID
+                                                  WHERE DI.ORDER_NO = O.ORDER_NO AND DD.SHIPMENT_TYPE IN ('출고', '재발송') <include refid="dateRange"><property name="col" value="DD.DELIVERED_AT"/></include>)</when>
+                    <otherwise><include refid="dateRange"><property name="col" value="O.ORDERED_AT"/></include></otherwise>
+                </choose>
             </if>
         </where>
     </sql>

@@ -13,7 +13,8 @@ export const fmtAxis = (v: number) => {
 }
 export const won = (v: number) => `${Math.round(v).toLocaleString('ko-KR')}원`
 /** 큰 금액 줄여 쓰기: 1,234,000 → 123.4만원 */
-export const wonShort = (v: number) => (Math.abs(v) >= 10_000 ? `${fmtAxis(v)}원` : won(v))
+export const wonShort = (v: number) =>
+  Math.abs(v) >= 100_000_000 ? `${+(v / 100_000_000).toFixed(2)}억원` : Math.abs(v) >= 10_000 ? `${fmtAxis(v)}원` : won(v)
 
 /** 상태 글자 → 색 (관리자 상태 표시). 앞에서부터 먼저 맞는 것 */
 const TONES: [RegExp, 'red' | 'amber' | 'blue' | 'green' | 'grey'][] = [

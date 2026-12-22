@@ -73,6 +73,15 @@ export type Conversion = { productId: number; productName: string; addMembers: n
 export type Cart = { period: Period; top: CartTop[]; conversion: Conversion[] }
 export type Profit = { salesDate: string; netSales: number; salesCost: number; otherCost: number; profit: number }
 export type ProfitPage = { period: Period; daily: Profit[]; costs: { costType: string; amount: number }[] }
+export type StatusCount = { status: string; count: number }
+export type DeliveryDaily = { statDate: string; shipCount: number; onTimeCount: number; shipHours: number; deliveredCount: number; deliveryHours: number }
+export type CarrierStat = { carrierName: string; shipCount: number; onTimeCount: number; shipHours: number; deliveredCount: number; deliveryHours: number; problems: number }
+export type Monthly = { month: string; buyers: number; newBuyers: number; returningBuyers: number; repeatBuyers: number; repeatRate: number; memberAmount: number; guestAmount: number }
+export type Insights = {
+  period: Period; prevPeriod: Period; prevDaily: DailySales[]; prevMembers: DailyMembers[]
+  orderStatus: StatusCount[]; delivery: DeliveryDaily[]; carriers: CarrierStat[]; monthly: Monthly[]
+  grades: { gradeName: string; members: number }[]
+}
 
 const range = (from: string, to: string, extra = '') => `?from=${from}&to=${to}${extra}`
 
@@ -80,6 +89,7 @@ export const fetchOverview = () => api<Overview>('/admin/stats/overview')
 export const fetchSales = (from: string, to: string, sort: 'amount' | 'qty') => api<Sales>('/admin/stats/sales' + range(from, to, `&sort=${sort}`))
 export const fetchCart = (from: string, to: string) => api<Cart>('/admin/stats/cart' + range(from, to))
 export const fetchProfit = (from: string, to: string) => api<ProfitPage>('/admin/stats/profit' + range(from, to))
+export const fetchInsights = (from: string, to: string) => api<Insights>('/admin/stats/insights' + range(from, to))
 export const refreshStats = () => api<RefreshStatus>('/admin/stats/refresh', { method: 'POST' })
 
 /** 브라우저 기준 날짜 (YYYY-MM-DD, 로컬 시각) */

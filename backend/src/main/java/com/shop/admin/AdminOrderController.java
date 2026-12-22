@@ -24,8 +24,10 @@ public class AdminOrderController {
     @GetMapping("/orders")
     public AdminOrderService.Page list(@AuthenticationPrincipal LoginAdmin a, @RequestParam(defaultValue = "전체") String view,
                                        @RequestParam(required = false) String q, @RequestParam(defaultValue = "1") int page,
-                                       HttpServletRequest http) {
-        return service.list(a, view, q, page, ClientInfo.ip(http));
+                                       @RequestParam(required = false) java.time.LocalDate from,
+                                       @RequestParam(required = false) java.time.LocalDate to,
+                                       @RequestParam(required = false) String by, HttpServletRequest http) {
+        return service.list(a, view, q, from, to, by, page, ClientInfo.ip(http));
     }
 
     @GetMapping("/orders/{orderNo}")

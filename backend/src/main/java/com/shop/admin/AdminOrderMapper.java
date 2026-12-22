@@ -14,7 +14,12 @@ import java.util.List;
 public interface AdminOrderMapper {
 
     /** 목록 조건. view: 전체 / 발송대기(결제됐는데 아직 다 못 보낸) / 배송중 / 환불지연 / 주문취소 등 주문상태 값 */
-    record Filter(String view, String q, String phoneHash, int offset, int size) {
+    /**
+     * from·to = 날짜 범위 (대시보드에서 눌러 들어올 때, 둘 다 없으면 전체).
+     * by = 어떤 날짜로 거를지: ordered 주문일(기본) · paid 결제일 · cancel 취소 신청일 · claim 반품·교환 신청일 · shipped 발송일 · delivered 배송완료일
+     *      (대시보드 숫자가 세는 기준과 같게 → 눌렀을 때 숫자와 목록이 맞음)
+     */
+    record Filter(String view, String q, String phoneHash, java.time.LocalDate from, java.time.LocalDate to, String by, int offset, int size) {
     }
 
     List<OrderRow> findOrders(Filter f);

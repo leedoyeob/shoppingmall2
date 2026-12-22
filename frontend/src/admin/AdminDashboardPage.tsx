@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
-  addDays, daysBetween, fetchCart, fetchOverview, fetchProfit, fetchSales, refreshStats, ymd,
-  type Cart, type Overview, type ProfitPage, type Sales,
+  addDays, daysBetween, fetchCart, fetchInsights, fetchOverview, fetchProfit, fetchSales, refreshStats, ymd,
+  type Cart, type Insights, type Overview, type ProfitPage, type Sales,
 } from '../api/adminStats'
 import { when } from '../api/orders'
 import { msg, n, won, wonShort } from './adminFormat'
-import { BarList, ColumnChart, Stat } from './statsCharts'
+import { ORDINAL, OUTSIDE, SERIES } from './chartColors'
+import { BarList, ColumnChart, SegmentBar, StackedColumns as Stacked, Stat } from './statsCharts'
 import { useAdmin } from './useAdmin'
 
 /** 운영 이상 종류 → 설명 · 가서 처리할 화면. info = 참고만 (고객 쪽 실패라 관리자가 할 일이 없음 → 회색, 아래로) */
@@ -26,6 +27,9 @@ const ALERTS: Record<string, { text: string; to?: string; info?: boolean; hint?:
 }
 
 const RANGES = [7, 30, 90] as const
+/** 주문 목록 바로 가기 (탭 + 날짜 범위 + 날짜 기준: 숫자를 센 기준과 같게 — 결제 숫자는 결제일, 취소 신청은 신청일 …) */
+const ordersLink = (view: string, from?: string, to?: string, by: 'ordered' | 'paid' | 'cancel' | 'claim' | 'shipped' | 'delivered' = 'ordered') =>
+  `/admin/orders?${new URLSearchParams({ view, ...(from ? { from } : {}), ...(to ? { to } : {}), ...(from && by !== 'ordered' ? { by } : {}) })}`
 const md = (s: string) => s.slice(5).replace('-', '.')
 const pct = (a: number, b: number) => (b ? `${((a / b) * 100).toFixed(1)}%` : '-')
 
@@ -41,6 +45,7 @@ export default function AdminDashboardPage() {
   const [sales, setSales] = useState<Sales | null>(null)
   const [cart, setCart] = useState<Cart | null>(null)
   const [profit, setProfit] = useState<ProfitPage | null>(null)
+  const [ins, setIns] = useState<Insights | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [version, setVersion] = useState(0)
@@ -57,8 +62,9 @@ export default function AdminDashboardPage() {
       fetchSales(range.from, range.to, sort),
       fetchCart(range.from, range.to),
       canProfit ? fetchProfit(range.from, range.to) : Promise.resolve(null),
+      fetchInsights(range.from, range.to),
     ])
-      .then(([s, c, p]) => { if (!stop) { setSales(s); setCart(c); setProfit(p); setError(null) } })
+      .then(([s, c, p, i]) => { if (!stop) { setSales(s); setCart(c); setProfit(p); setIns(i); setError(null) } })
       .catch((e) => !stop && setError(msg(e)))
     return () => { stop = true }
   }, [range, sort, canProfit, version])
@@ -114,8 +120,11 @@ export default function AdminDashboardPage() {
               onChange={(e) => e.target.value && setRange((r) => ({ ...r, to: e.target.value }))} />
           </div>
         </div>
-        {!sales ? !error && <p className="muted">불러오는 중…</p> : <SalesSection sales={sales} sort={sort} setSort={setSort} />}
+        {!sales ? !error && <p className="muted">불러오는 중…</p> : <SalesSection sales={sales} ins={ins} sort={sort} setSort={setSort} today={today} />}
       </section>
+
+      {ins && <FlowSection ins={ins} />}
+      {ins && <CustomerSection ins={ins} />}
 
       {cart && <CartSection cart={cart} />}
       {profit && <ProfitSection page={profit} />}
@@ -148,13 +157,14 @@ function TodaySection({ ov }: { ov: Overview }) {
         <h2>오늘 <span className="muted small">{t.baseDate}</span></h2>
       </div>
       <div className="dash-today">
-        <Stat hero label="오늘 순매출" value={won(t.netSales)} sub={`결제 ${won(t.payAmount)} − 환불 ${won(t.refundAmount)}`} />
+        <Stat hero label="오늘 순매출" value={won(t.netSales)} sub={`결제 ${won(t.payAmount)} − 환불 ${won(t.refundAmount)}`}
+          to={ordersLink('전체', t.baseDate, t.baseDate, 'paid')} />
         <div className="stat-grid">
-          <Stat label="결제 주문" value={`${n(t.payCount)}건`} />
-          <Stat label="취소 신청" value={`${n(t.cancelRequests)}건`} />
-          <Stat label="반품 · 교환 신청" value={`${n(t.returnRequests)} · ${n(t.exchangeRequests)}건`} />
-          <Stat label="발송 · 배송완료" value={`${n(t.shippedCount)} · ${n(t.deliveredCount)}건`} />
-          <Stat label="배송 문제 (새로 · 열림)" value={`${n(t.newProblems)} · ${n(t.openProblems)}건`}
+          <Stat label="결제 주문" value={`${n(t.payCount)}건`} to={ordersLink('전체', t.baseDate, t.baseDate, 'paid')} />
+          <Stat label="취소 신청" value={`${n(t.cancelRequests)}건`} sub="신청 수 (한 주문에 여러 번일 수 있음)" to={ordersLink('전체', t.baseDate, t.baseDate, 'cancel')} />
+          <Stat label="반품 · 교환 신청" value={`${n(t.returnRequests)} · ${n(t.exchangeRequests)}건`} sub="신청 수" to={ordersLink('전체', t.baseDate, t.baseDate, 'claim')} />
+          <Stat label="발송 · 배송완료" value={`${n(t.shippedCount)} · ${n(t.deliveredCount)}건`} sub="상자 수 (한 주문이 여러 상자일 수 있음)" to={ordersLink('전체', t.baseDate, t.baseDate, 'shipped')} />
+          <Stat label="배송 문제 (새로 · 열림)" value={`${n(t.newProblems)} · ${n(t.openProblems)}건`} to="/admin/delivery-problems"
             sub={t.overdueProblems > 0 ? `처리 기한 지남 ${n(t.overdueProblems)}건` : undefined} warn={t.overdueProblems > 0} />
         </div>
       </div>
@@ -185,14 +195,30 @@ function TodaySection({ ov }: { ov: Overview }) {
         <div className="dash-card">
           <h3>시간대별 결제</h3>
           <ColumnChart points={hourly} height={180} legend={['오늘', '지난 7일 평균']} format={(v) => String(v)}
-            ariaLabel="오늘 시간대별 결제 건수와 지난 7일 평균" />
+            ariaLabel="오늘 시간대별 결제 건수와 지난 7일 평균" linkOf={(p) => (p.value > 0 ? ordersLink('전체', t.baseDate, t.baseDate, 'paid') : null)} />
         </div>
       </div>
     </section>
   )
 }
 
-function SalesSection({ sales, sort, setSort }: { sales: Sales; sort: 'amount' | 'qty'; setSort: (s: 'amount' | 'qty') => void }) {
+/** 날짜별 값 배열 (판매 없는 날 0) */
+function series<T>(days: string[], rows: T[], dateOf: (r: T) => string, val: (r: T) => number) {
+  const m = new Map(rows.map((r) => [dateOf(r), val(r)]))
+  return days.map((d) => m.get(d) ?? 0)
+}
+/** 31일 넘는 기간 추세선은 7일 평균으로 덜 들쭉날쭉하게 (마지막 덜 찬 주도 하루 평균이라 끝이 꺼지지 않음) */
+function smooth(v: number[]) {
+  if (v.length <= 31) return v
+  const out: number[] = []
+  for (let i = v.length; i > 0; i -= 7) {
+    const w = v.slice(Math.max(0, i - 7), i)
+    out.unshift(w.reduce((a, b) => a + b, 0) / w.length)
+  }
+  return out
+}
+
+function SalesSection({ sales, ins, sort, setSort, today }: { sales: Sales; ins: Insights | null; sort: 'amount' | 'qty'; setSort: (s: 'amount' | 'qty') => void; today: string }) {
   const byDate = useMemo(() => new Map(sales.daily.map((d) => [d.salesDate, d])), [sales])
   const joins = useMemo(() => new Map(sales.members.map((d) => [d.actDate, d])), [sales])
   const all = daysBetween(sales.period.from, sales.period.to)
@@ -201,37 +227,64 @@ function SalesSection({ sales, sort, setSort }: { sales: Sales; sort: 'amount' |
     { net: 0, pay: 0, refund: 0, cnt: 0, ord: 0, disc: 0 },
   )
   const joinSum = sales.members.reduce((s, d) => s + d.joinCount, 0)
-  const points = all.map((day) => {
+  // 바로 앞 같은 길이 기간 (비교)
+  const prevDays = ins ? daysBetween(ins.prevPeriod.from, ins.prevPeriod.to) : []
+  const prevNet = ins ? series(prevDays, ins.prevDaily, (d) => d.salesDate, (d) => d.netSales) : []
+  const prev = (ins?.prevDaily ?? []).reduce(
+    (s, d) => ({ net: s.net + d.netSales, pay: s.pay + d.payAmount, cnt: s.cnt + d.payCount, disc: s.disc + d.discountAmount }),
+    { net: 0, pay: 0, cnt: 0, disc: 0 },
+  )
+  const prevJoin = (ins?.prevMembers ?? []).reduce((s, d) => s + d.joinCount, 0)
+  // 추세선: 오늘은 아직 하루가 안 끝나 값이 작으니 빼고 그림 (끝이 꺼져 보이지 않게)
+  const done = all[all.length - 1] === today ? all.slice(0, -1) : all
+  const sp = {
+    net: smooth(series(done, sales.daily, (d) => d.salesDate, (d) => d.netSales)),
+    cnt: smooth(series(done, sales.daily, (d) => d.salesDate, (d) => d.payCount)),
+    disc: smooth(series(done, sales.daily, (d) => d.salesDate, (d) => d.discountAmount)),
+    join: smooth(series(done, sales.members, (d) => d.actDate, (d) => d.joinCount)),
+    aov: smooth(series(done, sales.daily, (d) => d.salesDate, (d) => (d.payCount ? d.payAmount / d.payCount : 0))),
+  }
+  const hasPrev = !!ins && prev.pay > 0
+  const points = all.map((day, i) => {
     const d = byDate.get(day)
     return {
       key: day,
       label: md(day),
       value: d?.netSales ?? 0,
+      line: hasPrev ? prevNet[i] : undefined,
       tip: (
         <>
           <b>{day}</b>
           <div>순매출 {won(d?.netSales ?? 0)}</div>
+          {hasPrev && <div className="muted">지난 기간 같은 순서 날({prevDays[i]}) {won(prevNet[i])}</div>}
           <div className="muted">결제 {won(d?.payAmount ?? 0)} · 환불 {won(d?.refundAmount ?? 0)}</div>
           <div className="muted">결제 주문 {n(d?.payCount ?? 0)}건 · 가입 {n(joins.get(day)?.joinCount ?? 0)}명</div>
         </>
       ),
     }
   })
+  const topVal = Math.max(1, ...sales.products.map((p) => (sort === 'qty' ? p.netQty : p.netAmount)))
   const shareRows = (rows: { name: string; net: number; amount: number; refund: number }[]) =>
     rows.map((r) => ({ key: r.name, name: r.name, value: r.net, note: `결제 ${won(r.amount)} · 환불 ${won(r.refund)}` }))
 
   return (
     <>
       <div className="stat-grid five">
-        <Stat label="순매출" value={wonShort(sum.net)} sub={`환불 ${wonShort(sum.refund)}`} />
-        <Stat label="결제 주문" value={`${n(sum.cnt)}건`} sub={`주문 접수 ${n(sum.ord)}건 · 결제율 ${pct(sum.cnt, sum.ord)}`} />
-        <Stat label="객단가" value={sum.cnt ? won(sum.pay / sum.cnt) : '-'} sub="결제금액 ÷ 결제 주문" />
-        <Stat label="할인" value={wonShort(sum.disc)} sub="정가·쿠폰·등급 할인 합" />
-        <Stat label="새 회원" value={`${n(joinSum)}명`} />
+        <Stat label="순매출" value={wonShort(sum.net)} sub={`환불 ${wonShort(sum.refund)}`} spark={sp.net} to={ordersLink('전체', sales.period.from, sales.period.to, 'paid')}
+          delta={ins ? { now: sum.net, prev: prev.net } : undefined} />
+        <Stat label="결제 주문" value={`${n(sum.cnt)}건`} sub={`주문 접수 ${n(sum.ord)}건 · 결제율 ${pct(sum.cnt, sum.ord)}`} spark={sp.cnt} to={ordersLink('전체', sales.period.from, sales.period.to, 'paid')}
+          delta={ins ? { now: sum.cnt, prev: prev.cnt } : undefined} />
+        <Stat label="객단가" value={sum.cnt ? won(sum.pay / sum.cnt) : '-'} sub="결제금액 ÷ 결제 주문" spark={sp.aov}
+          delta={ins && sum.cnt && prev.cnt ? { now: sum.pay / sum.cnt, prev: prev.pay / prev.cnt } : undefined} />
+        <Stat label="할인" value={wonShort(sum.disc)} sub="정가·쿠폰·등급 할인 합" spark={sp.disc} to="/admin/promotions"
+          delta={ins ? { now: sum.disc, prev: prev.disc, upIsGood: false } : undefined} />
+        <Stat label="새 회원" value={`${n(joinSum)}명`} spark={sp.join} to="/admin/members" delta={ins ? { now: joinSum, prev: prevJoin } : undefined} />
       </div>
       <div className="dash-card">
         <h3>일별 순매출 <span className="muted small">결제 − 환불</span></h3>
-        <ColumnChart points={points} format={(v) => (v === 0 ? '0' : wonShort(v).replace('원', ''))} ariaLabel="일별 순매출" />
+        <ColumnChart points={points} format={(v) => (v === 0 ? '0' : wonShort(v).replace('원', ''))} ariaLabel="일별 순매출"
+          legend={hasPrev ? ['이번 기간', `지난 기간 (${md(ins!.prevPeriod.from)}~${md(ins!.prevPeriod.to)})`] : undefined}
+          linkOf={(p) => ordersLink('전체', p.key, p.key, 'paid')} hint="막대를 누르면 그날 결제된 주문으로 갑니다." />
         <details className="dash-table">
           <summary className="small">표로 보기</summary>
           <table className="admin-table">
@@ -255,11 +308,11 @@ function SalesSection({ sales, sort, setSort }: { sales: Sales; sort: 'amount' |
         </details>
       </div>
       <div className="dash-cols three">
-        <div className="dash-card"><h3>결제수단별</h3><BarList rows={shareRows(sales.byMethod)} format={wonShort} /></div>
-        <div className="dash-card"><h3>판매경로별</h3><BarList rows={shareRows(sales.byChannel)} format={wonShort} /></div>
+        <div className="dash-card"><h3>결제수단별</h3><BarList share rows={shareRows(sales.byMethod)} format={wonShort} /></div>
+        <div className="dash-card"><h3>판매경로별</h3><BarList share rows={shareRows(sales.byChannel)} format={wonShort} /></div>
         <div className="dash-card">
           <h3>대분류별</h3>
-          <BarList rows={sales.byCategory.map((c) => ({ key: c.topCategory, name: c.topCategory, value: c.netAmount, note: `순수량 ${n(c.netQty)}개` }))} format={wonShort} />
+          <BarList rows={sales.byCategory.map((c) => ({ key: c.topCategory, name: c.topCategory, value: c.netAmount, note: `순수량 ${n(c.netQty)}개` }))} format={wonShort} share />
         </div>
       </div>
       <div className="dash-card">
@@ -292,7 +345,10 @@ function SalesSection({ sales, sort, setSort }: { sales: Sales; sort: 'amount' |
                   </td>
                   <td>{p.topCategory}</td>
                   <td className="num">{n(p.netQty)}</td>
-                  <td className="num"><b>{n(p.netAmount)}</b></td>
+                  <td className="num">
+                    <b>{n(p.netAmount)}</b>
+                    <span className="dash-cell-track"><span className="dash-cell-bar" style={{ width: `${(Math.max(0, sort === 'qty' ? p.netQty : p.netAmount) / topVal) * 100}%` }} /></span>
+                  </td>
                   <td className="num">{n(p.profit)}</td>
                   <td className="num">{p.refundQty ? n(p.refundQty) : '-'}</td>
                 </tr>
@@ -305,6 +361,152 @@ function SalesSection({ sales, sort, setSort }: { sales: Sales; sort: 'amount' |
   )
 }
 
+const FLOW = ['주문접수', '상품준비중', '배송중', '배송완료', '구매확정']
+const hrs = (sum: number, cnt: number) => (cnt ? sum / cnt : 0)
+const hText = (h: number) => (h >= 48 ? `${(h / 24).toFixed(1)}일` : `${h.toFixed(1)}시간`)
+
+/** 주문 흐름 · 배송: 기간 안 주문이 지금 어디까지 왔는지 + 발송·배송 속도 + 택배사별 */
+function FlowSection({ ins }: { ins: Insights }) {
+  const st = new Map(ins.orderStatus.map((s) => [s.status, s.count]))
+  const parts = [
+    ...FLOW.map((name, i) => ({ key: name, name, value: st.get(name) ?? 0, color: ORDINAL[i], to: ordersLink(name, ins.period.from, ins.period.to) })),
+    { key: '주문취소', name: '주문취소', value: st.get('주문취소') ?? 0, color: OUTSIDE, note: '입금 기한이 지나 취소된 것 포함', to: ordersLink('주문취소', ins.period.from, ins.period.to) },
+  ]
+  const d = ins.delivery.reduce(
+    (a, r) => ({ ship: a.ship + r.shipCount, on: a.on + r.onTimeCount, sh: a.sh + r.shipHours, dlv: a.dlv + r.deliveredCount, dh: a.dh + r.deliveryHours }),
+    { ship: 0, on: 0, sh: 0, dlv: 0, dh: 0 },
+  )
+  const problems = ins.carriers.reduce((a, c) => a + c.problems, 0)
+  const days = daysBetween(ins.period.from, ins.period.to)
+  const byDay = new Map(ins.delivery.map((r) => [r.statDate, r]))
+  const points = days.map((day) => {
+    const r = byDay.get(day)
+    return {
+      key: day, label: md(day), value: r?.shipCount ?? 0, line: r?.deliveredCount ?? 0,
+      tip: (
+        <>
+          <b>{day}</b>
+          <div>발송 {n(r?.shipCount ?? 0)}건 · 배송완료 {n(r?.deliveredCount ?? 0)}건</div>
+          {r && r.shipCount > 0 && <div className="muted">결제→발송 평균 {hText(hrs(r.shipHours, r.shipCount))}</div>}
+          {r && r.deliveredCount > 0 && <div className="muted">발송→도착 평균 {hText(hrs(r.deliveryHours, r.deliveredCount))}</div>}
+        </>
+      ),
+    }
+  })
+  return (
+    <section className="dash-section">
+      <div className="dash-section-head"><h2>주문 흐름 · 배송 <span className="muted small">{ins.period.from} ~ {ins.period.to}</span></h2></div>
+      <div className="dash-card">
+        <h3>이 기간 주문은 지금 어디까지 왔나 <span className="muted small">주문 {n(parts.reduce((a, p) => a + p.value, 0))}건 · 지금 상태 기준</span></h3>
+        <SegmentBar parts={parts} format={(v) => `${n(v)}건`} ariaLabel="기간 안 주문의 지금 상태 비율" />
+        <p className="viz-hint">단계를 누르면 그 상태의 주문 목록으로 갑니다.</p>
+      </div>
+      <div className="stat-grid four">
+        <Stat label="발송" value={`${n(d.ship)}건`} sub={`배송완료 ${n(d.dlv)}건`} to={ordersLink('전체', ins.period.from, ins.period.to, 'shipped')} />
+        <Stat label="결제 → 발송 평균" value={d.ship ? hText(hrs(d.sh, d.ship)) : '-'} sub="결제부터 택배사에 넘길 때까지" />
+        <Stat label="발송 → 도착 평균" value={d.dlv ? hText(hrs(d.dh, d.dlv)) : '-'} sub="택배사 넘김부터 배송완료까지" />
+        <Stat label="발송 약속 지킴" value={d.ship ? pct(d.on, d.ship) : '-'} sub={`배송 문제 ${n(problems)}건`} warn={d.ship > 0 && d.on / d.ship < 0.95} to={ordersLink('발송지연')} />
+      </div>
+      <div className="dash-cols wide-left">
+        <div className="dash-card">
+          <h3>일별 발송 · 배송완료</h3>
+          <ColumnChart points={points} legend={['발송', '배송완료']} format={(v) => String(v)} ariaLabel="일별 발송 건수와 배송완료 건수" />
+        </div>
+        <div className="dash-card">
+          <h3>택배사별 <Link className="dash-more" to="/admin/carriers">택배계약 →</Link></h3>
+          {ins.carriers.length === 0 ? <p className="muted small">이 기간에 발송이 없습니다.</p> : (
+            <table className="admin-table dash-mini">
+              <thead><tr><th>택배사</th><th className="num">발송</th><th className="num">도착까지</th><th className="num">약속 지킴</th><th className="num">문제</th></tr></thead>
+              <tbody>
+                {ins.carriers.map((c) => (
+                  <tr key={c.carrierName}>
+                    <td>
+                      {c.carrierName}
+                      <span className="dash-mini-bar" style={{ width: `${(c.shipCount / Math.max(1, ins.carriers[0].shipCount)) * 100}%`, background: SERIES.s1 }} />
+                    </td>
+                    <td className="num">{n(c.shipCount)}</td>
+                    <td className="num">{c.deliveredCount ? hText(hrs(c.deliveryHours, c.deliveredCount)) : '-'}</td>
+                    <td className="num">{pct(c.onTimeCount, c.shipCount)}</td>
+                    <td className="num">{c.problems ? <Link className="hot-num" to="/admin/delivery-problems?status=">{n(c.problems)}</Link> : '-'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      </div>
+    </section>
+  )
+}
+
+/** 고객: 달별 처음 산 회원 · 다시 산 회원 (쌓은 막대) + 재구매율 + 회원·비회원 매출 + 등급별 회원 */
+function CustomerSection({ ins }: { ins: Insights }) {
+  const ms = ins.monthly
+  const last = ms[ms.length - 1]
+  const before = ms[ms.length - 2]
+  const mem = ms.reduce((a, m) => a + m.memberAmount, 0)
+  const guest = ms.reduce((a, m) => a + m.guestAmount, 0)
+  const ym = (s: string) => `${Number(s.slice(5, 7))}월`
+  const open = !!last && last.month.slice(0, 7) === ins.period.to.slice(0, 7) && addDays(ins.period.to, 1).slice(8) !== '01'
+  const points = ms.map((m) => ({
+    key: m.month, label: ym(m.month), parts: [m.newBuyers, m.returningBuyers],
+    tip: (
+      <>
+        <b>{m.month.slice(0, 7)}</b>
+        <div>구매 회원 {n(m.buyers)}명</div>
+        <div className="muted">처음 산 회원 {n(m.newBuyers)} · 다시 산 회원 {n(m.returningBuyers)}</div>
+        <div className="muted">그 달 2번 이상 산 비율 {m.repeatRate}%</div>
+      </>
+    ),
+  }))
+  const gradeTotal = ins.grades.reduce((a, g) => a + g.members, 0)
+  return (
+    <section className="dash-section">
+      <div className="dash-section-head"><h2>고객 <span className="muted small">최근 6달 · 회원 기준</span></h2></div>
+      <div className="stat-grid four">
+        <Stat label={`${last ? ym(last.month) : '이번 달'} 구매 회원`} value={last ? `${n(last.buyers)}명` : '-'}
+          delta={last && before && !open ? { now: last.buyers, prev: before.buyers, label: '지난달 대비' } : undefined}
+          sub={open ? `${Number(ins.period.to.slice(8))}일까지 (달이 안 끝나 지난달과 비교 안 함)` : undefined} />
+        <Stat label="다시 산 회원 비율" value={last && last.buyers ? pct(last.returningBuyers, last.buyers) : '-'} sub="그 달 산 회원 중 전에도 산 적 있는 회원" />
+        <Stat label="한 달에 2번 이상 산 비율" value={last ? `${last.repeatRate}%` : '-'} />
+        <Stat label="회원 수" value={`${n(gradeTotal)}명`} sub="정상 · 휴면" to="/admin/members" />
+      </div>
+      <div className="dash-cols three">
+        <div className="dash-card span2">
+          <h3>달별 구매 회원</h3>
+          {ms.length === 0 ? <p className="muted small">아직 자료가 없습니다.</p> : (
+            <Stacked points={points} series={[{ name: '처음 산 회원', color: SERIES.s1 }, { name: '다시 산 회원', color: SERIES.s2 }]}
+              format={(v) => String(v)} ariaLabel="달별 처음 산 회원과 다시 산 회원 수" />
+          )}
+          <details className="dash-table">
+            <summary className="small">표로 보기</summary>
+            <table className="admin-table">
+              <thead><tr><th>달</th><th className="num">구매 회원</th><th className="num">처음</th><th className="num">다시</th><th className="num">2번 이상</th><th className="num">회원 주문</th><th className="num">비회원 주문</th></tr></thead>
+              <tbody>
+                {[...ms].reverse().map((m) => (
+                  <tr key={m.month}>
+                    <td>{m.month.slice(0, 7)}</td><td className="num"><b>{n(m.buyers)}</b></td><td className="num">{n(m.newBuyers)}</td>
+                    <td className="num">{n(m.returningBuyers)}</td><td className="num">{m.repeatRate}%</td>
+                    <td className="num">{n(m.memberAmount)}</td><td className="num">{n(m.guestAmount)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </details>
+        </div>
+        <div className="dash-card">
+          <h3>회원 · 비회원 주문 금액</h3>
+          <SegmentBar ariaLabel="최근 6달 회원과 비회원 주문 금액 비율" format={wonShort}
+            parts={[{ key: 'm', name: '회원', value: mem, color: SERIES.s1 }, { key: 'g', name: '비회원', value: guest, color: OUTSIDE }]} />
+          <h3 className="dash-sub-h">등급별 회원 <Link className="dash-more" to="/admin/grades">등급 설정 →</Link></h3>
+          <SegmentBar ariaLabel="등급별 회원 수 비율" format={(v) => `${n(v)}명`}
+            parts={ins.grades.map((g, i) => ({ key: g.gradeName, name: g.gradeName, value: g.members, color: ORDINAL[Math.min(ORDINAL.length - 1, i * 2)] }))} />
+        </div>
+      </div>
+    </section>
+  )
+}
+
 function CartSection({ cart }: { cart: Cart }) {
   return (
     <section className="dash-section">
@@ -313,7 +515,7 @@ function CartSection({ cart }: { cart: Cart }) {
         <div className="dash-card">
           <h3>많이 담긴 상품 <span className="muted small">{cart.period.from} ~ {cart.period.to}</span></h3>
           <BarList
-            rows={cart.top.map((c) => ({ key: String(c.productId), name: c.productName, value: c.addCount, note: `${n(c.addPeople)}명 · ${n(c.addQty)}개` }))}
+            rows={cart.top.map((c) => ({ key: String(c.productId), name: c.productName, value: c.addCount, note: `${n(c.addPeople)}명 · ${n(c.addQty)}개`, to: `/admin/products/${c.productId}` }))}
             format={(v) => `${n(v)}번`}
             empty="이 기간에 담긴 상품이 없습니다."
           />
@@ -328,8 +530,11 @@ function CartSection({ cart }: { cart: Cart }) {
               <tbody>
                 {cart.conversion.map((c) => (
                   <tr key={c.productId}>
-                    <td>{c.productName}</td><td className="num">{n(c.addMembers)}</td><td className="num">{n(c.orderMembers)}</td>
-                    <td className="num"><b>{c.conversionRate == null ? '-' : `${c.conversionRate}%`}</b></td>
+                    <td><Link to={`/admin/products/${c.productId}`}>{c.productName}</Link></td><td className="num">{n(c.addMembers)}</td><td className="num">{n(c.orderMembers)}</td>
+                    <td className="num">
+                      <b>{c.conversionRate == null ? '-' : `${Number(c.conversionRate).toFixed(1)}%`}</b>
+                      <span className="dash-cell-track"><span className="dash-cell-bar" style={{ width: `${Math.min(100, c.conversionRate ?? 0)}%` }} /></span>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -347,7 +552,9 @@ function ProfitSection({ page }: { page: ProfitPage }) {
     (s, d) => ({ net: s.net + d.netSales, cost: s.cost + d.salesCost, other: s.other + d.otherCost, profit: s.profit + d.profit }),
     { net: 0, cost: 0, other: 0, profit: 0 },
   )
-  const points = daysBetween(page.period.from, page.period.to).map((day) => {
+  const allDays = daysBetween(page.period.from, page.period.to)
+  const sp = (k: 'netSales' | 'salesCost' | 'otherCost' | 'profit') => smooth(series(allDays, page.daily, (d) => d.salesDate, (d) => d[k]))
+  const points = allDays.map((day) => {
     const d = byDate.get(day)
     return {
       key: day,
@@ -367,10 +574,10 @@ function ProfitSection({ page }: { page: ProfitPage }) {
     <section className="dash-section">
       <div className="dash-section-head"><h2>손익 <span className="muted small">순매출 − 판매원가 − 기타비용</span></h2></div>
       <div className="stat-grid four">
-        <Stat label="순매출" value={wonShort(sum.net)} />
-        <Stat label="판매원가" value={wonShort(sum.cost)} sub={`원가율 ${pct(sum.cost, sum.net)}`} />
-        <Stat label="기타비용" value={wonShort(sum.other)} />
-        <Stat label="이익" value={wonShort(sum.profit)} sub={`이익률 ${pct(sum.profit, sum.net)}`} warn={sum.profit < 0} />
+        <Stat label="순매출" value={wonShort(sum.net)} spark={sp('netSales')} />
+        <Stat label="판매원가" value={wonShort(sum.cost)} sub={`원가율 ${pct(sum.cost, sum.net)}`} spark={sp('salesCost')} />
+        <Stat label="기타비용" value={wonShort(sum.other)} spark={sp('otherCost')} to="/admin/costs" />
+        <Stat label="이익" value={wonShort(sum.profit)} sub={`이익률 ${pct(sum.profit, sum.net)}`} warn={sum.profit < 0} spark={sp('profit')} />
       </div>
       <div className="dash-cols wide-left">
         <div className="dash-card">
@@ -379,7 +586,7 @@ function ProfitSection({ page }: { page: ProfitPage }) {
         </div>
         <div className="dash-card">
           <h3>비용 종류별</h3>
-          <BarList rows={page.costs.map((c) => ({ key: c.costType, name: c.costType, value: c.amount }))} format={wonShort} empty="이 기간에 등록된 비용이 없습니다." />
+          <BarList share rows={page.costs.map((c) => ({ key: c.costType, name: c.costType, value: c.amount, to: '/admin/costs' }))} format={wonShort} empty="이 기간에 등록된 비용이 없습니다." />
         </div>
       </div>
     </section>

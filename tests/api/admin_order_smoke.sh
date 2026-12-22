@@ -64,6 +64,17 @@ NO=$(order 1 '"items":[{"productId":101,"optionSeq":1,"quantity":2},{"productId"
 pay "$NO"
 check "목록: 발송대기에 보임 (아직 안 보낸 3개 + 사은품 1)" 200 "\"orderNo\":\"$NO\".*\"unsentQty\":4" "$(call "$J1" GET "/api/admin/orders?view=%EB%B0%9C%EC%86%A1%EB%8C%80%EA%B8%B0&q=$NO")"
 check "목록: 전화번호로 찾기" 200 "\"orderNo\":\"$NO\"" "$(call "$J1" GET "/api/admin/orders?q=${PHONE//-/}")"
+# 주문일 조건 (2026-12-22, 대시보드에서 눌러 들어옴)
+OD=$(SQL "SELECT DATE(ORDERED_AT) FROM ORDERS WHERE ORDER_NO = '$NO'")
+check "목록: 주문일 조건 안 → 보임" 200 "\"orderNo\":\"$NO\"" "$(call "$J1" GET "/api/admin/orders?q=$NO&from=$OD&to=$OD")"
+check "목록: 결제일 기준 → 보임" 200 "\"orderNo\":\"$NO\"" "$(call "$J1" GET "/api/admin/orders?q=$NO&from=$(SQL "SELECT DATE(PAID_AT) FROM PAYMENT WHERE ORDER_NO = '$NO'")&to=2099-12-31&by=paid")"
+check "목록: 발송일 기준 (아직 안 보냄) → 안 보임" 200 '"total":0' "$(call "$J1" GET "/api/admin/orders?q=$NO&from=2020-01-01&to=2099-12-31&by=shipped")"
+check "목록: 날짜 기준 이상한 값" 400 '날짜 기준' "$(call "$J1" GET "/api/admin/orders?from=2026-01-01&by=x")"
+same "목록: 결제일 하루 건수 = DB 결제 수" "$(SQL "SELECT COUNT(DISTINCT ORDER_NO) FROM PAYMENT WHERE PAID_AT >= '$OD' AND PAID_AT < '$OD' + INTERVAL 1 DAY")" \
+  "$(call "$J1" GET "/api/admin/orders?view=%EC%A0%84%EC%B2%B4&from=$OD&to=$OD&by=paid" | grep -o '"total":[0-9]*' | cut -d: -f2)"
+check "목록: 주문일 조건 밖 → 안 보임" 200 '"total":0' "$(call "$J1" GET "/api/admin/orders?q=$NO&from=2020-01-01&to=2020-01-31")"
+same "목록: 하루 조건 건수 = DB" "$(SQL "SELECT COUNT(*) FROM ORDERS WHERE ORDERED_AT >= '$OD' AND ORDERED_AT < '$OD' + INTERVAL 1 DAY")" \
+  "$(call "$J1" GET "/api/admin/orders?view=%EC%A0%84%EC%B2%B4&from=$OD&to=$OD" | grep -o '"total":[0-9]*' | cut -d: -f2)"
 D=$(call "$J1" GET /api/admin/orders/$NO)
 check "상세: 주문자 휴대폰(복호화)·안 보낸 수량(사은품 줄 3 포함)·권한" 200 "\"phone\":\"$PHONE\".*\"unsent\":{\"1\":2,\"2\":1,\"3\":1}.*\"can\":{\"ship\":true,\"refund\":false,\"memo\":false}" "$D"
 same "상세를 보면 관리자기록(조회)" 1 "$(SQL "SELECT COUNT(*) FROM ADMIN_LOG WHERE ADMIN_ID = 'admin01' AND LOG_TYPE = '조회' AND TARGET_KEY = '$NO'")"

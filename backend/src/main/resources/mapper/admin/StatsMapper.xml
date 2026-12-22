@@ -111,4 +111,46 @@
     <update id="refresh">
         CALL PR_REFRESH_STATS(#{jobName})
     </update>
+
+    <!-- ── 더 보기: 주문 흐름 · 배송 · 고객 (2026-12-22) ── -->
+
+    <select id="orderStatus" resultType="com.shop.admin.stats.StatsMapper$StatusCount">
+        SELECT ORDER_STATUS, COUNT(*) FROM ORDERS
+         WHERE ORDERED_AT >= #{from} AND ORDERED_AT &lt; #{to} + INTERVAL 1 DAY
+         GROUP BY ORDER_STATUS
+    </select>
+
+    <select id="deliveryDaily" resultType="com.shop.admin.stats.StatsMapper$DeliveryDaily">
+        SELECT STAT_DATE, SUM(SHIP_COUNT), SUM(ON_TIME_COUNT), SUM(SHIP_HOURS), SUM(DELIVERED_COUNT), SUM(DELIVERY_HOURS)
+          FROM MV_DAILY_DELIVERY
+         WHERE STAT_DATE BETWEEN #{from} AND #{to}
+         GROUP BY STAT_DATE ORDER BY STAT_DATE
+    </select>
+
+    <select id="byCarrier" resultType="com.shop.admin.stats.StatsMapper$CarrierStat">
+        SELECT IFNULL(C.CARRIER_NAME, D.CARRIER_CODE), D.SHIP, D.ONTIME, D.SH, D.DLV, D.DH,
+               IFNULL((SELECT SUM(P.OCCURRED_COUNT) FROM MV_DAILY_DELIVERY_PROBLEM P
+                        WHERE P.CARRIER_CODE = D.CARRIER_CODE AND P.STAT_DATE BETWEEN #{from} AND #{to}), 0)
+          FROM (SELECT CARRIER_CODE, SUM(SHIP_COUNT) SHIP, SUM(ON_TIME_COUNT) ONTIME, SUM(SHIP_HOURS) SH, SUM(DELIVERED_COUNT) DLV, SUM(DELIVERY_HOURS) DH
+                  FROM MV_DAILY_DELIVERY
+                 WHERE STAT_DATE BETWEEN #{from} AND #{to} AND CARRIER_CODE IS NOT NULL
+                 GROUP BY CARRIER_CODE) D
+          LEFT JOIN CARRIER C ON C.CARRIER_CODE = D.CARRIER_CODE
+         ORDER BY D.SHIP DESC
+    </select>
+
+    <select id="monthly" resultType="com.shop.admin.stats.StatsMapper$Monthly">
+        SELECT SALES_MONTH, BUYERS, NEW_BUYERS, RETURNING_BUYERS, REPEAT_BUYERS, IFNULL(REPEAT_RATE, 0), MEMBER_ORDER_AMOUNT, GUEST_ORDER_AMOUNT
+          FROM V_MONTHLY_MEMBER
+         WHERE GRADE_NAME = '전체'
+           AND SALES_MONTH BETWEEN CAST(DATE_FORMAT(#{to} - INTERVAL 5 MONTH, '%Y-%m-01') AS DATE) AND #{to}
+         ORDER BY SALES_MONTH
+    </select>
+
+    <select id="grades" resultType="com.shop.admin.stats.StatsMapper$GradeCount">
+        SELECT G.GRADE_NAME, COUNT(M.MEMBER_ID)
+          FROM MEMBER_GRADE G LEFT JOIN MEMBER M ON M.GRADE_ID = G.GRADE_ID AND M.MEMBER_STATUS IN ('정상', '휴면')
+         GROUP BY G.GRADE_ID, G.GRADE_NAME, G.GRADE_LEVEL ORDER BY G.GRADE_LEVEL
+    </select>
+
 </mapper>

@@ -91,6 +91,16 @@ check "시간대별 결제: 24칸" 200 '"hourOfDay":23' "$(call "$J1" GET /api/a
 # ── 관리자기록
 same "조회 기록 (대시보드)" 1 "$(SQL "SELECT CASE WHEN COUNT(*) > 0 THEN 1 ELSE 0 END FROM ADMIN_LOG WHERE ADMIN_ID = 'admin01' AND LOG_TYPE = '조회' AND MENU = '통계' AND TARGET_TYPE = '대시보드' AND OCCURRED_AT >= NOW() - INTERVAL 5 MINUTE")"
 same "새로 고침 기록" 1 "$(SQL "SELECT CASE WHEN COUNT(*) > 0 THEN 1 ELSE 0 END FROM ADMIN_LOG WHERE ADMIN_ID = 'admin02' AND MENU = '통계' AND TARGET_TYPE = '통계새로고침' AND OCCURRED_AT >= NOW() - INTERVAL 1 MINUTE")"
+# 더 보기 (2026-12-22): 지난 기간 · 주문 상태 · 배송 · 택배사 · 달별 회원 · 등급
+check "운영통계 권한 없음(admin03)" 403 "'통계' 메뉴를 볼 권한" "$(call "$J3" GET /api/admin/stats/insights)"
+R=$(call "$J1" GET "/api/admin/stats/insights?from=2026-11-26&to=2026-12-01")
+check "운영통계: 지난 기간 = 바로 앞 6일" 200 '"prevPeriod":{"from":"2026-11-20","to":"2026-11-25","days":6}' "$R"
+check "운영통계: 등급별 회원" 200 '"grades":\[{"gradeName":"브론즈"' "$R"
+same "운영통계: 주문 상태 합 = 그 기간 주문 수" "$(SQL "SELECT COUNT(*) FROM ORDERS WHERE ORDERED_AT >= '2026-11-26' AND ORDERED_AT < '2026-12-02'")" \
+  "$(printf '%s' "$R" | grep -o '"orderStatus":\[[^]]*\]' | grep -o '"count":[0-9]*' | cut -d: -f2 | awk '{s+=$1} END{print s+0}')"
+same "운영통계: 발송 합 = 요약 표" "$(SQL "SELECT IFNULL(SUM(SHIP_COUNT),0) FROM MV_DAILY_DELIVERY WHERE STAT_DATE BETWEEN '2026-11-26' AND '2026-12-01'")" \
+  "$(printf '%s' "$R" | grep -o '"delivery":\[[^]]*\]' | grep -o '"shipCount":[0-9]*' | cut -d: -f2 | awk '{s+=$1} END{print s+0}')"
+same "운영통계 조회 기록" 1 "$(SQL "SELECT CASE WHEN COUNT(*) > 0 THEN 1 ELSE 0 END FROM ADMIN_LOG WHERE ADMIN_ID = 'admin01' AND TARGET_TYPE = '운영통계' AND OCCURRED_AT >= NOW() - INTERVAL 5 MINUTE")"
 same "손익 조회 기록 메뉴" 1 "$(SQL "SELECT CASE WHEN COUNT(*) > 0 THEN 1 ELSE 0 END FROM ADMIN_LOG WHERE ADMIN_ID = 'admin02' AND MENU = '손익통계' AND OCCURRED_AT >= NOW() - INTERVAL 5 MINUTE")"
 
 echo "통과 $OK / 실패 $NG"

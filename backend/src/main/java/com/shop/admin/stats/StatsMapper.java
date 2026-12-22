@@ -91,5 +91,39 @@ public interface StatsMapper {
 
     List<Cost> costByType(@Param("from") LocalDate from, @Param("to") LocalDate to);
 
+    // ── 더 보기 (2026-12-22): 주문 흐름 · 배송 · 고객
+
+    record StatusCount(String status, long count) {
+    }
+
+    /** 기간 안에 들어온 주문이 지금 어느 상태인지 (원본 ORDERS, 지금 기준) */
+    List<StatusCount> orderStatus(@Param("from") LocalDate from, @Param("to") LocalDate to);
+
+    record DeliveryDaily(LocalDate statDate, long shipCount, long onTimeCount, double shipHours, long deliveredCount, double deliveryHours) {
+    }
+
+    /** 날짜별 발송·배송완료 (택배사 합침). 시간은 합계 → 화면이 건수로 나눔 */
+    List<DeliveryDaily> deliveryDaily(@Param("from") LocalDate from, @Param("to") LocalDate to);
+
+    record CarrierStat(String carrierName, long shipCount, long onTimeCount, double shipHours, long deliveredCount, double deliveryHours,
+                       long problems) {
+    }
+
+    /** 택배사별 발송·약속 지킴·걸린 시간·배송 문제 */
+    List<CarrierStat> byCarrier(@Param("from") LocalDate from, @Param("to") LocalDate to);
+
+    record Monthly(LocalDate month, long buyers, long newBuyers, long returningBuyers, long repeatBuyers, double repeatRate,
+                   long memberAmount, long guestAmount) {
+    }
+
+    /** 달별 구매 회원 (처음 산 회원 · 다시 산 회원) + 회원·비회원 주문 금액. to가 든 달까지 6달 */
+    List<Monthly> monthly(@Param("from") LocalDate from, @Param("to") LocalDate to);
+
+    record GradeCount(String gradeName, long members) {
+    }
+
+    /** 지금 등급별 회원 수 (정상·휴면) */
+    List<GradeCount> grades();
+
     void refresh(@Param("jobName") String jobName);
 }

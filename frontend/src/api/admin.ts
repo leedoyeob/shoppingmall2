@@ -21,7 +21,7 @@ export const fetchAdminMe = () => api<LoginAdmin>('/admin/auth/me')
 /** 로그인 전이면 null (401 없이) */
 export const fetchAdminSession = () => api<{ admin: LoginAdmin | null }>('/admin/auth/session').then((s) => s.admin)
 
-export const VIEWS = ['발송대기', '발송지연', '배송중', '반품교환', '환불지연', '주문접수', '상품준비중', '배송완료', '주문취소', '전체'] as const
+export const VIEWS = ['발송대기', '발송지연', '배송중', '반품교환', '환불지연', '주문접수', '상품준비중', '배송완료', '구매확정', '주문취소', '전체'] as const
 export type View = (typeof VIEWS)[number]
 
 export type OrderRow = {
@@ -42,8 +42,11 @@ export type OrderRow = {
 export type Counts = { toShip: number; overdue: number; shipping: number; refundFailed: number; openClaims: number }
 export type OrderPage = { rows: OrderRow[]; total: number; page: number; size: number; counts: Counts }
 
-export const fetchAdminOrders = (view: View, q: string, page: number) =>
-  api<OrderPage>(`/admin/orders?${new URLSearchParams({ view, q, page: String(page) })}`)
+/** 날짜 조건 기준: 주문일 · 결제일 · 취소 신청일 · 반품·교환 신청일 · 발송일 · 배송완료일 */
+export const DATE_BY = { ordered: '주문일', paid: '결제일', cancel: '취소 신청일', claim: '반품·교환 신청일', shipped: '발송일', delivered: '배송완료일' } as const
+export type DateBy = keyof typeof DATE_BY
+export const fetchAdminOrders = (view: View, q: string, page: number, from = '', to = '', by: DateBy = 'ordered') =>
+  api<OrderPage>(`/admin/orders?${new URLSearchParams({ view, q, page: String(page), ...(from ? { from } : {}), ...(to ? { to } : {}), ...(by !== 'ordered' ? { by } : {}) })}`)
 
 export type Refund = {
   paymentCancelId: number
