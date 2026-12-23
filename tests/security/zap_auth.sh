@@ -3,6 +3,7 @@
 #   bash tests/security/zap_auth.sh [customer|admin|both(기본)] [분(능동 검사 최대, 기본 15)]
 #   내 PC 임시 서버(deploy/, demo 프로필 — 인증번호를 응답에 보여 줌)에서만. 데이터를 많이 만들고 바꿈 → 끝나면 deploy/reset.sh 권장
 #   요청 제한은 검사 동안만 끔 (tests/security/zap.override.yml), 끝나면 원래대로 켬
+#   both는 고객·관리자를 동시에 검사 (세션이 따로라 서로 독립). ZAP마다 메모리 상한을 둬서 Docker가 멈추지 않게 — 다른 시험과는 같이 돌리지 말 것
 #   결과: out/zap/auth-<역할>.html·.json·.log
 set -uo pipefail
 cd "$(dirname "$0")/../.."
@@ -46,8 +47,8 @@ scan() {  # scan <역할> <시작 화면>
   [ -n "$sid" ] || { echo "NG  세션 쿠키 없음"; return 1; }
   sed -e "s#@ROLE@#$role#g" -e "s#@START@#$start#g" -e "s#@SID@#$sid#g" -e "s#@TOK@#$tok#g" -e "s#@MINS@#$mins#g" tests/security/zap_auth_plan.yaml > out/zap/plan-$role.yaml
   echo "── $role: ajax 검사 4분 + 능동 검사 최대 ${mins}분"
-  MSYS_NO_PATHCONV=1 docker run --rm --network deploy_default --add-host "shop.internal:$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' deploy-web-1)" \
-    -v "$wrk:/zap/wrk:rw" ghcr.io/zaproxy/zaproxy:stable zap.sh -cmd -autorun /zap/wrk/plan-$role.yaml > out/zap/auth-$role.log 2>&1
+  MSYS_NO_PATHCONV=1 docker run --rm --name "zap-$role" --memory 2500m --cpus 3 --network deploy_default --add-host "shop.internal:$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' deploy-web-1)" \
+    -v "$wrk:/zap/wrk:rw" ghcr.io/zaproxy/zaproxy:stable zap.sh -Xmx1g -cmd -autorun /zap/wrk/plan-$role.yaml > out/zap/auth-$role.log 2>&1
   rm -f out/zap/plan-$role.yaml   # 세션 값이 들어 있으므로
   # 검사 뒤에도 그 세션이 로그인 상태였는지 (중간에 로그아웃되면 뒷부분은 로그인 안 한 검사)
   local still; still=$(curl -sk -b "JSESSIONID=$sid" "$B/api/$([ "$role" = admin ] && echo admin/auth/me || echo auth/session)")
@@ -55,6 +56,7 @@ scan() {  # scan <역할> <시작 화면>
   grep -E 'Job .* (started|finished)|URLs found|scanned|ERROR' out/zap/auth-$role.log | tail -6 | sed 's/^/   /'
 }
 
-[ "$who" = customer ] || [ "$who" = both ] && scan customer /mypage/orders
-[ "$who" = admin ] || [ "$who" = both ] && scan admin /admin/dashboard
+[ "$who" = customer ] || [ "$who" = both ] && scan customer /mypage/orders &
+[ "$who" = admin ] || [ "$who" = both ] && scan admin /admin/dashboard &
+wait
 rm -rf "$T"

@@ -36,7 +36,7 @@ jobs:
       context: shop
       url: "https://shop.internal@START@"
       maxDuration: 4
-      numberOfBrowsers: 2
+      numberOfBrowsers: 1
       logoutAvoidance: true
       inScopeOnly: true
   - type: passiveScan-wait

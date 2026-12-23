@@ -34,6 +34,16 @@
 		# 바꿀 때는 tests/ui/csp_check.mjs로 위반이 없는지 확인 (로그인 뒤 화면 포함 23개)
 		# style-src에 'unsafe-inline' 없음 (2026-12-22): React 스타일은 JS로 넣어(CSSOM) CSP에 안 걸림 → 주입된 <style>·style="" 는 막힘
 		Content-Security-Policy "default-src 'self'; script-src 'self' https://t1.daumcdn.net https://*.daumcdn.net https://*.daum.net; style-src 'self' https://cdn.jsdelivr.net; font-src 'self' data: https://cdn.jsdelivr.net; img-src 'self' data: blob: https://images.unsplash.com https://*.daumcdn.net https://*.daum.net; frame-src https://*.daum.net https://*.daumcdn.net; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+		# 서버 종류(Caddy)를 안 알림 (ZAP 40025). Via는 프록시가 붙인 뒤에 지워야 해서 여기서
 		-Server
+		-Via
+	}
+
+	# Caddy가 직접 내는 오류(405·502 등)는 위 header가 안 걸리므로 따로
+	handle_errors {
+		header -Server
+		header X-Content-Type-Options nosniff
+		header Strict-Transport-Security "max-age=31536000"
+		respond "{err.status_code} {err.status_text}"
 	}
 }
