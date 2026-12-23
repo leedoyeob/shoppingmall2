@@ -1,0 +1,9 @@
+# Trivy에서 받아들인 것 (파일과 이유를 함께). CI와 로컬이 같이 씀
+misconfigurations:
+  - id: DS-0002
+    paths:
+      - "deploy/backup/Dockerfile"
+      - "**/deploy/backup/Dockerfile"
+    statement: >-
+      백업·복구 도구는 주인이 다른 두 곳(호스트의 backups 폴더, 앱 사용자의 사진 볼륨)을 읽고 되살려야 해서 root.
+      대신 compose에서 특권을 CHOWN·DAC_OVERRIDE·FOWNER만 남기고, 인터넷 없는 망에서 명령 한 번 돌고 사라짐

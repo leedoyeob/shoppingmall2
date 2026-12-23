@@ -4,6 +4,9 @@
 #   web : 화면 (frontend/Dockerfile: React 빌드 + Caddy). 80·443, /api → app. 도메인이면 HTTPS 인증서 자동 (Let's Encrypt)
 #   backup   (profile ops, 필요할 때만): 암호화 백업·복구 도구 (deploy/backup/, 2026-12-22)
 #   drill-db (profile drill, 복구 연습 때만): 빈 MySQL. 백업을 여기에 되살려 맞춰 보고 지움 (deploy/restore_drill.sh)
+# 망 나누기 (2026-12-23): 인터넷 ─ web ─(inner)─ app ─(data)─ db. inner·data는 internal이라 인터넷으로 나가는 길이 없음
+#   → web이 뚫려도 DB에 바로 못 붙고, app이 뚫려도 데이터를 밖으로 못 보냄
+#   진짜 PG·문자 업체를 붙일 때는 app에 나가는 망(edge)을 더하고, 가능하면 업체 주소만 여는 프록시를 둠
 # 사용법: deploy/README.md
 services:
   db:
@@ -28,6 +31,10 @@ services:
     volumes:
       - dbdata:/var/lib/mysql
       - ./initdb:/docker-entrypoint-initdb.d:ro
+    networks: [data]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, SETGID, SETUID]     # 처음 켤 때 폴더 주인을 mysql로 바꾸고 일반 사용자로 내려가는 데만
+    security_opt: ["no-new-privileges:true"]
     healthcheck:
       test: ["CMD-SHELL", "mysql -h127.0.0.1 --protocol=tcp -ushop -p$$MYSQL_PASSWORD -N -e 'SELECT COUNT(*) FROM shop.PRODUCT' shop >/dev/null 2>&1"]
       interval: 5s
@@ -57,8 +64,11 @@ services:
     secrets: [DB_PASSWORD, SHOP_CRYPTO_KEY, PG_WEBHOOK_SECRET]
     volumes:
       - uploads:/data/uploads
+    networks: [inner, data]
     expose:
       - "8080"
+    # read_only는 못 씀: compose가 환경에서 만든 비밀값 파일을 읽기 전용 컨테이너에 못 넣음. 대신 일반 사용자라 프로그램 파일을 못 바꾸고, 임시 폴더는 실행 금지
+    tmpfs: ["/tmp:noexec,nosuid,size=128m"]
     # 뚫려도 할 수 있는 일을 줄임: 리눅스 특권 전부 뺌 · 권한 올리기 금지 · 프로세스 수 제한
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -78,6 +88,8 @@ services:
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddydata:/data
+    networks: [edge, inner]
+    security_opt: ["no-new-privileges:true"]
     # 80·443을 여는 권한만 남김. 파일은 인증서 폴더 말고는 못 씀
     cap_drop: [ALL]
     cap_add: [NET_BIND_SERVICE]
@@ -91,6 +103,7 @@ services:
     restart: unless-stopped
     volumes:
       - clamdb:/var/lib/clamav      # 바이러스 목록 (처음 켤 때 내려받고 날마다 갱신)
+    networks: [edge, inner]
     security_opt: ["no-new-privileges:true"]
 
   backup:
@@ -107,10 +120,16 @@ services:
     volumes:
       - ./backups:/backups
       - uploads:/data/uploads
+    networks: [data]
+    # 주인이 다른 두 폴더를 읽고 되살려야 해서 root지만, 파일 주인·권한을 다루는 특권 3개만 (.trivyignore.yaml)
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
+    security_opt: ["no-new-privileges:true"]
 
   drill-db:
     image: mysql:8.4
     profiles: [drill]
+    networks: [data]
     command:
       - --character-set-server=utf8mb4
       - --collation-server=utf8mb4_0900_as_cs
@@ -137,6 +156,11 @@ secrets:                      # 값은 .env에서 (compose가 컨테이너 안 �
     environment: SHOP_CRYPTO_KEY
   PG_WEBHOOK_SECRET:
     environment: PG_WEBHOOK_SECRET
+
+networks:
+  edge: {}                    # 인터넷과 닿는 망 (80·443)
+  inner: { internal: true }   # web ↔ app
+  data: { internal: true }    # app ↔ db
 
 volumes:
   clamdb:

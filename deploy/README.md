@@ -30,15 +30,14 @@
 
 ```bash
 sudo git clone https://github.com/leedoyeob/shoppingmall2 /opt/shoppingmall2 && cd /opt/shoppingmall2/deploy
-sudo bash server_setup.sh --domain <도메인> --backup-key age1… --demo-reset
+sudo bash server_setup.sh --domain <도메인> --backup-key age1… --demo-reset --up   # --up: 쇼핑몰까지 켬
 sudo bash server_setup.sh --check       # 언제든 점검만
-sudo docker compose up -d --build
 ```
 
 - 다른 창에서 SSH가 되는지 확인한 뒤 지금 창을 닫으세요. 등록된 열쇠가 없으면 비밀번호 로그인은 끄지 않고 알려 줍니다
 - 이미 있는 비밀값은 바꾸지 않습니다. 만든 `.env`는 금고에 복사
 - 도커가 여는 80·443은 ufw를 거치지 않습니다. DB·백엔드 포트는 compose에서 아예 열지 않습니다
-- systemd가 도는 Ubuntu 24.04 컨테이너에서 시험함 (2026-12-23): 열쇠로만 SSH 접속, 5번 틀린 IP를 fail2ban이 막음, 재부팅 뒤에도 유지, 다시 돌려도 비밀값 그대로. 22.04와 실제 클라우드 서버에서는 아직 안 돌려 봄
+- 빈 Ubuntu 22.04·24.04 컨테이너에서 처음부터 끝까지 리허설함 (2026-12-23, 결과는 `docs/보안.md` 3절). 실제 클라우드 서버에서는 아직 안 돌려 봄
 
 ## 2. Docker 설치 · 소스 받기
 
@@ -177,6 +176,8 @@ bash rotate_key.sh 8654     # 원래부터 못 푸는 값(데모·이관 자료)
 
 ## 보안 메모
 
+- 망 나누기: 인터넷 ─ web ─ app ─ db. app과 db가 있는 망은 인터넷으로 나가는 길이 없음. 진짜 문자·결제 업체를 붙일 때는 app에 나가는 길을 따로 열어야 함
+- 올린 뒤 내 PC에서 `node tests/security/live_check.mjs https://<DOMAIN>` (밖에서 본 보안). 사기 전 리허설은 `bash tests/security/server_rehearsal.sh`
 - DB 포트(3306)·백엔드(8080)는 밖으로 열지 않음. 들어오는 길은 `web`(Caddy) 80·443뿐
 - 백엔드는 DB 전용 계정 `shop`(shop DB만)으로 접속, root 비밀번호는 `.env`에만
 - 프록시 뒤라 `forward-headers-strategy: native`: 로그인 잠금·작업기록이 손님 실제 IP 기준, 세션 쿠키는 Secure

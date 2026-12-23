@@ -1,5 +1,16 @@
 # DOMAIN이 shop.example.com·1-2-3-4.sslip.io 같은 이름이면 HTTPS 인증서를 자동으로 받음 (80·443 포트가 열려 있어야 함)
 # 화면(React 빌드 결과, /srv)은 여기서 바로 보여 주고, /api는 백엔드(app:8080)로 넘김 → 브라우저에는 한 주소라 쿠키·CORS 문제가 없음
+{
+	# 넘기기는 아래 :80에서 직접 함
+	auto_https disable_redirects
+}
+
+# http로 오면 https로 (Caddy가 알아서 하는 것과 같지만 서버 종류를 안 알리려고 직접). 인증서 발급 확인(ACME)은 Caddy가 먼저 받음
+:80 {
+	header -Server
+	redir https://{host}{uri} 308
+}
+
 {$DOMAIN} {
 	encode gzip
 

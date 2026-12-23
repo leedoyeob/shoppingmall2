@@ -63,7 +63,7 @@ jobs:
           docker run --rm -v "$PWD:/repo" -v "$HOME/.m2:/root/.m2" aquasec/trivy:0.77.0
           fs --scanners vuln,misconfig --severity HIGH,CRITICAL --exit-code 1 --ignore-unfixed
           --skip-dirs /repo/frontend/node_modules --skip-dirs /repo/tools --skip-dirs /repo/backend/target
-          --offline-scan /repo
+          --ignorefile /repo/.trivyignore.yaml --offline-scan /repo
 
   sast:
     runs-on: ubuntu-latest
