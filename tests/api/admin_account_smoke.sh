@@ -224,6 +224,8 @@ check "새 구간 (울릉 시험)" 201 '"shippingPolicyId"' "$(call "$J2" POST $
 check "우편번호로 추가 배송비 (로그인 없이)" 200 '"extraFee":5000' "$(call "$(fresh)" GET "/api/shipping-policy/fee?zipcode=40299")"
 same "DB 함수 FN_REMOTE_FEE도 같은 값" 5000 "$(SQL "SELECT CAST(FN_REMOTE_FEE('40299') AS SIGNED)")"
 check "구간 멈춤 (0원)" 201 '' "$(call "$J2" POST $P/areas '{"policyType":"도서산간","zipcodeFrom":"40299","zipcodeTo":"40299","areaName":"시험 섬","extraFee":0,"extraReturnFee":0}')"
+# 같은 초에 두 번 바꾸면 두 번째는 순서를 가리려고 1초 뒤부터 적용됨 (SettingMapper.immediateStart). 빠른 CI에서만 걸려 실패했음 (2026-12-23)
+sleep 1.1
 check "멈춘 구간은 추가 배송비 0" 200 '"extraFee":0' "$(call "$(fresh)" GET "/api/shipping-policy/fee?zipcode=40299")"
 check "고객 안내 구간 목록에서 빠짐" 200 '' "$(call "$(fresh)" GET /api/shipping-policy/areas)"
 same "멈춘 구간은 목록에 없음" 0 "$(call "$(fresh)" GET /api/shipping-policy/areas | grep -c '시험 섬')"
