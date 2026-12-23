@@ -1,6 +1,8 @@
 # CI (2026-12-16): push·PR마다
 #   frontend: 의존성 취약점 검사(npm audit) + 린트 + 타입 검사·빌드
 #   security (2026-12-22, 보안 기준서 15): 비밀값 검사(Gitleaks, 커밋 기록 전부) + 취약점·설정 검사(Trivy: pom·package-lock·Dockerfile, 높음 이상이면 실패)
+#   sast (2026-12-23): 코드 정적 분석(Semgrep, tests/security/semgrep.sh) — 하나라도 걸리면 실패
+#   액션은 태그가 아니라 커밋 해시로 고정 (태그는 바꿔치기될 수 있음). Dependabot이 해시와 뒤 버전 표시를 같이 올려 줌
 #   의존성 업데이트 알림: .github/dependabot.yml (npm · maven · actions, 매주)
 #   backend-api: MySQL 8.4 컨테이너에 스키마·샘플 데이터·DB 시험 → 백엔드 단위 시험 → 백엔드 띄우고 API 흐름 시험 전부
 # 로컬에서 같은 순서: README.md '시험' 절
@@ -27,8 +29,8 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: lts/*
           cache: npm
@@ -43,12 +45,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0   # 지난 커밋까지 비밀값 검사
       - name: 비밀값 검사 (Gitleaks, 개발·시험용 값은 .gitleaks.toml에 값 하나씩)
         run: docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.30.1 git /repo --no-banner --redact --config /repo/.gitleaks.toml
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
         with:
           distribution: temurin
           java-version: '21'
@@ -63,12 +65,20 @@ jobs:
           --skip-dirs /repo/frontend/node_modules --skip-dirs /repo/tools --skip-dirs /repo/backend/target
           --offline-scan /repo
 
+  sast:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: 코드 정적 분석 (Semgrep, 받아들인 것은 그 줄에 이유와 함께)
+        run: bash tests/security/semgrep.sh
+
   backend-api:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
         with:
           distribution: temurin
           java-version: '21'
@@ -106,7 +116,7 @@ jobs:
 
       - name: 실패하면 백엔드 로그
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: logs
           path: |

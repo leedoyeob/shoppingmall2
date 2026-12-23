@@ -11,5 +11,8 @@ COPY backup.sh /usr/local/bin/backup
 COPY restore.sh /usr/local/bin/restore
 COPY verify.sh /usr/local/bin/verify
 RUN chmod 755 /usr/local/bin/backup /usr/local/bin/restore /usr/local/bin/verify
+# root로 도는 이유: 서버의 backups 폴더(호스트 소유)와 후기 사진 볼륨(앱 사용자 소유)을 읽고 되살릴 때 써야 함. 포트를 안 여는, 명령 한 번 돌고 사라지는 도구
+# nosemgrep: dockerfile.security.missing-user-entrypoint.missing-user-entrypoint
 ENTRYPOINT []
+# nosemgrep: dockerfile.security.missing-user.missing-user
 CMD ["backup"]

@@ -37,7 +37,7 @@ INSERT INTO MEMBER (MEMBER_ID, MEMBER_NAME, MEMBER_PHONE, MEMBER_EMAIL, BIRTH_DA
                     CREATED_BY, CREATED_AT, UPDATED_BY, UPDATED_AT)
 SELECT h.MEMBER_ID, d.name, d.phone, d.email, d.birth, d.gender, 'Y', h.JOINED_AT - INTERVAL 2 MINUTE, 'N',
        (SELECT GRADE_ID FROM MEMBER_GRADE WHERE GRADE_NAME = '브론즈'), '정상', '자체가입', h.JOINED_AT, d.login,
-       '$2a$10$DemoHistoryNoLoginOnlyxXxXxXxXxXxXxXxXxXxXxXxXxXxXxXx', h.JOINED_AT, 0, 0,
+       '$2a$10$DemoHistoryNoLoginOnlyxXxXxXxXxXxXxXxXxXxXxXxXxXxXxXx', h.JOINED_AT, 0, 0,   -- 로그인 못 하는 가짜 값 — nosemgrep: generic.secrets.security.detected-bcrypt-hash.detected-bcrypt-hash
        'SELF', h.JOINED_AT, 'SELF', h.JOINED_AT
   FROM DEMO_M d JOIN H_M h ON h.K = d.k ORDER BY d.k;
 INSERT INTO AUTH_HISTORY (MEMBER_ID, AUTH_METHOD, AUTH_PURPOSE, AUTH_SUCCESS_YN, AUTH_AT, CREATED_BY, CREATED_AT)

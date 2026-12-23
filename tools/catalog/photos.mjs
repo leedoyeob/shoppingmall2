@@ -58,9 +58,9 @@ export function mustOf(q) {
   const words = q.toLowerCase().split(' ').filter((w) => !STOP.has(w))
   for (let i = words.length - 1; i >= 0; i--) {
     const w = words[i]
-    if (MUST[w]) return [w, new RegExp(MUST[w], 'i')]
+    if (MUST[w]) return [w, new RegExp(MUST[w], 'i')]   // 위 MUST 표의 고정값 — nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
     const one = w.replace(/s$/, '')
-    if (MUST[one]) return [one, new RegExp(MUST[one], 'i')]
+    if (MUST[one]) return [one, new RegExp(MUST[one], 'i')]   // 위 MUST 표의 고정값 — nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
   }
   throw new Error(`옷 이름을 모름: ${q}`)
 }

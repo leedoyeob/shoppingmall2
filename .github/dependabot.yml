@@ -1,14 +1,18 @@
 # 의존성 취약점·업데이트 알림 (보안 기준서 15 SCA). 매주 월요일, 한 번에 열리는 PR 수 제한
+#   cooldown: 새 버전이 나오고 7일 뒤에 올림 (악성 버전은 보통 며칠 안에 발견됨). 보안 업데이트는 기다리지 않음
 version: 2
 updates:
   - package-ecosystem: npm
     directory: /frontend
     schedule: { interval: weekly, day: monday }
+    cooldown: { default-days: 7 }
     open-pull-requests-limit: 5
   - package-ecosystem: maven
     directory: /backend
     schedule: { interval: weekly, day: monday }
+    cooldown: { default-days: 7 }
     open-pull-requests-limit: 5
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly, day: monday }
+    cooldown: { default-days: 7 }
