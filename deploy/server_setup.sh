@@ -71,7 +71,8 @@ if [ "$keys" -gt 0 ]; then
   mkdir -p /run/sshd
   # 00-: 먼저 읽은 값이 이김 (클라우드 이미지의 50-cloud-init.conf보다 앞)
   printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin prohibit-password\nMaxAuthTries 3\nX11Forwarding no\n' > /etc/ssh/sshd_config.d/00-shop.conf
-  if sshd -t; then svc reload ssh; else rm /etc/ssh/sshd_config.d/00-shop.conf; echo "SSH 설정이 틀려 되돌림"; exit 1; fi
+  # 24.04는 접속이 올 때 켜지는 방식(ssh.socket)이라 ssh가 꺼져 있을 수 있음 → 켜져 있을 때만 다시 읽음 (reload는 실패해 여기서 멈췄음)
+  if sshd -t; then svc try-reload-or-restart ssh; else rm /etc/ssh/sshd_config.d/00-shop.conf; echo "SSH 설정이 틀려 되돌림"; exit 1; fi
 else
   echo "  !! 등록된 SSH 열쇠가 없어 비밀번호 로그인을 그대로 둠 (끄면 못 들어옴). ssh-copy-id로 열쇠를 넣고 다시 돌려 주세요"
 fi
@@ -115,6 +116,7 @@ mkdir -p backups; chmod 700 backups
   if [ -n "$RESET" ]; then echo "0 4 * * * root bash $HERE/reset.sh >> $HERE/backups/reset.log 2>&1"; fi
 } > /etc/cron.d/shop
 chmod 644 /etc/cron.d/shop
+svc enable --now cron; svc enable --now unattended-upgrades
 
 echo; echo "── 점검"; check
 cat <<'MSG'
