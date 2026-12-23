@@ -38,7 +38,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
     record Rule(String name, Predicate<HttpServletRequest> match, int limit, Duration window) {}
 
     static final List<Rule> RULES = List.of(
-            new Rule("로그인", post("/api/auth/login", "/api/admin/auth/login", "/api/admin/auth/otp", "/api/auth/dormant/"), 20, Duration.ofMinutes(1)),
+            new Rule("로그인", post("/api/auth/login", "/api/admin/auth/login", "/api/admin/auth/otp", "/api/admin/auth/recovery", "/api/auth/dormant/"), 20, Duration.ofMinutes(1)),
             new Rule("본인확인", post("/api/auth/phone/", "/api/account/", "/api/mypage/phone/send", "/api/guest/phone/", "/api/guest/lookup/"), 30, Duration.ofMinutes(1)),
             new Rule("가입", r -> "POST".equals(r.getMethod()) && ("/api/members".equals(r.getRequestURI()) || "/api/auth/social/signup".equals(r.getRequestURI())), 20, Duration.ofHours(1)),
             new Rule("주문", r -> "POST".equals(r.getMethod()) && isOrder(r.getRequestURI()), 30, Duration.ofMinutes(1)),

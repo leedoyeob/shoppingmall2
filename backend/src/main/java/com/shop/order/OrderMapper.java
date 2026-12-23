@@ -1,5 +1,6 @@
 package com.shop.order;
 
+import com.shop.common.Masks;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
@@ -235,6 +236,15 @@ public interface OrderMapper {
                      String payMethod, String cardName, String maskedCardNo, Integer installmentMonths, String approvalNo,
                      String failReason, long remainingPoint, String ordererName) {
         // remainingPoint: 적립 예정 중 취소·반품하지 않은 수량 몫 (주문 때 정한 적립예정 금액은 그대로 두고 화면에서만 다시 계산)
+
+        /** 비회원 조회용: 받는 사람·주문자 정보를 일부만 (보안 기준서 6.8) */
+        OrderHead masked() {
+            return new OrderHead(orderNo, orderedAt, orderStatus, payStatus, paidAt, paymentDueAt, cancelType, canceledAt,
+                    productAmount, couponDiscount, gradeDiscount, usedPoint, deliveryFee, freeShippingReason, remoteAreaFee, finalAmount,
+                    expectedPoint, gradeName, Masks.name(receiverName), Masks.phone(receiverPhone), zipcode == null ? null : "*****",
+                    Masks.address(roadAddress), addressDetail == null ? null : "***", deliveryMessage == null ? null : "***", promisedShipDate,
+                    payMethod, cardName, maskedCardNo, installmentMonths, approvalNo, failReason, remainingPoint, Masks.name(ordererName));
+        }
     }
 
     List<OrderLineView> findOrderLines(@Param("orderNo") String orderNo);

@@ -106,4 +106,21 @@ public final class Totp {
         }
         return out.array();
     }
+
+    /** 복구 코드 한 개: 100비트 무작위, 5글자씩 (ABCDE-…-ABCDE). 헷갈리는 글자(0·1·8·9)가 없는 Base32 */
+    public static String newRecoveryCode() {
+        String s = newSecret();
+        return s.substring(0, 5) + "-" + s.substring(5, 10) + "-" + s.substring(10, 15) + "-" + s.substring(15, 20);
+    }
+
+    /** 저장·비교용 해시. 코드가 길고 무작위라 느린 해시가 필요 없고, 암호화 키를 바꿔도 그대로 맞음 */
+    public static String recoveryHash(String code) {
+        String c = code == null ? "" : code.toUpperCase().replaceAll("[^A-Z2-7]", "");
+        try {
+            return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(("admin-recovery:" + c).getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
 }

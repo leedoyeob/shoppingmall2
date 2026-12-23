@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import type { Menu } from '../api/admin'
-import { changeMyPassword } from '../api/admin'
+import { changeMyPassword, fetchRecoveryCodeAt, newRecoveryCode } from '../api/admin'
 import {
   createAccount,
   fetchAccounts,
@@ -494,6 +494,49 @@ export function AdminMyPasswordPage() {
           {busy ? '바꾸는 중…' : '바꾸기'}
         </button>
       </form>
+      <RecoveryCodeBox />
     </>
+  )
+}
+
+/** 내 복구 코드: 인증 앱을 못 쓸 때 한 번. 만들 때만 보이고 서버에는 해시만 */
+function RecoveryCodeBox() {
+  const [at, setAt] = useState<string | null | undefined>(undefined)
+  const [code, setCode] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    fetchRecoveryCodeAt().then(setAt, (e) => setError(msg(e)))
+  }, [])
+  async function make() {
+    if (at && !confirm('새로 만들면 예전 복구 코드는 못 씁니다. 만들까요?')) return
+    setBusy(true)
+    setError(null)
+    try {
+      setCode(await newRecoveryCode())
+      setAt(await fetchRecoveryCodeAt())
+    } catch (e) {
+      setError(msg(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <section className="form narrow">
+      <h2>복구 코드</h2>
+      <p className="small">휴대폰을 잃어버려 인증 앱을 못 쓸 때, 6자리 대신 한 번 쓰는 코드입니다. 종이나 비밀번호 관리자에 적어 두세요.</p>
+      {code ? (
+        <div className="notice">
+          <code className="otp-key">{code}</code>
+          <p className="small">지금만 보입니다. 적어 두었는지 확인해 주세요.</p>
+        </div>
+      ) : (
+        at !== undefined && <p className="muted small">{at ? `${at.slice(0, 10)}에 만든 코드가 있습니다.` : '아직 만들지 않았습니다.'}</p>
+      )}
+      {error && <p className="error">{error}</p>}
+      <button type="button" onClick={make} disabled={busy}>
+        {busy ? '만드는 중…' : at ? '새로 만들기' : '복구 코드 만들기'}
+      </button>
+    </section>
   )
 }

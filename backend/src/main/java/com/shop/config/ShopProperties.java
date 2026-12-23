@@ -38,7 +38,7 @@ public record ShopProperties(Login login, Phone phone, Cart cart, Order order, C
     }
 
     /** dir: 올린 파일(후기 사진)을 두는 폴더, maxBytes: 한 장 크기 한도 */
-    public record Upload(String dir, long maxBytes) {
+    public record Upload(String dir, long maxBytes, String scanHost, int scanPort) {
     }
 
     /** max: 회원 한 명이 저장할 수 있는 배송지 수 (설계에 숫자 없음) */

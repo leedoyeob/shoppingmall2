@@ -13,6 +13,8 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
 import java.io.Serializable;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedHashMap;
@@ -133,6 +135,41 @@ public class AdminAuthService {
                 return new Next("PASSWORD", a.adminId(), a.adminName(), null, null, null);
             }
             return finish(a, ip);
+        });
+    }
+
+    // ── ②-1 인증 앱을 못 쓸 때: 복구 코드 (2026-12-23, 보안 기준서 3.5)
+
+    /**
+     * 비밀번호를 맞힌 뒤 6자리 대신 복구 코드. 맞으면 예전 인증 앱과 그 코드를 지우고 새 인증 앱 등록 단계로 (코드는 한 번만).
+     * 틀리면 6자리와 같은 실패 횟수 → 다 틀리면 잠금.
+     */
+    public Result useRecoveryCode(Pending p, String code, String ip, Pending[] pendingOut) {
+        if (p == null || p.expired() || !p.step().equals("OTP")) return EXPIRED;
+        return actor.run("SYSTEM", ip, () -> {
+            AdminMapper.AdminLoginRow a = admins.lockForLogin(p.adminId());
+            if (a == null || a.otpEnabledAt() == null) return EXPIRED;
+            Failure blocked = blocked(a, ip);
+            if (blocked != null) return blocked;
+            if (!"재직".equals(a.adminStatus())) return new Failure("ADMIN_INACTIVE", a.adminStatus() + " 상태인 계정은 로그인할 수 없습니다.");
+            boolean ok = a.recoveryCodeHash() != null && MessageDigest.isEqual(
+                    a.recoveryCodeHash().getBytes(StandardCharsets.US_ASCII), Totp.recoveryHash(code).getBytes(StandardCharsets.US_ASCII));
+            if (!ok) return fail(a, ip, "복구코드오류", "복구 코드가 맞지 않습니다.", true);
+            admins.useRecoveryCode(a.adminId());
+            admins.insertTargetLog(a.adminId(), "수정", "관리자", a.adminId(), "2차인증", a.adminId(), "등록", "복구 코드로 초기화", null, ip);
+            String secret = Totp.newSecret();
+            pendingOut[0] = new Pending(a.adminId(), "OTP_SETUP", secret, Instant.now());
+            return new Next("OTP_SETUP", a.adminId(), a.adminName(), secret, Totp.uri(issuer, a.adminId(), secret), dev(secret));
+        });
+    }
+
+    /** 로그인한 관리자가 자기 복구 코드를 (다시) 만듦. 이때 한 번만 보여 주고 해시만 저장. 예전 코드는 못 씀 */
+    public String newRecoveryCode(LoginAdmin me, String ip) {
+        return actor.run(me.adminId(), ip, () -> {
+            String code = Totp.newRecoveryCode();
+            admins.saveRecoveryCode(me.adminId(), Totp.recoveryHash(code));
+            admins.insertTargetLog(me.adminId(), "수정", "관리자", me.adminId(), "복구코드", me.adminId(), null, "새로 만듦", null, ip);
+            return code;
         });
     }
 

@@ -97,6 +97,30 @@ check "휴직 처리 (이유)" 204 '' "$(call "$J2" POST /api/admin/admins/$NEW/
 check "휴직하면 로그인돼 있던 세션도 끊김" 401 '' "$(call "$JN" GET "/api/admin/orders?view=%EC%A0%84%EC%B2%B4")"
 check "다시 재직" 204 '' "$(call "$J2" POST /api/admin/admins/$NEW/status '{"status":"재직","reason":"복직"}')"
 
+echo "── 복구 코드 (2026-12-23, 보안 기준서 3.5)"
+JR=$(fresh); R=$(call "$JR" POST /api/admin/auth/login "{\"adminId\":\"$NEW\",\"password\":\"New-pass-5678!\"}")
+call "$JR" POST /api/admin/auth/otp "{\"code\":\"$(code_of "$R")\"}" > /dev/null
+check "만들기 전: 없음" 200 '"createdAt":null' "$(call "$JR" GET /api/admin/auth/recovery-code)"
+check "다시 인증해야 만들 수 있음" 403 'STEP_UP_REQUIRED' "$(call "$JR" POST /api/admin/auth/recovery-code)"
+stepup "$JR" > /dev/null
+R=$(call "$JR" POST /api/admin/auth/recovery-code); RC1=$(val "$R" code)
+check "복구 코드 만들기 (5글자 네 묶음)" 200 '"code":"[A-Z2-7]\{5\}-[A-Z2-7]\{5\}-[A-Z2-7]\{5\}-[A-Z2-7]\{5\}"' "$R"
+RC2=$(val "$(call "$JR" POST /api/admin/auth/recovery-code)" code)
+same "DB에는 해시만 (SHA-256)" "1|0" "$(SQL "SELECT CONCAT(RECOVERY_CODE_HASH REGEXP '^[0-9a-f]{64}\$', '|', RECOVERY_CODE_HASH LIKE '%$RC2%') FROM ADMIN WHERE ADMIN_ID = '$NEW'")"
+JC=$(fresh)
+check "비밀번호 단계를 안 거치면 못 씀" 401 'ADMIN_LOGIN_EXPIRED' "$(call "$JC" POST /api/admin/auth/recovery "{\"code\":\"$RC2\"}")"
+call "$JC" POST /api/admin/auth/login "{\"adminId\":\"$NEW\",\"password\":\"New-pass-5678!\"}" > /dev/null
+check "새로 만들면 예전 코드는 안 됨 (실패 횟수에 셈)" 401 '1/5' "$(call "$JC" POST /api/admin/auth/recovery "{\"code\":\"$RC1\"}")"
+R=$(call "$JC" POST /api/admin/auth/recovery "{\"code\":\"$(echo "$RC2" | tr 'A-Z' 'a-z' | tr -d -)\"}")
+check "맞는 코드 (소문자·줄표 없이도) → 새 인증 앱 등록" 200 '"step":"OTP_SETUP".*otpauth://totp/' "$R"
+check "등록 전에는 아직 로그인 아님" 401 '' "$(call "$JC" GET "/api/admin/orders?view=%EC%A0%84%EC%B2%B4")"
+check "예전 세션은 끊김" 401 '' "$(call "$JR" GET "/api/admin/orders?view=%EC%A0%84%EC%B2%B4")"
+check "새 인증 앱 번호 → 로그인" 200 '"step":"DONE"' "$(call "$JC" POST /api/admin/auth/otp "{\"code\":\"$(code_of "$R")\"}")"
+same "쓴 코드는 지워짐" 1 "$(SQL "SELECT RECOVERY_CODE_HASH IS NULL AND RECOVERY_CODE_AT IS NULL FROM ADMIN WHERE ADMIN_ID = '$NEW'")"
+same "작업 기록에 남음" 1 "$(SQL "SELECT COUNT(*) FROM ADMIN_LOG WHERE ADMIN_ID = '$NEW' AND TARGET_TYPE = '2차인증' AND NEW_VALUE = '복구 코드로 초기화'")"
+JD=$(fresh); call "$JD" POST /api/admin/auth/login "{\"adminId\":\"$NEW\",\"password\":\"New-pass-5678!\"}" > /dev/null
+check "같은 코드 두 번은 안 됨" 401 '복구 코드가 맞지' "$(call "$JD" POST /api/admin/auth/recovery "{\"code\":\"$RC2\"}")"
+
 echo "── 비밀번호·인증 앱 초기화"
 check "인증 앱 초기화 (이유)" 204 '' "$(call "$J2" POST /api/admin/admins/$NEW/reset-otp '{"reason":"휴대폰 분실"}')"
 JN=$(fresh)

@@ -48,6 +48,13 @@ public class ReturnService {
 
     public record Quote(String type, String faultParty, List<QuoteLine> lines, long returnFee, long shippingRefund, long shippingDeduction,
                         long refundAmount, long restoredPoint, String feeMethod, Pickup pickup) {
+
+        /** 비회원 조회용: 회수지를 일부만 (실제 회수는 저장된 주소로) */
+        Quote masked() {
+            return new Quote(type, faultParty, lines, returnFee, shippingRefund, shippingDeduction, refundAmount, restoredPoint, feeMethod,
+                    pickup == null ? null : new Pickup(com.shop.common.Masks.name(pickup.name()), com.shop.common.Masks.phone(pickup.phone()), "*****",
+                            com.shop.common.Masks.address(pickup.address())));
+        }
     }
 
     /** 회수지 = 배송 받은 곳 (다르면 고객센터로) */

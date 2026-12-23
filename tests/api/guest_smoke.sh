@@ -96,6 +96,9 @@ check "조회 인증 맞음"            200 "\"orderNo\":\"$NA\"" "$(call "$L" P
 same "  인증이력 주문조회 성공 (틀린 1 + 맞힌 1)" "주문조회|Y|2" \
   "$(SQL "SELECT CONCAT_WS('|', AUTH_PURPOSE, SUCCESS_YN, ATTEMPT_COUNT) FROM GUEST_PHONE_AUTH WHERE GUEST_ID = $GID AND AUTH_PURPOSE = '주문조회'")"
 check "상세"                      200 '"payStatus":"결제완료"' "$(call "$L" GET /api/guest/orders/$NA)"
+R=$(call "$L" GET /api/guest/orders/$NA)
+check "받는 사람은 일부만 (보안 기준서 6.8)" 200 '"receiverName":"비\*\*\*험","receiverPhone":"010-\*\*\*\*-8888","zipcode":"\*\*\*\*\*","roadAddress":"서울 강남구 \*\*\*"' "$R"
+same "  원래 값은 응답 어디에도 없음 (쇼핑몰 반품 주소는 빼고 봄)" 0 "$(echo "$R" | sed 's/"returnAddress":"[^"]*"//' | grep -c '비회원시험\|010-7777-8888\|테헤란로\|06236')"
 check "다른 주문은 여전히 막힘"   401 GUEST_AUTH_REQUIRED "$(call "$L" GET /api/guest/orders/$MO)"
 check "회원 주소로는 못 봄"       401 '' "$(call "$L" GET /api/orders/$NA)"
 

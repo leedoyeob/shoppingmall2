@@ -121,5 +121,13 @@ public interface ClaimMapper {
                      String exchangeOptionName, String rejectReason, java.time.LocalDate returnDueDate, LocalDateTime receivedAt,
                      long feePaid, String photo1, String photo2, String photo3, String pickupStatus, String pickupAddress) {
         // feePaid: 따로 낸 배송비 중 안 돌려준 금액 / photo: 첨부 사진 / pickupStatus·pickupAddress: 마지막 회수 상자 상태·바꾼 회수지 (받는 곳이면 null)
+
+        /** 비회원 조회용: 바꾼 회수지를 지역까지만 */
+        ClaimView masked() {
+            return new ClaimView(claimId, orderCode, productName, optionName, claimType, claimStatus, claimQty, refundAmount, restoredPoint,
+                    requestedAt, completedAt, refundStatus, refundedAt, reasonType, reasonDetail, faultParty, returnFee, remoteReturnFee, feeMethod,
+                    shippingRefund, shippingDeduction, exchangeOptionName, rejectReason, returnDueDate, receivedAt, feePaid, photo1, photo2, photo3,
+                    pickupStatus, com.shop.common.Masks.address(pickupAddress));
+        }
     }
 }

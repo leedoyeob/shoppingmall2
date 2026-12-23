@@ -14,6 +14,10 @@ export type LoginStep =
   | { step: 'OTP' | 'OTP_SETUP' | 'PASSWORD'; adminId: string; adminName: string; secret: string | null; otpauthUri: string | null; devCode: string | null }
 export const adminLogin = (adminId: string, password: string) => api<LoginStep>('/admin/auth/login', post({ adminId, password }))
 export const adminOtp = (code: string) => api<LoginStep>('/admin/auth/otp', post({ code }))
+/** 인증 앱을 못 쓸 때 복구 코드 → 새 인증 앱 등록 단계(OTP_SETUP) */
+export const adminRecovery = (code: string) => api<LoginStep>('/admin/auth/recovery', post({ code }))
+export const fetchRecoveryCodeAt = () => api<{ createdAt: string | null }>('/admin/auth/recovery-code').then((r) => r.createdAt)
+export const newRecoveryCode = () => api<{ code: string }>('/admin/auth/recovery-code', post()).then((r) => r.code)
 export const adminTempPassword = (password: string) => api<LoginStep>('/admin/auth/password', post({ password }))
 export const changeMyPassword = (current: string, password: string) => api<void>('/admin/auth/my-password', post({ current, password }))
 export const adminLogout = () => api<void>('/admin/auth/logout', post())

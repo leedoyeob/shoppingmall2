@@ -45,19 +45,24 @@ services:
       SPRING_PROFILES_ACTIVE: demo
       DB_URL: jdbc:mysql://db:3306/shop?serverTimezone=Asia/Seoul&characterEncoding=UTF-8&connectionCollation=utf8mb4_0900_as_cs
       DB_USER: shop
-      DB_PASSWORD: ${MYSQL_PASSWORD}
       COOKIE_SECURE: ${COOKIE_SECURE:-true}
       DEMO_RESET: ${DEMO_RESET:-}
-      # 주문자 연락처 암호화 키·PG 알림 서명 비밀값: 비어 있으면 서버가 시작하지 않음 (.env.example 참고)
-      SHOP_CRYPTO_KEY: ${SHOP_CRYPTO_KEY:?.env에 SHOP_CRYPTO_KEY를 적어 주세요 (openssl rand -base64 32)}
-      PG_WEBHOOK_SECRET: ${PG_WEBHOOK_SECRET:?.env에 PG_WEBHOOK_SECRET을 적어 주세요 (openssl rand -hex 24)}
+      # 비밀값(DB_PASSWORD·SHOP_CRYPTO_KEY·PG_WEBHOOK_SECRET)은 환경 변수가 아니라 /run/secrets 파일로 (아래 secrets, 2026-12-23)
+      #   → docker inspect·프로세스 환경·오류 보고에 안 나옴. 스프링이 파일 이름을 설정 이름으로 읽음 (configtree)
+      SPRING_CONFIG_IMPORT: configtree:/run/secrets/
+      SHOP_UPLOAD_SCAN_HOST: ${SCAN_HOST:-}      # 올린 사진 악성코드 검사: clamav (아래 clamav 서비스, .env.example)
       PG_FAKE_APPROVE_MILLIS: ${PG_FAKE_APPROVE_MILLIS:-1200}   # 가짜 PG 승인 1.2초 (실제 PG처럼)
       SOCIAL_FAKE: ${SOCIAL_FAKE:-true}
       SHOP_SOCIAL_REDIRECT_BASE: ${SOCIAL_REDIRECT_BASE:-}
+    secrets: [DB_PASSWORD, SHOP_CRYPTO_KEY, PG_WEBHOOK_SECRET]
     volumes:
       - uploads:/data/uploads
     expose:
       - "8080"
+    # 뚫려도 할 수 있는 일을 줄임: 리눅스 특권 전부 뺌 · 권한 올리기 금지 · 프로세스 수 제한
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 512
 
   web:
     build:
@@ -73,6 +78,20 @@ services:
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddydata:/data
+    # 80·443을 여는 권한만 남김. 파일은 인증서 폴더 말고는 못 씀
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    read_only: true
+    tmpfs: [/tmp, "/config:uid=1001,gid=1001"]
+    pids_limit: 256
+
+  clamav:                     # 올린 사진 악성코드 검사 (보안 기준서 8.1). 메모리 1.5GB쯤 → 2GB 넘는 서버에서만: .env에 COMPOSE_PROFILES=av · SCAN_HOST=clamav
+    image: clamav/clamav:1.4
+    profiles: [av]
+    restart: unless-stopped
+    volumes:
+      - clamdb:/var/lib/clamav      # 바이러스 목록 (처음 켤 때 내려받고 날마다 갱신)
+    security_opt: ["no-new-privileges:true"]
 
   backup:
     build: ./backup
@@ -111,7 +130,17 @@ services:
       timeout: 3s
       retries: 60
 
+secrets:                      # 값은 .env에서 (compose가 컨테이너 안 파일로 넣어 줌)
+  DB_PASSWORD:
+    environment: MYSQL_PASSWORD
+  SHOP_CRYPTO_KEY:
+    environment: SHOP_CRYPTO_KEY
+  PG_WEBHOOK_SECRET:
+    environment: PG_WEBHOOK_SECRET
+
 volumes:
+  clamdb:
+    name: shop_clamdb
   dbdata:
     name: shop_dbdata
   uploads:

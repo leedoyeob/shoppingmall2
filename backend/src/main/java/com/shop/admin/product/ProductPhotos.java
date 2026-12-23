@@ -1,6 +1,7 @@
 package com.shop.admin.product;
 
 import com.shop.common.ImageStore;
+import com.shop.common.VirusScanner;
 import com.shop.config.ShopProperties;
 import org.springframework.stereotype.Component;
 
@@ -15,8 +16,8 @@ public class ProductPhotos {
 
     private final ImageStore store;
 
-    public ProductPhotos(ShopProperties props) throws IOException {
-        this.store = new ImageStore(Path.of(props.upload().dir(), "products"), props.upload().maxBytes(), URL_PREFIX, "PRODUCT_PHOTO");
+    public ProductPhotos(ShopProperties props, VirusScanner scanner) throws IOException {
+        this.store = new ImageStore(Path.of(props.upload().dir(), "products"), props.upload().maxBytes(), URL_PREFIX, "PRODUCT_PHOTO", scanner);
     }
 
     public ImageStore store() {

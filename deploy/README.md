@@ -11,6 +11,8 @@
 | `Caddyfile` | 화면 파일은 바로 보여 주고 `/api`는 백엔드로. 인증서는 Let's Encrypt에서 자동 발급·갱신 |
 | `reset.sh` | 데모 데이터를 처음 상태로 (cron으로 매일) |
 | `make_dump.sh` | (내 PC) DB 설계·샘플을 바꿨을 때 `initdb/shop.sql.gz`·`zz_demo_history.sql.gz` 다시 만들기 (시험용 DB `shop`은 안 건드림) |
+| `server_setup.sh` | 새 서버 보안 준비 한 번에 (방화벽·SSH·fail2ban·자동 업데이트·Docker·`.env`·백업 예약), `--check`는 점검만 |
+| `migrate.sh` | 데이터를 둔 채 DB 구조만 바꾸기 (`sql/migrations/`) |
 | `.env.example` | 서버마다 다른 값 (도메인·DB 비밀번호·암호화 키) |
 
 ## 1. 서버 준비
@@ -21,6 +23,22 @@
 - **유료**: AWS Lightsail · 네이버 클라우드 · Vultr 등 월 10달러 안팎 (2GB)
 
 방화벽(클라우드 보안 그룹)에서 **80, 443 포트**를 열어 주세요. 22(SSH)는 내 IP만 허용 권장.
+
+### 한 번에 하기 (2026-12-23)
+
+아래 2·3절과 7절의 예약을 `server_setup.sh`가 대신합니다. 먼저 내 PC에서 SSH 열쇠를 등록하고(`ssh-copy-id`), 백업 열쇠를 만듭니다(`age-keygen -o shop-backup-key.txt`, 비밀키 파일은 금고에).
+
+```bash
+sudo git clone https://github.com/leedoyeob/shoppingmall2 /opt/shoppingmall2 && cd /opt/shoppingmall2/deploy
+sudo bash server_setup.sh --domain <도메인> --backup-key age1… --demo-reset
+sudo bash server_setup.sh --check       # 언제든 점검만
+sudo docker compose up -d --build
+```
+
+- 다른 창에서 SSH가 되는지 확인한 뒤 지금 창을 닫으세요. 등록된 열쇠가 없으면 비밀번호 로그인은 끄지 않고 알려 줍니다
+- 이미 있는 비밀값은 바꾸지 않습니다. 만든 `.env`는 금고에 복사
+- 도커가 여는 80·443은 ufw를 거치지 않습니다. DB·백엔드 포트는 compose에서 아예 열지 않습니다
+- Ubuntu 24.04 컨테이너에서 시험함. systemd가 필요한 서비스 켜기는 진짜 서버에서 확인해야 합니다
 
 ## 2. Docker 설치 · 소스 받기
 
@@ -80,6 +98,15 @@ cd deploy && docker compose up -d --build app web   # 프로그램만
 ./reset.sh                                          # DB 파일(initdb)이 바뀌었으면 DB도 다시
 ```
 
+데이터를 지우지 않고 DB 구조만 바꿀 때는 `reset.sh` 대신 `migrate.sh` (백업 공개키가 먼저 있어야 함, 7절):
+
+```bash
+bash migrate.sh --list     # 할 것 보기
+bash migrate.sh            # 백업 → 앱 멈춤 → 잠긴 계정 migrator를 잠깐 풀어 적용 → 다시 잠금 → 앱 켬
+```
+
+MySQL은 구조 변경을 되돌릴 수 없어, 중간에 실패하면 거기서 멈춥니다. 새 변경은 `sql/migrations/NNN_이름.sql`로 만들고 원본(`mmd/`·`sql/mysql/`)도 같이 고칩니다.
+
 ## 7. 백업·복구 (2026-12-22, 보안 기준서 10.4)
 
 DB(표·트리거·프로시저·이벤트)와 후기 사진을 **age로 암호화**해서 `deploy/backups/`에 남깁니다. 서버에는 공개키만 있어서 서버나 백업 폴더를 통째로 뺏겨도 백업은 못 엽니다.
@@ -116,7 +143,7 @@ bash rotate_key.sh 8654     # 원래부터 못 푸는 값(데모·이관 자료)
 - 한 트랜잭션이라 중간에 실패하면 DB는 그대로이고 옛 키로 앱이 다시 켜짐. 끊겼으면 같은 명령을 한 번 더
 - 끝난 뒤: 금고의 `.env` 사본 바꾸기, 백업 한 번 더. 진행 중이던 1원 계좌 인증(10분짜리)은 다시 요청해야 함
 - 예전 백업을 되살릴 때는 그때의 옛 키가 있어야 함 → `oldkey-*.age`도 백업과 같이 다른 곳에 복사 (`BACKUP_COPY_CMD`)
-- 이 기능보다 먼저 만든 DB는 트리거가 옛것이라 계좌가 있으면 멈춤(바뀌는 것 없음) → `sql/mysql/03_auto.sql`의 `TRG_AVR_LOCK`·`TRG_RFA_RULES_U`를 먼저 반영
+- 이 기능보다 먼저 만든 DB는 트리거가 옛것이라 계좌가 있으면 멈춤(바뀌는 것 없음) → `migrate.sh`를 먼저
 - 시험: `bash tests/mysql/key_rotation.sh`
 
 ## 8. 보안 검사·사고 대응 연습 (내 PC 임시 서버에서)
@@ -155,3 +182,5 @@ bash rotate_key.sh 8654     # 원래부터 못 푸는 값(데모·이관 자료)
 - 프록시 뒤라 `forward-headers-strategy: native`: 로그인 잠금·작업기록이 손님 실제 IP 기준, 세션 쿠키는 Secure
 - 데모 계정 비밀번호는 일부러 공개한 값. 진짜 손님 정보를 받는 운영이라면 demo 프로필을 쓰지 않음
 - `.env`는 `.gitignore`에 있음 (저장소에 올리지 않음)
+- 비밀값은 앱에 `/run/secrets` 파일로 들어감 (환경 변수 아님). 앱은 일반 사용자·리눅스 특권 없음, 화면(Caddy)은 80·443 여는 권한만·파일 쓰기 막음
+- 올린 사진 악성코드 검사(ClamAV): 메모리 4GB 이상이면 `.env`에 `COMPOSE_PROFILES=av`·`SCAN_HOST=clamav`. 켠 뒤 검사기가 멈추면 사진 올리기도 막힘

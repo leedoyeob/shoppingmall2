@@ -17,7 +17,7 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 public class BackendApplication {
 
 	public static void main(String[] args) {
-		if (KeyRotation.handles(args)) System.exit(KeyRotation.main(args, System.getenv(), System.out));   // 암호화 키 교체 (서버를 안 띄움)
+		if (KeyRotation.handles(args)) System.exit(KeyRotation.main(args, KeyRotation.environment(), System.out));   // 암호화 키 교체 (서버를 안 띄움)
 		SpringApplication.run(BackendApplication.class, args);
 	}
 

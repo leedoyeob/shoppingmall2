@@ -28,12 +28,14 @@ public class ImageStore {
     private final long maxBytes;
     private final String urlPrefix;
     private final String errorCode;
+    private final VirusScanner scanner;
 
-    public ImageStore(Path dir, long maxBytes, String urlPrefix, String errorCode) throws IOException {
+    public ImageStore(Path dir, long maxBytes, String urlPrefix, String errorCode, VirusScanner scanner) throws IOException {
         this.dir = dir.toAbsolutePath().normalize();
         this.maxBytes = maxBytes;
         this.urlPrefix = urlPrefix;
         this.errorCode = errorCode;
+        this.scanner = scanner;
         Files.createDirectories(this.dir);
     }
 
@@ -59,6 +61,7 @@ public class ImageStore {
         if (size == null || size.width() < 1 || size.height() < 1) throw bad("사진 파일이 깨졌습니다. 다른 사진을 올려 주세요.");
         if (size.width() > MAX_SIDE || size.height() > MAX_SIDE || (long) size.width() * size.height() > MAX_PIXELS)
             throw bad("사진이 너무 큽니다. 가로·세로 " + MAX_SIDE + "픽셀 이하로 줄여 올려 주세요.");
+        scanner.check(bytes);   // 악성코드 (검사기를 켠 서버만)
         // 위치(GPS)·기기 정보 같은 메타데이터를 빼고 저장 (그림은 그대로)
         byte[] clean = ImageMeta.strip(bytes, ext);
         if (clean == null) throw bad("사진 파일이 깨졌습니다. 다른 사진을 올려 주세요.");

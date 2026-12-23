@@ -7,6 +7,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -66,6 +67,30 @@ public class AdminAuthController {
     public ResponseEntity<?> otp(@Valid @RequestBody OtpRequest req, HttpServletRequest http, HttpServletResponse res) {
         AdminAuthService.Pending[] out = new AdminAuthService.Pending[1];
         return reply(auth.verifyOtp(pending(http), req.code(), ClientInfo.ip(http), out), out[0], http, res);
+    }
+
+    public record RecoveryRequest(@NotBlank(message = "복구 코드를 입력해 주세요.") @Size(max = 60, message = "복구 코드가 너무 깁니다.") String code) {
+    }
+
+    /** 인증 앱을 못 쓸 때: 6자리 대신 복구 코드 → 새 인증 앱 등록 단계로 */
+    @PostMapping("/recovery")
+    public ResponseEntity<?> recovery(@Valid @RequestBody RecoveryRequest req, HttpServletRequest http, HttpServletResponse res) {
+        AdminAuthService.Pending[] out = new AdminAuthService.Pending[1];
+        return reply(auth.useRecoveryCode(pending(http), req.code(), ClientInfo.ip(http), out), out[0], http, res);
+    }
+
+    /** 내 복구 코드를 만든 때 (없으면 null). 코드 자체는 다시 못 봄 */
+    @GetMapping("/recovery-code")
+    public Map<String, Object> recoveryCode(@AuthenticationPrincipal LoginAdmin a) {
+        Map<String, Object> body = new java.util.HashMap<>();
+        body.put("createdAt", admins.recoveryCodeAt(a.adminId()));
+        return body;
+    }
+
+    @StepUp
+    @PostMapping("/recovery-code")
+    public Map<String, String> newRecoveryCode(@AuthenticationPrincipal LoginAdmin a, HttpServletRequest http) {
+        return Map.of("code", auth.newRecoveryCode(a, ClientInfo.ip(http)));
     }
 
     /** 임시 비밀번호로 들어온 관리자가 새 비밀번호를 정함 (로그인 마지막 단계) */

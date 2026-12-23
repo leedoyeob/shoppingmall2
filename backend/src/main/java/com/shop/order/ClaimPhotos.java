@@ -2,6 +2,7 @@ package com.shop.order;
 
 import com.shop.common.AppException;
 import com.shop.common.ImageStore;
+import com.shop.common.VirusScanner;
 import com.shop.config.ShopProperties;
 import jakarta.servlet.http.HttpSession;
 import org.springframework.http.HttpStatus;
@@ -28,8 +29,8 @@ public class ClaimPhotos {
 
     private final ImageStore store;
 
-    public ClaimPhotos(ShopProperties props) throws IOException {
-        this.store = new ImageStore(Path.of(props.upload().dir(), "claims"), props.upload().maxBytes(), URL_PREFIX, "CLAIM_PHOTO");
+    public ClaimPhotos(ShopProperties props, VirusScanner scanner) throws IOException {
+        this.store = new ImageStore(Path.of(props.upload().dir(), "claims"), props.upload().maxBytes(), URL_PREFIX, "CLAIM_PHOTO", scanner);
     }
 
     public String save(HttpSession session, MultipartFile file) {

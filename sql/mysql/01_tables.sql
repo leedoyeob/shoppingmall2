@@ -12,6 +12,8 @@ CREATE TABLE ADMIN (
     OTP_SECRET_ENC                 VARCHAR(200)   COMMENT '인증앱키암호문 · 인증 앱에 넣은 비밀 키 (서버가 같은 6자리를 계산하려고)',
     OTP_ENABLED_AT                 DATETIME       COMMENT '인증앱등록일시 · 인증 앱 등록을 끝낸 때 (등록 중에 확인 번호까지 맞혀야 채움)',
     OTP_LAST_STEP                  BIGINT         COMMENT '인증앱마지막사용구간 · 마지막으로 맞힌 6자리의 30초 구간 번호 (같은 번호를 두 번 쓰지 못하게, 엿본 번호로 다시 들어오는 것을 막음)',
+    RECOVERY_CODE_HASH             VARCHAR(64)    COMMENT '복구코드해시 · 복구 코드를 되돌릴 수 없게 바꾼 값 (SHA-256, 코드는 만들 때 본인에게 한 번만 보여 줌)',
+    RECOVERY_CODE_AT               DATETIME       COMMENT '복구코드만든일시 · 복구 코드를 만든 때 (오래됐으면 새로 만들라고 안내하려고)',
     ADMIN_STATUS                   VARCHAR(10)    NOT NULL DEFAULT '재직' COMMENT '상태 · 재직·휴직·잠금·퇴사 (퇴사하면 권한을 자동으로 거둠)',
     LOGIN_FAIL_COUNT               INT            NOT NULL COMMENT '로그인실패횟수 · 연속으로 틀린 횟수 (5번이면 잠가서 남이 맞혀 보는 것을 막음)',
     LAST_LOGIN_AT                  DATETIME       COMMENT '마지막로그인일시 · 90일 넘게 안 쓴 계정을 정리하려고',

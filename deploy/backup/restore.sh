@@ -34,6 +34,9 @@ age -d -i "$KEY" "$base.sql.gz.age" | gunzip -t || { echo "복호화·압축 풀
 # 3) DB 되돌리기
 export MYSQL_PWD="$pw"
 mysql -h "$host" -uroot -e "DROP DATABASE IF EXISTS shop"
+# migrate.sh로 바꾼 트리거·프로시저는 migrator 이름으로 만들어져 있음 → 그 계정이 없으면 돌지 않음 (initdb/zzy_migrator.sql과 같게, 잠긴 채)
+mysql -h "$host" -uroot -e "CREATE USER IF NOT EXISTS 'migrator'@'localhost' ACCOUNT LOCK;
+  GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, DROP, INDEX, REFERENCES, TRIGGER, CREATE VIEW, SHOW VIEW, CREATE ROUTINE, ALTER ROUTINE, EXECUTE, EVENT, LOCK TABLES ON shop.* TO 'migrator'@'localhost'"
 age -d -i "$KEY" "$base.sql.gz.age" | gunzip | mysql -h "$host" -uroot --default-character-set=utf8mb4
 echo "DB 되돌림: $host ← $stamp"
 

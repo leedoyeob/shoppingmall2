@@ -136,7 +136,7 @@ public class GuestOrderController {
 
     @GetMapping("/orders/{orderNo}")
     public OrderService.OrderView detail(@PathVariable String orderNo, HttpServletRequest req) {
-        return orders.detail(owner(req, orderNo), orderNo);
+        return orders.detail(owner(req, orderNo), orderNo).masked();
     }
 
     @PostMapping("/orders/{orderNo}/pay")
@@ -170,7 +170,7 @@ public class GuestOrderController {
 
     @PostMapping("/orders/{orderNo}/return-request/preview")
     public ReturnService.Quote returnPreview(@PathVariable String orderNo, @Valid @RequestBody OrderController.ReturnBody b, HttpServletRequest req) {
-        return returns.preview(owner(req, orderNo), orderNo, b.toRequest());
+        return returns.preview(owner(req, orderNo), orderNo, b.toRequest()).masked();
     }
 
     @PostMapping("/orders/{orderNo}/return-request")

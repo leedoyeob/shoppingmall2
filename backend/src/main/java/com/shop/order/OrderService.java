@@ -340,6 +340,12 @@ public class OrderService {
                             DepositMapper.DepositInfo deposit,
                             /** 계좌로 돌려줄 환불이 있으면 (환불 계좌 1원 인증), 아니면 null */
                             RefundAccountService.Info refund) {
+
+        /** 비회원 조회용 (보안 기준서 6.8): 휴대폰 인증을 했어도 화면이 남에게 보일 수 있어 개인정보는 일부만. 금액·배송 상태는 그대로 */
+        OrderView masked() {
+            return new OrderView(head.masked(), lines, cancelable, claims.stream().map(ClaimMapper.ClaimView::masked).toList(), boxes, returns, confirm,
+                    deposit, refund);
+        }
     }
 
     public OrderView detail(Owner owner, String orderNo) {

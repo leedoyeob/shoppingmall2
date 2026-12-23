@@ -4,7 +4,7 @@
 
     <select id="lockForLogin" resultType="com.shop.admin.AdminMapper$AdminLoginRow">
         SELECT ADMIN_ID, ADMIN_NAME, PASSWORD_HASH, ADMIN_STATUS, ACCOUNT_TYPE, LOGIN_FAIL_COUNT,
-               PASSWORD_TEMP_YN, OTP_SECRET_ENC, OTP_ENABLED_AT, OTP_LAST_STEP
+               PASSWORD_TEMP_YN, OTP_SECRET_ENC, OTP_ENABLED_AT, OTP_LAST_STEP, RECOVERY_CODE_HASH
           FROM ADMIN WHERE ADMIN_ID = #{adminId} FOR UPDATE
     </select>
 
@@ -59,6 +59,19 @@
 
     <update id="setOtpStep">
         UPDATE ADMIN SET OTP_LAST_STEP = #{step}, UPDATED_BY = #{adminId} WHERE ADMIN_ID = #{adminId}
+    </update>
+
+    <update id="saveRecoveryCode">
+        UPDATE ADMIN SET RECOVERY_CODE_HASH = #{hash}, RECOVERY_CODE_AT = NOW(), UPDATED_BY = #{adminId} WHERE ADMIN_ID = #{adminId}
+    </update>
+
+    <select id="recoveryCodeAt" resultType="java.time.LocalDateTime">
+        SELECT RECOVERY_CODE_AT FROM ADMIN WHERE ADMIN_ID = #{adminId}
+    </select>
+
+    <update id="useRecoveryCode">
+        UPDATE ADMIN SET OTP_SECRET_ENC = NULL, OTP_ENABLED_AT = NULL, OTP_LAST_STEP = NULL, RECOVERY_CODE_HASH = NULL, RECOVERY_CODE_AT = NULL,
+               UPDATED_BY = #{adminId} WHERE ADMIN_ID = #{adminId}
     </update>
 
     <update id="changeOwnPassword">

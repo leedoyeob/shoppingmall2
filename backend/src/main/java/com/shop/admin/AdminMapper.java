@@ -12,7 +12,7 @@ public interface AdminMapper {
     AdminLoginRow lockForLogin(@Param("adminId") String adminId);
 
     record AdminLoginRow(String adminId, String adminName, String passwordHash, String adminStatus, String accountType, int loginFailCount,
-                         String passwordTempYn, String otpSecretEnc, java.time.LocalDateTime otpEnabledAt, Long otpLastStep) {
+                         String passwordTempYn, String otpSecretEnc, java.time.LocalDateTime otpEnabledAt, Long otpLastStep, String recoveryCodeHash) {
     }
 
     int setLoginFail(@Param("adminId") String adminId, @Param("count") int count);
@@ -48,6 +48,14 @@ public interface AdminMapper {
     int saveOtp(@Param("adminId") String adminId, @Param("secretEnc") String secretEnc, @Param("step") long step);
 
     int setOtpStep(@Param("adminId") String adminId, @Param("step") long step);
+
+    /** 복구 코드 (2026-12-23): 새로 만들면 예전 것은 못 씀 */
+    int saveRecoveryCode(@Param("adminId") String adminId, @Param("hash") String hash);
+
+    java.time.LocalDateTime recoveryCodeAt(@Param("adminId") String adminId);
+
+    /** 복구 코드를 씀: 인증 앱 등록과 그 코드를 같이 지움 → 바로 새 인증 앱 등록 */
+    int useRecoveryCode(@Param("adminId") String adminId);
 
     int changeOwnPassword(@Param("adminId") String adminId, @Param("hash") String hash);
 

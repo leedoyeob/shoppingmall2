@@ -47,7 +47,7 @@
     </update>
 
     <update id="resetOtp">
-        UPDATE ADMIN SET OTP_SECRET_ENC = NULL, OTP_ENABLED_AT = NULL, OTP_LAST_STEP = NULL, UPDATED_BY = #{by} WHERE ADMIN_ID = #{adminId}
+        UPDATE ADMIN SET OTP_SECRET_ENC = NULL, OTP_ENABLED_AT = NULL, OTP_LAST_STEP = NULL, RECOVERY_CODE_HASH = NULL, RECOVERY_CODE_AT = NULL, UPDATED_BY = #{by} WHERE ADMIN_ID = #{adminId}
     </update>
 
     <insert id="insertMenu">

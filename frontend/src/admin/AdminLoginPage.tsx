@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Navigate, useSearchParams } from 'react-router-dom'
 import QRCode from 'qrcode'
-import { adminLogin, adminOtp, adminTempPassword, type LoginStep } from '../api/admin'
+import { adminLogin, adminOtp, adminRecovery, adminTempPassword, type LoginStep } from '../api/admin'
 import { ApiFailure } from '../api/client'
 import { useAdmin } from './useAdmin'
 import { useDemo } from '../api/demo'
@@ -44,7 +44,7 @@ export default function AdminLoginPage() {
         </h1>
         {!pending && <PasswordStep busy={busy} onSubmit={(id, pw) => run(() => adminLogin(id, pw))} />}
         {pending && (pending.step === 'OTP' || pending.step === 'OTP_SETUP') && (
-          <OtpStep key={pending.step} p={pending} busy={busy} onSubmit={(code) => run(() => adminOtp(code))} />
+          <OtpStep key={pending.step} p={pending} busy={busy} onSubmit={(code) => run(() => adminOtp(code))} onRecovery={(code) => run(() => adminRecovery(code))} />
         )}
         {pending?.step === 'PASSWORD' && <NewPasswordStep p={pending} busy={busy} onSubmit={(pw) => run(() => adminTempPassword(pw))} />}
         {error && <p className="error">{error}</p>}
@@ -102,7 +102,8 @@ function PasswordStep({ busy, onSubmit }: { busy: boolean; onSubmit: (id: string
   )
 }
 
-function OtpStep({ p, busy, onSubmit }: { p: Pending; busy: boolean; onSubmit: (code: string) => void }) {
+function OtpStep({ p, busy, onSubmit, onRecovery }: { p: Pending; busy: boolean; onSubmit: (code: string) => void; onRecovery: (code: string) => void }) {
+  const [recovering, setRecovering] = useState(false)
   const [code, setCode] = useState('')
   const [qr, setQr] = useState<string | null>(null)
   const setup = p.step === 'OTP_SETUP'
@@ -110,6 +111,7 @@ function OtpStep({ p, busy, onSubmit }: { p: Pending; busy: boolean; onSubmit: (
     if (!setup || !p.otpauthUri) return
     QRCode.toDataURL(p.otpauthUri, { margin: 1, width: 200 }).then(setQr, () => setQr(null))
   }, [setup, p.otpauthUri])
+  if (recovering) return <RecoveryStep p={p} busy={busy} onSubmit={onRecovery} onBack={() => setRecovering(false)} />
   return (
     <form
       onSubmit={(e: FormEvent) => {
@@ -147,8 +149,44 @@ function OtpStep({ p, busy, onSubmit }: { p: Pending; busy: boolean; onSubmit: (
       <button type="submit" className="btn-block" disabled={busy || code.length !== 6}>
         {busy ? '확인하는 중…' : setup ? '등록하고 로그인' : '로그인'}
       </button>
-      <p className="muted small">휴대폰을 잃어버렸으면 '관리자' 권한이 있는 다른 관리자에게 인증 앱 초기화를 부탁하세요.</p>
+      {!setup && (
+        <p className="muted small">
+          인증 앱을 쓸 수 없나요?{' '}
+          <button type="button" className="link-btn" onClick={() => setRecovering(true)}>
+            복구 코드로 들어가기
+          </button>
+          . 복구 코드도 없으면 '관리자' 권한이 있는 다른 관리자에게 인증 앱 초기화를 부탁하세요.
+        </p>
+      )}
       {p.devCode && <p className="dev small">개발용: 지금 번호 {p.devCode}</p>}
+    </form>
+  )
+}
+
+/** 복구 코드 한 번 → 예전 인증 앱은 지워지고 새로 등록 */
+function RecoveryStep({ p, busy, onSubmit, onBack }: { p: Pending; busy: boolean; onSubmit: (code: string) => void; onBack: () => void }) {
+  const [code, setCode] = useState('')
+  return (
+    <form
+      onSubmit={(e: FormEvent) => {
+        e.preventDefault()
+        onSubmit(code)
+      }}
+    >
+      <p>
+        <b>{p.adminName}</b>님, 적어 둔 복구 코드를 넣어 주세요.
+      </p>
+      <label>
+        복구 코드
+        <input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} maxLength={60} autoComplete="off" autoFocus placeholder="ABCDE-ABCDE-ABCDE-ABCDE" />
+      </label>
+      <button type="submit" className="btn-block" disabled={busy || code.replace(/[^A-Z2-7]/g, '').length !== 20}>
+        {busy ? '확인하는 중…' : '확인하고 새 인증 앱 등록'}
+      </button>
+      <p className="muted small">한 번 쓴 복구 코드는 다시 쓸 수 없고, 예전 인증 앱 번호도 더는 맞지 않습니다.</p>
+      <button type="button" className="line-btn" onClick={onBack}>
+        인증 앱 번호로 하기
+      </button>
     </form>
   )
 }

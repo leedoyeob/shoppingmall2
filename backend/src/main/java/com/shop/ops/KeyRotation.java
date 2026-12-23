@@ -2,7 +2,10 @@ package com.shop.ops;
 
 import com.shop.common.FieldCrypto;
 
+import java.io.IOException;
 import java.io.PrintStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
@@ -10,6 +13,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -100,6 +104,22 @@ public final class KeyRotation {
             out.println("멈춤 (아무것도 안 바뀜): " + e.getMessage());
             return FAILED;
         }
+    }
+
+    /** 환경 변수 + 없는 것은 /run/secrets 파일 (배포에서는 비밀값을 환경 변수로 안 줌) */
+    public static Map<String, String> environment() {
+        Map<String, String> env = new HashMap<>(System.getenv());
+        for (String name : List.of("DB_PASSWORD", "SHOP_CRYPTO_KEY")) {
+            Path file = Path.of("/run/secrets", name);
+            if (env.getOrDefault(name, "").isBlank() && Files.isReadable(file)) {
+                try {
+                    env.put(name, Files.readString(file).strip());
+                } catch (IOException e) {
+                    throw new IllegalStateException(file + " 을 못 읽음", e);
+                }
+            }
+        }
+        return env;
     }
 
     private static String need(Map<String, String> env, String name) {

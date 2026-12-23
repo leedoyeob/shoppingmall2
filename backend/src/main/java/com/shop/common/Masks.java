@@ -20,6 +20,13 @@ public final class Masks {
         return p.length == 3 ? p[0] + "-" + "*".repeat(p[1].length()) + "-" + p[2] : "***";
     }
 
+    /** 서울 강남구 테헤란로 1 101호 → 서울 강남구 *** (어느 지역인지까지만) */
+    public static String address(String s) {
+        if (s == null || s.isBlank()) return s;
+        String[] p = s.trim().split("\\s+");
+        return p.length < 3 ? p[0] + " ***" : p[0] + " " + p[1] + " ***";
+    }
+
     /** abcdef@shop.com → ab****@shop.com */
     public static String email(String s) {
         if (s == null) return null;

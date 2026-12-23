@@ -2,6 +2,7 @@ package com.shop.review;
 
 import com.shop.common.AppException;
 import com.shop.common.ImageStore;
+import com.shop.common.VirusScanner;
 import com.shop.config.ShopProperties;
 import jakarta.servlet.http.HttpSession;
 import org.springframework.http.HttpStatus;
@@ -27,8 +28,8 @@ public class ReviewPhotos {
 
     private final ImageStore store;
 
-    public ReviewPhotos(ShopProperties props) throws IOException {
-        this.store = new ImageStore(Path.of(props.upload().dir(), "reviews"), props.upload().maxBytes(), URL_PREFIX, "REVIEW_PHOTO");
+    public ReviewPhotos(ShopProperties props, VirusScanner scanner) throws IOException {
+        this.store = new ImageStore(Path.of(props.upload().dir(), "reviews"), props.upload().maxBytes(), URL_PREFIX, "REVIEW_PHOTO", scanner);
     }
 
     /** 저장하고 주소를 돌려줌 */
