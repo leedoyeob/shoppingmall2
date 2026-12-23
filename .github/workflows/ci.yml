@@ -103,6 +103,9 @@ jobs:
         working-directory: backend
         run: sh ./mvnw -B -ntp test
 
+      - name: 암호화 키 교체 시험 (쓰고 버리는 DB에서 성공·멈춤·되돌리기)
+        run: bash tests/mysql/key_rotation.sh
+
       - name: 백엔드 띄우기 (local 프로필)
         working-directory: backend
         run: |

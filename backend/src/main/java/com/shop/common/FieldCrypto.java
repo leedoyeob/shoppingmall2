@@ -1,6 +1,7 @@
 package com.shop.common;
 
 import com.shop.config.ShopProperties;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import javax.crypto.Cipher;
@@ -27,8 +28,13 @@ public class FieldCrypto {
     private final SecretKeySpec hmacKey;
     private final SecureRandom random = new SecureRandom();
 
+    @Autowired
     public FieldCrypto(ShopProperties props) {
-        String b64 = props.crypto() == null ? null : props.crypto().key();
+        this(props.crypto() == null ? null : props.crypto().key());
+    }
+
+    /** 키를 직접 (키 교체 도구 com.shop.ops.KeyRotation이 옛 키·새 키 둘을 씀) */
+    public FieldCrypto(String b64) {
         if (b64 == null || b64.isBlank()) {
             throw new IllegalStateException("shop.crypto.key (환경 변수 SHOP_CRYPTO_KEY)가 없습니다. Base64 32바이트 키를 넣어 주세요.");
         }

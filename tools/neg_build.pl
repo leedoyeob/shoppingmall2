@@ -42,7 +42,7 @@ BEGIN
     WHILE v_case < v_max DO
         SET v_case = v_case + 1; SET v_res = 'OK'; SET v_no = 0;
         SELECT MAX(CASE_ID), MAX(DESCR), MAX(EXPECT), COUNT(STMT) INTO v_id, v_desc, v_exp, v_cnt FROM NEG_CASE WHERE CASE_NO = v_case;
-        SET @load_mode = 0, @delivery_load = 0, @admin_id = '$adm', @access_ip = '$ip', @stats_now = NULL;
+        SET @load_mode = 0, @delivery_load = 0, @key_rotation = 0, @admin_id = '$adm', @access_ip = '$ip', @stats_now = NULL;
         START TRANSACTION;
         SET v_seq = 0;
         stmts: WHILE v_seq < v_cnt DO

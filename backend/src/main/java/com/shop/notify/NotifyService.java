@@ -41,7 +41,8 @@ public class NotifyService {
             Map.entry("쿠폰발급", List.of("쿠폰명")),
             Map.entry("적립금소멸예정", List.of("만료일", "금액")),
             Map.entry("휴면예정", List.of("휴면예정일")),
-            Map.entry("새기기로그인", List.of("일시", "기기", "접속IP")));
+            Map.entry("새기기로그인", List.of("일시", "기기", "접속IP")),
+            Map.entry("관리자낯선곳로그인", List.of("일시", "접속IP")));
     static final int MAX_RETRY = 3;
     private static final Pattern VAR = Pattern.compile("#\\{([^}]+)}");
 
@@ -127,6 +128,14 @@ public class NotifyService {
                 }
             }
         }
+        NotifyMapper.Template adminLogin = tpl.get("관리자낯선곳로그인");
+        if (adminLogin != null) {
+            for (var l : mapper.newPlaceAdminLogins(prefix(adminLogin), since)) {
+                NotifyMapper.Event e = new NotifyMapper.Event("관리자낯선곳로그인", l.keyTail(), null, null, null, null, l.phone(),
+                        null, null, null, l.at(), l.ip(), null, null);
+                if (insertFor(adminLogin, e, null, l.adminId())) n++;
+            }
+        }
         return n;
     }
 
@@ -140,7 +149,7 @@ public class NotifyService {
         for (var c : mapper.issuedCoupons(prefix(t), since, t.channel())) {
             NotifyMapper.Event e = new NotifyMapper.Event("쿠폰발급", c.keyTail(), null, c.memberId(), null, null, c.phone(),
                     null, null, null, c.couponName(), null, null, null);
-            if (insertFor(t, e, c.memberCouponId())) n++;
+            if (insertFor(t, e, c.memberCouponId(), null)) n++;
         }
         return n;
     }
@@ -158,10 +167,10 @@ public class NotifyService {
     }
 
     private boolean insertFor(NotifyMapper.Template t, NotifyMapper.Event e) {
-        return insertFor(t, e, null);
+        return insertFor(t, e, null, null);
     }
 
-    private boolean insertFor(NotifyMapper.Template t, NotifyMapper.Event e, Long memberCouponId) {
+    private boolean insertFor(NotifyMapper.Template t, NotifyMapper.Event e, Long memberCouponId, String receiverAdminId) {
         String phone = null;
         String email = null;
         if ("이메일".equals(t.channel())) {
@@ -175,7 +184,7 @@ public class NotifyService {
         String title = t.title() == null ? null : fill(t.title(), e);
         try {
             return mapper.insert(new NotifyMapper.NewNotification(t.templateCode(), prefix(t) + e.keyTail(), null, 0, e.memberId(), e.guestId(),
-                    phone, email, e.orderNo(), e.dispatchId(), e.claimId(), e.interestId(), memberCouponId, title, body, null)) == 1;
+                    phone, email, e.orderNo(), e.dispatchId(), e.claimId(), e.interestId(), memberCouponId, title, body, null, receiverAdminId)) == 1;
         } catch (DuplicateKeyException dup) {
             return false;   // 다른 서버·차례가 먼저 만듦
         } catch (RuntimeException ex) {
@@ -282,17 +291,19 @@ public class NotifyService {
         String key = root + "#R" + (f.retryNo() + 1);
         try {
             mapper.insert(new NotifyMapper.NewNotification(f.templateCode(), key, f.notificationId(), f.retryNo() + 1, f.memberId(), f.guestId(),
-                    phone, f.email(), f.orderNo(), f.dispatchId(), f.claimId(), f.interestId(), f.memberCouponId(), f.title(), f.body(), adminId));
+                    phone, f.email(), f.orderNo(), f.dispatchId(), f.claimId(), f.interestId(), f.memberCouponId(), f.title(), f.body(), adminId,
+                    f.receiverAdminId()));
             return key;
         } catch (DuplicateKeyException dup) {
             return null;
         }
     }
 
-    /** 관리자 수동 재발송에 쓸 지금 번호: 주문 알림은 주문자 번호, 아니면 회원 번호, 둘 다 없으면 보낸 번호 */
+    /** 관리자 수동 재발송에 쓸 지금 번호: 주문 알림은 주문자 번호, 아니면 회원·관리자 번호, 다 없으면 보낸 번호 */
     String currentPhone(NotifyMapper.Failed f) {
         if (f.ordererPhoneEnc() != null) return crypto.decrypt(f.ordererPhoneEnc());
         if (f.memberPhone() != null) return f.memberPhone();
+        if (f.adminPhone() != null) return f.adminPhone();
         return f.phone();
     }
 }

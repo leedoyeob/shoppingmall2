@@ -20,4 +20,6 @@ INSERT INTO NOTIFICATION_TEMPLATE (TEMPLATE_CODE, EVENT_TYPE, CHANNEL, MESSAGE_K
 INSERT INTO NOTIFICATION_TEMPLATE (TEMPLATE_CODE, EVENT_TYPE, CHANNEL, MESSAGE_KIND, TITLE, BODY, KAKAO_TEMPLATE_CODE, USE_YN) VALUES ('NEW_LOGIN_SMS', '새기기로그인', 'SMS', '정보성', NULL, '[쇼핑몰] #{일시} 새 기기(#{기기}, #{접속IP})에서 로그인했습니다. 본인이 아니면 바로 비밀번호를 바꿔 주세요.', NULL, 'Y');
 INSERT INTO NOTIFICATION_TEMPLATE (TEMPLATE_CODE, EVENT_TYPE, CHANNEL, MESSAGE_KIND, TITLE, BODY, KAKAO_TEMPLATE_CODE, USE_YN) VALUES ('NEW_LOGIN_EMAIL', '새기기로그인', '이메일', '정보성', '[쇼핑몰] 새 기기에서 로그인했습니다', '#{일시}에 새 기기(#{기기}, 접속 위치 #{접속IP})에서 로그인했습니다. 본인이 맞으면 이 메일은 지워도 됩니다. 본인이 아니면 바로 비밀번호를 바꾸고 고객센터에 알려 주세요.', NULL, 'Y');
 INSERT INTO NOTIFICATION_TEMPLATE (TEMPLATE_CODE, EVENT_TYPE, CHANNEL, MESSAGE_KIND, TITLE, BODY, KAKAO_TEMPLATE_CODE, USE_YN) VALUES ('AD_SMS', '광고', 'SMS', '광고성', NULL, '(광고) #{내용} 수신거부 080-000-0000', NULL, 'Y');
+-- 관리자 낯선 곳 로그인 (2026-12-23, 보안 기준서 3.2): 최근 90일에 안 쓰던 곳(IP 대역)에서 관리자로 로그인하면 그 관리자 휴대폰으로
+INSERT INTO NOTIFICATION_TEMPLATE (TEMPLATE_CODE, EVENT_TYPE, CHANNEL, MESSAGE_KIND, TITLE, BODY, KAKAO_TEMPLATE_CODE, USE_YN) VALUES ('ADMIN_NEW_PLACE_SMS', '관리자낯선곳로그인', 'SMS', '정보성', NULL, '[쇼핑몰 관리자] #{일시} 처음 보는 곳(#{접속IP})에서 로그인했습니다. 본인이 아니면 바로 다른 관리자에게 계정 잠금을 요청하세요.', NULL, 'Y');
 COMMIT;

@@ -191,6 +191,19 @@
          ORDER BY L.LOGIN_HISTORY_ID LIMIT 500
     </select>
 
+    <!-- 관리자낯선곳로그인 (문자, 2026-12-23): 로그인 때 AdminAuthService가 작업 기록에 '로그인위치·낯선IP'로 남긴 것. 휴대폰이 등록된 관리자만.
+         로그인 뒤 바로 잠겼어도 본인은 알아야 하므로 퇴사만 뺌. v1 일시 · v2 접속IP(끝자리 가림). 키 = 관리자기록ID -->
+    <select id="newPlaceAdminLogins" resultType="com.shop.notify.NotifyMapper$AdminLogin">
+        SELECT CAST(L.ADMIN_LOG_ID AS CHAR), A.ADMIN_ID, A.ADMIN_PHONE, DATE_FORMAT(L.OCCURRED_AT, '%Y.%m.%d %H:%i'),
+               CASE WHEN L.ACCESS_IP LIKE '%.%.%.%' THEN CONCAT(SUBSTRING_INDEX(L.ACCESS_IP, '.', 3), '.*') ELSE IFNULL(L.ACCESS_IP, '알 수 없음') END
+          FROM ADMIN_LOG L
+          JOIN ADMIN A ON A.ADMIN_ID = L.ADMIN_ID
+         WHERE L.OCCURRED_AT &gt;= #{since} AND L.LOG_TYPE = '로그인' AND L.TARGET_TYPE = '로그인위치' AND L.TARGET_KEY = '낯선IP'
+           AND A.ADMIN_PHONE IS NOT NULL AND A.ADMIN_STATUS &lt;&gt; '퇴사'
+           AND NOT EXISTS (SELECT 1 FROM NOTIFICATION N WHERE N.SEND_REQUEST_KEY = CONCAT(#{prefix}, L.ADMIN_LOG_ID))
+         ORDER BY L.ADMIN_LOG_ID LIMIT 200
+    </select>
+
     <update id="markDormantNoticed">
         UPDATE MEMBER SET DORMANT_NOTICE_AT = NOW(), UPDATED_BY = 'SYSTEM' WHERE MEMBER_ID = #{memberId} AND MEMBER_STATUS = '정상'
     </update>
@@ -211,10 +224,10 @@
 
     <insert id="insert">
         INSERT INTO NOTIFICATION (TEMPLATE_CODE, SEND_REQUEST_KEY, RETRY_OF_ID, RETRY_NO, MEMBER_ID, GUEST_ID, RECEIVER_PHONE, RECEIVER_EMAIL,
-                                  ORDER_NO, DISPATCH_ID, CLAIM_ID, INTEREST_ID, MEMBER_COUPON_ID, SENT_TITLE, SENT_BODY, SEND_STATUS, REQUESTED_AT, ADMIN_ID,
+                                  ORDER_NO, DISPATCH_ID, CLAIM_ID, INTEREST_ID, MEMBER_COUPON_ID, SENT_TITLE, SENT_BODY, SEND_STATUS, REQUESTED_AT, ADMIN_ID, RECEIVER_ADMIN_ID,
                                   CREATED_BY, UPDATED_BY)
         VALUES (#{n.templateCode}, #{n.requestKey}, #{n.retryOfId}, #{n.retryNo}, #{n.memberId}, #{n.guestId}, #{n.phone}, #{n.email},
-                #{n.orderNo}, #{n.dispatchId}, #{n.claimId}, #{n.interestId}, #{n.memberCouponId}, #{n.title}, #{n.body}, '요청', NOW(), #{n.adminId},
+                #{n.orderNo}, #{n.dispatchId}, #{n.claimId}, #{n.interestId}, #{n.memberCouponId}, #{n.title}, #{n.body}, '요청', NOW(), #{n.adminId}, #{n.receiverAdminId},
                 IFNULL(#{n.adminId}, 'SYSTEM'), IFNULL(#{n.adminId}, 'SYSTEM'))
     </insert>
 
@@ -261,7 +274,8 @@
                N.ORDER_NO, N.DISPATCH_ID, N.CLAIM_ID, N.INTEREST_ID, N.MEMBER_COUPON_ID, N.SENT_TITLE, N.SENT_BODY, N.FAIL_KIND, N.COMPLETED_AT,
                EXISTS (SELECT 1 FROM NOTIFICATION R WHERE R.RETRY_OF_ID = N.NOTIFICATION_ID),
                (SELECT O.ORDERER_PHONE_ENC FROM ORDERS O WHERE O.ORDER_NO = N.ORDER_NO),
-               (SELECT M.MEMBER_PHONE FROM MEMBER M WHERE M.MEMBER_ID = N.MEMBER_ID)
+               (SELECT M.MEMBER_PHONE FROM MEMBER M WHERE M.MEMBER_ID = N.MEMBER_ID),
+               N.RECEIVER_ADMIN_ID, (SELECT A.ADMIN_PHONE FROM ADMIN A WHERE A.ADMIN_ID = N.RECEIVER_ADMIN_ID)
           FROM NOTIFICATION N
     </sql>
 
@@ -339,7 +353,7 @@
         <where>
             <if test="f.status != null">AND N.SEND_STATUS = #{f.status}</if>
             <if test="f.eventType != null">AND T.EVENT_TYPE = #{f.eventType}</if>
-            <if test="f.q != null">AND (N.ORDER_NO = #{f.q} OR N.RECEIVER_PHONE = #{f.q}
+            <if test="f.q != null">AND (N.ORDER_NO = #{f.q} OR N.RECEIVER_PHONE = #{f.q} OR N.RECEIVER_ADMIN_ID = #{f.q}
                                      OR N.MEMBER_ID = (SELECT M2.MEMBER_ID FROM MEMBER M2 WHERE M2.LOGIN_ID = #{f.q}))</if>
         </where>
     </sql>
@@ -349,7 +363,7 @@
                CASE WHEN N.RECEIVER_PHONE IS NULL OR N.RECEIVER_PHONE = '(파기)' THEN N.RECEIVER_PHONE
                     ELSE CONCAT(SUBSTRING_INDEX(N.RECEIVER_PHONE, '-', 1), '-****-', SUBSTRING_INDEX(N.RECEIVER_PHONE, '-', -1)) END,
                N.ORDER_NO, N.SENT_BODY, N.REQUESTED_AT, N.ACCEPTED_AT, N.COMPLETED_AT, N.FAIL_KIND, N.FAIL_REASON, N.ADMIN_ID,
-               EXISTS (SELECT 1 FROM NOTIFICATION R WHERE R.RETRY_OF_ID = N.NOTIFICATION_ID)
+               EXISTS (SELECT 1 FROM NOTIFICATION R WHERE R.RETRY_OF_ID = N.NOTIFICATION_ID), N.RECEIVER_ADMIN_ID
           FROM NOTIFICATION N
           JOIN NOTIFICATION_TEMPLATE T ON T.TEMPLATE_CODE = N.TEMPLATE_CODE
           LEFT JOIN MEMBER M ON M.MEMBER_ID = N.MEMBER_ID
@@ -385,6 +399,6 @@
                (SELECT COUNT(*) FROM NOTIFICATION N WHERE N.TEMPLATE_CODE = T.TEMPLATE_CODE AND N.SEND_STATUS = '실패' AND N.REQUESTED_AT &gt;= NOW() - INTERVAL 30 DAY)
           FROM NOTIFICATION_TEMPLATE T
          ORDER BY T.USE_YN DESC, FIELD(T.EVENT_TYPE, '주문접수', '입금안내', '결제완료', '발송', '배송완료', '배송지연', '배송문제', '주문취소',
-                  '교환반품접수', '환불완료', '재입고', '쿠폰발급', '적립금소멸예정', '휴면예정', '광고'), T.CHANNEL
+                  '교환반품접수', '환불완료', '재입고', '쿠폰발급', '적립금소멸예정', '휴면예정', '새기기로그인', '관리자낯선곳로그인', '광고'), T.CHANNEL
     </select>
 </mapper>

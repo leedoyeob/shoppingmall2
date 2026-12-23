@@ -77,6 +77,16 @@ same "관리자 권한 없는 사람(admin01)에게는 경보 없음" 0 "$(print
 check "작업 기록에서 낯선IP로 찾기" 200 "\"adminId\":\"$NEW\"" "$(call "$J2" GET "/api/admin/logs?type=%EB%A1%9C%EA%B7%B8%EC%9D%B8&q=%EB%82%AF%EC%84%A0IP")"
 same "admin02 본인 목록에 $NEW 없음" 0 "$(call "$J2" GET /api/admin/auth/new-place-logins | grep -c "$NEW")"
 
+echo "── 낯선 곳 로그인 문자 (2026-12-23)"
+AN() { SQL "SELECT $1 FROM NOTIFICATION WHERE RECEIVER_ADMIN_ID = '$NEW'"; }
+call "$J2" POST /api/dev/jobs/notify > /dev/null
+same "본인 휴대폰으로 문자 1건" "1|010-0000-1234|ADMIN_NEW_PLACE_SMS" "$(AN "CONCAT(COUNT(*), '|', MAX(RECEIVER_PHONE), '|', MAX(TEMPLATE_CODE))")"
+same "문구: 처음 보는 곳·할 일, 채울 자리 안 남음" 1 "$(AN "SUM(SENT_BODY LIKE '%처음 보는 곳(%잠금을 요청%' AND SENT_BODY NOT LIKE '%#{%')")"
+call "$J2" POST /api/dev/jobs/notify > /dev/null
+same "작업이 또 돌아도 한 번만" 1 "$(AN "COUNT(*)")"
+same "휴대폰 없는 관리자에게는 만들지 않음" 0 "$(SQL "SELECT COUNT(*) FROM NOTIFICATION N JOIN ADMIN A ON A.ADMIN_ID = N.RECEIVER_ADMIN_ID WHERE A.ADMIN_PHONE IS NULL")"
+check "알림 화면: 받는 관리자로 찾기" 200 "\"receiverAdminId\":\"$NEW\"" "$(call "$J2" GET "/api/admin/notifications?q=$NEW")"
+
 echo "── 권한·상태 바꾸면 로그인돼 있던 세션에 바로 반영"
 check "권한 바꾸기 이유 없음" 400 'REASON' "$(call "$J2" PUT /api/admin/admins/$NEW/menus '{"menus":{"주문":"조회","상품":"조회"}}')"
 check "권한 바꾸기 (상품 조회 추가)" 204 '' "$(call "$J2" PUT /api/admin/admins/$NEW/menus '{"menus":{"주문":"조회","상품":"조회"},"reason":"상품 문의 담당"}')"

@@ -39,9 +39,10 @@ export const cancelRestock = (interestId: number) => api<void>(`/restock/${inter
 // ── 관리자 ──
 
 export const SEND_STATUSES = ['요청', '확인필요', '접수', '성공', '실패'] as const
-export const EVENTS = ['결제완료', '발송', '배송완료', '주문취소', '환불완료', '교환반품접수', '재입고', '쿠폰발급', '입금안내', '배송지연', '배송문제'] as const
+export const EVENTS = ['결제완료', '발송', '배송완료', '주문취소', '환불완료', '교환반품접수', '재입고', '쿠폰발급', '입금안내', '배송지연', '배송문제', '새기기로그인', '관리자낯선곳로그인'] as const
 
 export type AdminNotification = {
+  receiverAdminId: string | null
   notificationId: number
   templateCode: string
   eventType: string

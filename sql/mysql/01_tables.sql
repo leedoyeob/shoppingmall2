@@ -1524,6 +1524,7 @@ CREATE TABLE NOTIFICATION (
     RETRY_NO                       INT            NOT NULL DEFAULT 0 COMMENT '재시도횟수 · 몇 번째 다시 보낸 것인지 (처음 0, 최대 3번)',
     MEMBER_ID                      BIGINT         COMMENT '회원ID · 받는 회원',
     GUEST_ID                       BIGINT         COMMENT '비회원ID · 받는 비회원 (비회원 주문 알림)',
+    RECEIVER_ADMIN_ID              VARCHAR(50)    COMMENT '받는관리자ID · 받는 관리자 (관리자 계정 보안 알림)',
     RECEIVER_PHONE                 VARCHAR(20)    COMMENT '받는번호 · 보낸 때의 번호 (회원이 번호를 바꿔도 누구에게 보냈는지 남김)',
     RECEIVER_EMAIL                 VARCHAR(100)   COMMENT '받는이메일 · 보낸 때의 이메일 주소',
     ORDER_NO                       VARCHAR(20)    COMMENT '주문번호 · 어느 주문 때문에 보낸 알림인지',

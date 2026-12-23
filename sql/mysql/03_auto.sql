@@ -455,8 +455,9 @@ FOR EACH ROW
 main: BEGIN
     
     
-    IF OLD.VERIFY_STATUS = '인증완료' AND ((NOT (OLD.BANK_CODE <=> NEW.BANK_CODE)) OR (NOT (OLD.ACCOUNT_HASH <=> NEW.ACCOUNT_HASH))
-       OR (NOT (OLD.ACCOUNT_NO_ENC <=> NEW.ACCOUNT_NO_ENC)) OR (NOT (OLD.INPUT_HOLDER_NAME <=> NEW.INPUT_HOLDER_NAME))
+    -- 암호화 키 교체(@key_rotation = 1, com.shop.ops.KeyRotation만 켬) 때는 암호문·검색값 두 칸만 바뀌어도 됨 (같은 번호를 새 키로 다시 암호화)
+    IF OLD.VERIFY_STATUS = '인증완료' AND ((NOT (OLD.BANK_CODE <=> NEW.BANK_CODE)) OR (IFNULL(@key_rotation, 0) <> 1 AND NOT (OLD.ACCOUNT_HASH <=> NEW.ACCOUNT_HASH))
+       OR (NOT (OLD.ACCOUNT_NO_ENC <=> NEW.ACCOUNT_NO_ENC) AND NOT (IFNULL(@key_rotation, 0) = 1 AND NEW.ACCOUNT_NO_ENC LIKE 'enc:v1:%')) OR (NOT (OLD.INPUT_HOLDER_NAME <=> NEW.INPUT_HOLDER_NAME))
        OR (NOT (OLD.VERIFIED_HOLDER_NAME <=> NEW.VERIFIED_HOLDER_NAME)) OR (NOT (OLD.MEMBER_ID <=> NEW.MEMBER_ID)) OR (NOT (OLD.GUEST_ID <=> NEW.GUEST_ID))
        OR (NOT (OLD.ORDER_NO <=> NEW.ORDER_NO)) OR (NOT (OLD.PAYMENT_CANCEL_ID <=> NEW.PAYMENT_CANCEL_ID))) THEN
         SET @err_msg = IFNULL(SUBSTRING('-20313 ' || ('TRG_AVR_LOCK 인증완료된 계좌 정보는 바꾸지 않음 (계좌가 바뀌면 새 요청으로 다시 인증)'), 1, 128), '-20313 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
@@ -4107,8 +4108,9 @@ main: BEGIN
        OR (v_event = '교환반품접수' AND NEW.CLAIM_ID IS NULL)
        OR (v_event = '재입고' AND (NEW.INTEREST_ID IS NULL OR NEW.MEMBER_ID IS NULL))
        OR (v_event = '쿠폰발급' AND (NEW.MEMBER_COUPON_ID IS NULL OR NEW.MEMBER_ID IS NULL))
-       OR (v_event IN ('적립금소멸예정', '휴면예정', '새기기로그인') AND NEW.MEMBER_ID IS NULL) THEN
-        SET @err_msg = IFNULL(SUBSTRING('-20524 ' || ('TRG_NOTI_RULES ' || IFNULL(v_event, '') || ' 알림에 필요한 연결 칸(주문·발송·신청·관심상품·쿠폰·회원)이 없음'), 1, 128), '-20524 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+       OR (v_event IN ('적립금소멸예정', '휴면예정', '새기기로그인') AND NEW.MEMBER_ID IS NULL)
+       OR ((v_event = '관리자낯선곳로그인') <> (NEW.RECEIVER_ADMIN_ID IS NOT NULL)) THEN
+        SET @err_msg = IFNULL(SUBSTRING('-20524 ' || ('TRG_NOTI_RULES ' || IFNULL(v_event, '') || ' 알림에 필요한 연결 칸(주문·발송·신청·관심상품·쿠폰·회원·받는 관리자)이 없거나 맞지 않음'), 1, 128), '-20524 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
     END IF;
     
     IF NEW.ORDER_NO IS NOT NULL THEN SELECT MEMBER_ID, GUEST_ID INTO v_mem, v_guest FROM ORDERS WHERE ORDER_NO = NEW.ORDER_NO;
@@ -4142,7 +4144,8 @@ main: BEGIN
     END IF;
     IF 1 AND NEW.RETRY_OF_ID IS NOT NULL THEN
         SELECT COUNT(*), MAX(SEND_STATUS), MAX(FAIL_KIND), MAX(RETRY_NO) INTO v_n, v_pstatus, v_pkind, v_pno FROM NOTIFICATION
-         WHERE NOTIFICATION_ID = NEW.RETRY_OF_ID AND TEMPLATE_CODE = NEW.TEMPLATE_CODE AND IFNULL(MEMBER_ID, -1) = IFNULL(NEW.MEMBER_ID, -1) AND IFNULL(GUEST_ID, -1) = IFNULL(NEW.GUEST_ID, -1);
+         WHERE NOTIFICATION_ID = NEW.RETRY_OF_ID AND TEMPLATE_CODE = NEW.TEMPLATE_CODE AND IFNULL(MEMBER_ID, -1) = IFNULL(NEW.MEMBER_ID, -1) AND IFNULL(GUEST_ID, -1) = IFNULL(NEW.GUEST_ID, -1)
+           AND RECEIVER_ADMIN_ID <=> NEW.RECEIVER_ADMIN_ID;
         
         IF v_n = 0 OR v_pstatus <> '실패' OR NEW.RETRY_NO <> v_pno + 1 OR (v_pkind = '영구' AND NEW.ADMIN_ID IS NULL) THEN
             SET @err_msg = IFNULL(SUBSTRING('-20528 ' || ('TRG_NOTI_RULES 재시도는 같은 템플릿·받는 사람의 실패한 알림만, 차수 = 앞 + 1, 영구 실패는 관리자 수동 재발송만'), 1, 128), '-20528 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
@@ -4174,7 +4177,7 @@ main: BEGIN
     DECLARE v_pno DECIMAL(20,4);
     
     IF 1 AND OLD.SEND_STATUS IN ('성공', '실패') THEN
-        IF NOT ((OLD.SEND_STATUS <=> NEW.SEND_STATUS) AND (OLD.TEMPLATE_CODE <=> NEW.TEMPLATE_CODE) AND (OLD.GUEST_ID <=> NEW.GUEST_ID)
+        IF NOT ((OLD.SEND_STATUS <=> NEW.SEND_STATUS) AND (OLD.TEMPLATE_CODE <=> NEW.TEMPLATE_CODE) AND (OLD.GUEST_ID <=> NEW.GUEST_ID) AND (OLD.RECEIVER_ADMIN_ID <=> NEW.RECEIVER_ADMIN_ID)
                 AND (OLD.SEND_REQUEST_KEY <=> NEW.SEND_REQUEST_KEY) AND (CAST(OLD.RETRY_NO AS CHAR) <=> CAST(NEW.RETRY_NO AS CHAR)) AND (OLD.FAIL_KIND <=> NEW.FAIL_KIND)
                 AND (DATE_FORMAT(OLD.ACCEPTED_AT, '%Y%m%d%H%i%s') <=> DATE_FORMAT(NEW.ACCEPTED_AT, '%Y%m%d%H%i%s'))
                 AND (OLD.MEMBER_ID <=> NEW.MEMBER_ID) AND (OLD.ORDER_NO <=> NEW.ORDER_NO) AND (OLD.DISPATCH_ID <=> NEW.DISPATCH_ID)
@@ -4193,7 +4196,7 @@ main: BEGIN
              OR (OLD.SEND_STATUS = '확인필요' AND NEW.SEND_STATUS IN ('확인필요', '접수', '성공', '실패'))
              OR (OLD.SEND_STATUS = '접수'     AND NEW.SEND_STATUS IN ('접수', '성공', '실패')))
            OR NOT ((OLD.SEND_REQUEST_KEY <=> NEW.SEND_REQUEST_KEY) AND (OLD.TEMPLATE_CODE <=> NEW.TEMPLATE_CODE)
-                   AND (OLD.MEMBER_ID <=> NEW.MEMBER_ID) AND (OLD.GUEST_ID <=> NEW.GUEST_ID) AND (OLD.ORDER_NO <=> NEW.ORDER_NO)
+                   AND (OLD.MEMBER_ID <=> NEW.MEMBER_ID) AND (OLD.GUEST_ID <=> NEW.GUEST_ID) AND (OLD.RECEIVER_ADMIN_ID <=> NEW.RECEIVER_ADMIN_ID) AND (OLD.ORDER_NO <=> NEW.ORDER_NO)
                    AND (OLD.DISPATCH_ID <=> NEW.DISPATCH_ID) AND (OLD.CLAIM_ID <=> NEW.CLAIM_ID) AND (OLD.INTEREST_ID <=> NEW.INTEREST_ID)
                    AND (OLD.MEMBER_COUPON_ID <=> NEW.MEMBER_COUPON_ID) AND (OLD.RETRY_OF_ID <=> NEW.RETRY_OF_ID)
                    AND (CAST(OLD.RETRY_NO AS CHAR) <=> CAST(NEW.RETRY_NO AS CHAR)) AND (OLD.SENT_BODY <=> NEW.SENT_BODY) AND (OLD.SENT_TITLE <=> NEW.SENT_TITLE)
@@ -4211,8 +4214,9 @@ main: BEGIN
        OR (v_event = '교환반품접수' AND NEW.CLAIM_ID IS NULL)
        OR (v_event = '재입고' AND (NEW.INTEREST_ID IS NULL OR NEW.MEMBER_ID IS NULL))
        OR (v_event = '쿠폰발급' AND (NEW.MEMBER_COUPON_ID IS NULL OR NEW.MEMBER_ID IS NULL))
-       OR (v_event IN ('적립금소멸예정', '휴면예정', '새기기로그인') AND NEW.MEMBER_ID IS NULL) THEN
-        SET @err_msg = IFNULL(SUBSTRING('-20524 ' || ('TRG_NOTI_RULES ' || IFNULL(v_event, '') || ' 알림에 필요한 연결 칸(주문·발송·신청·관심상품·쿠폰·회원)이 없음'), 1, 128), '-20524 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+       OR (v_event IN ('적립금소멸예정', '휴면예정', '새기기로그인') AND NEW.MEMBER_ID IS NULL)
+       OR ((v_event = '관리자낯선곳로그인') <> (NEW.RECEIVER_ADMIN_ID IS NOT NULL)) THEN
+        SET @err_msg = IFNULL(SUBSTRING('-20524 ' || ('TRG_NOTI_RULES ' || IFNULL(v_event, '') || ' 알림에 필요한 연결 칸(주문·발송·신청·관심상품·쿠폰·회원·받는 관리자)이 없거나 맞지 않음'), 1, 128), '-20524 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
     END IF;
     
     IF NEW.ORDER_NO IS NOT NULL THEN SELECT MEMBER_ID, GUEST_ID INTO v_mem, v_guest FROM ORDERS WHERE ORDER_NO = NEW.ORDER_NO;
@@ -4246,7 +4250,8 @@ main: BEGIN
     END IF;
     IF 0 AND NEW.RETRY_OF_ID IS NOT NULL THEN
         SELECT COUNT(*), MAX(SEND_STATUS), MAX(FAIL_KIND), MAX(RETRY_NO) INTO v_n, v_pstatus, v_pkind, v_pno FROM NOTIFICATION
-         WHERE NOTIFICATION_ID = NEW.RETRY_OF_ID AND TEMPLATE_CODE = NEW.TEMPLATE_CODE AND IFNULL(MEMBER_ID, -1) = IFNULL(NEW.MEMBER_ID, -1) AND IFNULL(GUEST_ID, -1) = IFNULL(NEW.GUEST_ID, -1);
+         WHERE NOTIFICATION_ID = NEW.RETRY_OF_ID AND TEMPLATE_CODE = NEW.TEMPLATE_CODE AND IFNULL(MEMBER_ID, -1) = IFNULL(NEW.MEMBER_ID, -1) AND IFNULL(GUEST_ID, -1) = IFNULL(NEW.GUEST_ID, -1)
+           AND RECEIVER_ADMIN_ID <=> NEW.RECEIVER_ADMIN_ID;
         
         IF v_n = 0 OR v_pstatus <> '실패' OR NEW.RETRY_NO <> v_pno + 1 OR (v_pkind = '영구' AND NEW.ADMIN_ID IS NULL) THEN
             SET @err_msg = IFNULL(SUBSTRING('-20528 ' || ('TRG_NOTI_RULES 재시도는 같은 템플릿·받는 사람의 실패한 알림만, 차수 = 앞 + 1, 영구 실패는 관리자 수동 재발송만'), 1, 128), '-20528 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
@@ -4534,11 +4539,12 @@ main: BEGIN
     DECLARE EXIT HANDLER FOR NOT FOUND BEGIN  END;
     
     IF 0 THEN SET @err_msg = IFNULL(SUBSTRING('-20533 ' || ('TRG_RFA_RULES 환불계좌 스냅샷은 지우지 않음'), 1, 128), '-20533 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg; END IF;
+    -- 암호화 키 교체(@key_rotation = 1, com.shop.ops.KeyRotation만 켬) 때는 암호문·검색값 두 칸만 바뀌어도 됨 (같은 번호를 새 키로 다시 암호화)
     IF 1 THEN
         IF NOT ((OLD.PAYMENT_CANCEL_ID <=> NEW.PAYMENT_CANCEL_ID) AND (OLD.ACCOUNT_VERIFY_ID <=> NEW.ACCOUNT_VERIFY_ID) AND (OLD.MEMBER_ACCOUNT_ID <=> NEW.MEMBER_ACCOUNT_ID)
-                AND (OLD.BANK_CODE <=> NEW.BANK_CODE) AND (OLD.ACCOUNT_HASH <=> NEW.ACCOUNT_HASH) AND (OLD.RECIPIENT_TYPE <=> NEW.RECIPIENT_TYPE)
+                AND (OLD.BANK_CODE <=> NEW.BANK_CODE) AND ((OLD.ACCOUNT_HASH <=> NEW.ACCOUNT_HASH) OR IFNULL(@key_rotation, 0) = 1) AND (OLD.RECIPIENT_TYPE <=> NEW.RECIPIENT_TYPE)
                 AND (OLD.CONFIRM_STATUS <=> NEW.CONFIRM_STATUS) AND OLD.REGISTERED_AT = NEW.REGISTERED_AT
-                AND ((OLD.HOLDER_NAME <=> NEW.HOLDER_NAME) OR NEW.HOLDER_NAME = '(파기)') AND ((OLD.ACCOUNT_NO_ENC <=> NEW.ACCOUNT_NO_ENC) OR NEW.ACCOUNT_NO_ENC = '(파기)')) THEN
+                AND ((OLD.HOLDER_NAME <=> NEW.HOLDER_NAME) OR NEW.HOLDER_NAME = '(파기)') AND ((OLD.ACCOUNT_NO_ENC <=> NEW.ACCOUNT_NO_ENC) OR NEW.ACCOUNT_NO_ENC = '(파기)' OR (IFNULL(@key_rotation, 0) = 1 AND NEW.ACCOUNT_NO_ENC LIKE 'enc:v1:%'))) THEN
             SET @err_msg = IFNULL(SUBSTRING('-20533 ' || ('TRG_RFA_RULES 환불계좌 스냅샷은 고치지 않음 (개인정보 파기 (파기)만). 다른 계좌면 새 인증 + 새 행'), 1, 128), '-20533 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
         END IF;
         LEAVE main;

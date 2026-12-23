@@ -46,7 +46,7 @@ nano .env
   - 도메인이 없으면: 서버 공인 IP가 `3.35.10.20`이면 `3-35-10-20.sslip.io` (가입 없이 IP로 연결되는 무료 이름, HTTPS 인증서도 받힘)
   - 도메인이 있으면: DNS에 A 레코드(서버 IP)를 만든 뒤 `shop.example.com`
 - `MYSQL_ROOT_PASSWORD`, `MYSQL_PASSWORD`: 긴 무작위 문자열 (`openssl rand -base64 24`)
-- `SHOP_CRYPTO_KEY`: 주문자 연락처 암호화 키 `openssl rand -base64 32` (한 번 정하면 바꾸지 않기)
+- `SHOP_CRYPTO_KEY`: 주문자 연락처 암호화 키 `openssl rand -base64 32` (손으로 고치면 예전 값을 못 읽음. 바꿀 때는 `rotate_key.sh`, 7-1절)
 - `PG_WEBHOOK_SECRET`: `openssl rand -hex 24`
 
 ## 4. 켜기
@@ -101,6 +101,23 @@ docker compose stop app
 docker compose --profile ops run --rm -T -v <비밀키 파일>:/key/age.txt:ro backup restore latest --uploads /data/uploads --yes
 docker compose start app
 ```
+
+## 7-1. 암호화 키 바꾸기 (2026-12-23, 보안 기준서 7.3)
+
+`SHOP_CRYPTO_KEY`가 새었거나 정기적으로 바꿀 때. 7절의 백업 공개키가 먼저 있어야 합니다.
+
+```bash
+bash rotate_key.sh          # 못 푸는 값이 있으면 개수를 알려 주고 멈춤
+bash rotate_key.sh 8654     # 원래부터 못 푸는 값(데모·이관 자료)이 맞으면 그 수를 적어서
+```
+
+- 하는 일: 미리 보기 → 백업 → 옛 키를 `backups/oldkey-<시각>.age`로 잠가 보관(백업 비밀키로 열림) → 앱 멈춤 → 주문자 연락처·계좌번호·관리자 인증 앱 비밀값과 검색값을 새 키로 → `.env` 바꿈 → 앱 켬
+- 내 PC 임시 서버에서 앱이 멈춘 시간은 22초 (다시 암호화한 값 3개, 못 푸는 값 8,654개). 실제 값이 많으면 더 걸림
+- 한 트랜잭션이라 중간에 실패하면 DB는 그대로이고 옛 키로 앱이 다시 켜짐. 끊겼으면 같은 명령을 한 번 더
+- 끝난 뒤: 금고의 `.env` 사본 바꾸기, 백업 한 번 더. 진행 중이던 1원 계좌 인증(10분짜리)은 다시 요청해야 함
+- 예전 백업을 되살릴 때는 그때의 옛 키가 있어야 함 → `oldkey-*.age`도 백업과 같이 다른 곳에 복사 (`BACKUP_COPY_CMD`)
+- 이 기능보다 먼저 만든 DB는 트리거가 옛것이라 계좌가 있으면 멈춤(바뀌는 것 없음) → `sql/mysql/03_auto.sql`의 `TRG_AVR_LOCK`·`TRG_RFA_RULES_U`를 먼저 반영
+- 시험: `bash tests/mysql/key_rotation.sh`
 
 ## 8. 보안 검사·사고 대응 연습 (내 PC 임시 서버에서)
 

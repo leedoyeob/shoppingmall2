@@ -57,6 +57,12 @@ public interface NotifyMapper {
 
     List<Event> newDeviceLogins(@Param("prefix") String prefix, @Param("since") LocalDateTime since);
 
+    /** 관리자낯선곳로그인 (2026-12-23): v1 일시 · v2 접속IP. 받는 사람이 회원이 아니라 관리자라 Event와 따로 */
+    record AdminLogin(String keyTail, String adminId, String phone, String at, String ip) {
+    }
+
+    List<AdminLogin> newPlaceAdminLogins(@Param("prefix") String prefix, @Param("since") LocalDateTime since);
+
     /** 이메일 받는 곳: 주문이면 주문자 이메일(암호문), 아니면 정상 회원 이메일 */
     record EmailTarget(String ordererEmailEnc, String memberEmail) {
     }
@@ -68,7 +74,7 @@ public interface NotifyMapper {
 
     record NewNotification(String templateCode, String requestKey, Long retryOfId, int retryNo, Long memberId, Long guestId, String phone,
                            String email, String orderNo, Long dispatchId, Long claimId, Long interestId, Long memberCouponId, String title,
-                           String body, String adminId) {
+                           String body, String adminId, String receiverAdminId) {
     }
 
     int insert(@Param("n") NewNotification n);
@@ -98,7 +104,8 @@ public interface NotifyMapper {
 
     record Failed(long notificationId, String templateCode, String requestKey, int retryNo, Long memberId, Long guestId, String phone,
                   String email, String orderNo, Long dispatchId, Long claimId, Long interestId, Long memberCouponId, String title,
-                  String body, String failKind, LocalDateTime completedAt, boolean retried, String ordererPhoneEnc, String memberPhone) {
+                  String body, String failKind, LocalDateTime completedAt, boolean retried, String ordererPhoneEnc, String memberPhone,
+                  String receiverAdminId, String adminPhone) {
     }
 
     /** 자동 재시도할 일시 실패 (아직 다음 차수가 없고 차수 &lt; maxRetry, 끝난 지 delay초 지남) */
@@ -142,7 +149,8 @@ public interface NotifyMapper {
 
     record AdminRow(long notificationId, String templateCode, String eventType, String channel, String sendStatus, int retryNo, Long retryOfId,
                     Long memberId, String loginId, Long guestId, String phoneMasked, String orderNo, String sentBody, LocalDateTime requestedAt,
-                    LocalDateTime acceptedAt, LocalDateTime completedAt, String failKind, String failReason, String adminId, boolean retried) {
+                    LocalDateTime acceptedAt, LocalDateTime completedAt, String failKind, String failReason, String adminId, boolean retried,
+                    String receiverAdminId) {
     }
 
     List<AdminRow> findForAdmin(@Param("f") Filter f, @Param("offset") int offset, @Param("limit") int limit);

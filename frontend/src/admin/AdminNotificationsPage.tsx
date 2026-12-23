@@ -111,7 +111,7 @@ function Log({ status, event, q, page, go, canDo, onResent }: {
           <option value="">종류 전체</option>
           {EVENTS.map((s) => <option key={s} value={s}>{s}</option>)}
         </select>
-        <input value={input} onChange={(e) => setInput(e.target.value)} placeholder="주문번호 · 받는 번호(010-0000-0000) · 회원 아이디" aria-label="알림 찾기" />
+        <input value={input} onChange={(e) => setInput(e.target.value)} placeholder="주문번호 · 받는 번호(010-0000-0000) · 회원·관리자 아이디" aria-label="알림 찾기" />
         <button type="submit">찾기</button>
       </form>
       {done && <p className="notice small">{done}</p>}
@@ -127,7 +127,7 @@ function Log({ status, event, q, page, go, canDo, onResent }: {
                 <td className="small">{when(r.requestedAt)}<div className="muted">#{r.notificationId}</div></td>
                 <td>{r.eventType}<div className="muted small">{r.channel}{r.retryNo > 0 && ` · ${r.retryNo}번째 다시`}{r.adminId && ` · ${r.adminId}`}</div></td>
                 <td className="small">
-                  {r.memberId ? <Link to={`/admin/members/${r.memberId}`} className="underline">{r.loginId ?? `회원 #${r.memberId}`}</Link> : `비회원 #${r.guestId}`}
+                  {r.receiverAdminId ? `관리자 ${r.receiverAdminId}` : r.memberId ? <Link to={`/admin/members/${r.memberId}`} className="underline">{r.loginId ?? `회원 #${r.memberId}`}</Link> : `비회원 #${r.guestId}`}
                   <div className="muted">{r.phoneMasked ?? '-'}</div>
                 </td>
                 <td className="small noti-body">
