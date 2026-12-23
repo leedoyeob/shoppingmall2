@@ -40,8 +40,8 @@ signup() {  # signup 쿠키파일 아이디 → 가입·로그인
   code=$(call "$j" POST /api/auth/phone/send '{"phone":"'$phone'"}' | grep -o '"devCode":"[0-9]*"' | grep -o '[0-9]\{6\}')
   call "$j" POST /api/auth/phone/verify '{"phone":"'$phone'","code":"'$code'"}' > /dev/null
   terms=$(curl -s "$B/api/terms/signup" | grep -o '"termsId":[0-9]*' | cut -d: -f2 | paste -sd, -)
-  call "$j" POST /api/members '{"loginId":"'$id'","password":"abcd1234","memberName":"후기시험","memberPhone":"'$phone'","agreedTermsIds":['$terms']}' > /dev/null
-  call "$j" POST /api/auth/login '{"loginId":"'$id'","password":"abcd1234"}' > /dev/null
+  call "$j" POST /api/members '{"loginId":"'$id'","password":"shop-test-77","memberName":"후기시험","memberPhone":"'$phone'","agreedTermsIds":['$terms']}' > /dev/null
+  call "$j" POST /api/auth/login '{"loginId":"'$id'","password":"shop-test-77"}' > /dev/null
 }
 TN() { echo "$1$(date +%H%M%S)$(printf %05d $RANDOM)"; }
 deliver() {  # deliver 주문번호 줄들(JSON) → 한 상자로 보내고 받음
@@ -130,7 +130,7 @@ check "남의 후기 고치기"           404 '' "$(call "$O" PUT /api/reviews/$
 check "남의 후기 지우기"           404 '' "$(call "$O" DELETE /api/reviews/$RID)"
 UO=$(url "$(upload "$O" "$D/b.png")")
 check "남이 올린 사진 붙이기"      400 REVIEW_PHOTO "$(call "$A" PUT /api/reviews/$RID "{$GOOD,\"photos\":[\"$U1\",\"$UO\"]}")"
-A2=$(mktemp); call "$A2" GET /api/auth/csrf > /dev/null; call "$A2" POST /api/auth/login '{"loginId":"'$ID'","password":"abcd1234"}' > /dev/null
+A2=$(mktemp); call "$A2" GET /api/auth/csrf > /dev/null; call "$A2" POST /api/auth/login '{"loginId":"'$ID'","password":"shop-test-77"}' > /dev/null
 check "다른 기기: 이미 붙은 사진은 그대로 둘 수 있음" 200 "\"photo1\":\"$U1\"" "$(call "$A2" PUT /api/reviews/$RID "{$GOOD,\"photos\":[\"$U1\",\"$U2\"]}")"
 
 # ── 상품 상세

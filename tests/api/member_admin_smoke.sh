@@ -28,8 +28,8 @@ member() {  # member 쿠키파일 접두 → 아이디 (가입·로그인)
   code=$(call "$j" POST /api/auth/phone/send '{"phone":"'$phone'"}' | grep -o '"devCode":"[0-9]*"' | grep -o '[0-9]\{6\}')
   call "$j" POST /api/auth/phone/verify '{"phone":"'$phone'","code":"'$code'"}' > /dev/null
   terms=$(curl -s "$B/api/terms/signup" | grep -o '"termsId":[0-9]*' | cut -d: -f2 | paste -sd, -)
-  call "$j" POST /api/members '{"loginId":"'$id'","password":"abcd1234","memberName":"회원관리","memberPhone":"'$phone'","agreedTermsIds":['$terms']}' > /dev/null
-  call "$j" POST /api/auth/login '{"loginId":"'$id'","password":"abcd1234"}' > /dev/null
+  call "$j" POST /api/members '{"loginId":"'$id'","password":"shop-test-77","memberName":"회원관리","memberPhone":"'$phone'","agreedTermsIds":['$terms']}' > /dev/null
+  call "$j" POST /api/auth/login '{"loginId":"'$id'","password":"shop-test-77"}' > /dev/null
   echo "$id"
 }
 X=$(mktemp); Y=$(mktemp); F=$(mktemp); J1=$(mktemp); J2=$(mktemp)
@@ -73,14 +73,14 @@ check "정지" 204 '' "$(call "$J2" POST /api/admin/members/$MX/suspend '{"reaso
 same "정지 상태·이유" "정지|부정 사용 의심" "$(SQL "SELECT CONCAT(MEMBER_STATUS, '|', SUSPEND_REASON) FROM MEMBER WHERE MEMBER_ID = $MX")"
 same "회원이력 (관리자)" "상태변경|정상|정지|관리자|admin02" "$(SQL "SELECT CONCAT(HISTORY_TYPE, '|', BEFORE_VALUE, '|', AFTER_VALUE, '|', ACTOR, '|', ADMIN_ID) FROM MEMBER_HISTORY WHERE MEMBER_ID = $MX ORDER BY MEMBER_HISTORY_ID DESC LIMIT 1")"
 L=$(mktemp); call "$L" GET /api/auth/csrf > /dev/null
-check "정지 회원 로그인 막힘" 401 MEMBER_SUSPENDED "$(call "$L" POST /api/auth/login '{"loginId":"'$IX'","password":"abcd1234"}')"
+check "정지 회원 로그인 막힘" 401 MEMBER_SUSPENDED "$(call "$L" POST /api/auth/login '{"loginId":"'$IX'","password":"shop-test-77"}')"
 check "다시 정지 못 함" 409 '정상 회원만 정지' "$(call "$J2" POST /api/admin/members/$MX/suspend '{"reason":"또 정지"}')"
 check "정지 회원에게 적립금 못 줌" 409 '정상 회원에게만' "$(call "$J2" POST /api/admin/members/$MX/points '{"amount":100,"reason":"테스트 지급"}')"
 check "정지 필터" 200 "\"loginId\":\"$IX\"" "$(call "$J2" GET "/api/admin/members?status=%EC%A0%95%EC%A7%80")"
 check "해제 이유 없음" 400 '이유를 써' "$(call "$J2" POST /api/admin/members/$MX/resume '{}')"
 check "해제" 204 '' "$(call "$J2" POST /api/admin/members/$MX/resume '{"reason":"확인 결과 문제 없음"}')"
 same "해제 뒤 정상·정지 칸 비움" "정상|1" "$(SQL "SELECT CONCAT(MEMBER_STATUS, '|', SUSPEND_REASON IS NULL) FROM MEMBER WHERE MEMBER_ID = $MX")"
-check "해제 뒤 로그인" 200 "\"loginId\":\"$IX\"" "$(call "$L" POST /api/auth/login '{"loginId":"'$IX'","password":"abcd1234"}')"
+check "해제 뒤 로그인" 200 "\"loginId\":\"$IX\"" "$(call "$L" POST /api/auth/login '{"loginId":"'$IX'","password":"shop-test-77"}')"
 check "정상 회원 해제 못 함" 409 '정지된 회원이 아닙' "$(call "$J2" POST /api/admin/members/$MX/resume '{"reason":"다시 해제"}')"
 
 # ── 잠금 풀기
@@ -89,7 +89,7 @@ for i in 1 2 3 4 5; do call "$L" POST /api/auth/login '{"loginId":"'$IY'","passw
 same "5번 틀려 잠김" 1 "$(SQL "SELECT LOCKED_AT IS NOT NULL FROM MEMBER WHERE MEMBER_ID = $MY")"
 check "잠김 필터" 200 "\"loginId\":\"$IY\",\"memberName\":\"[^\"]*\",\"phoneMasked\":\"[^\"]*\",\"emailMasked\":[^,]*,\"gradeName\":\"[^\"]*\",\"memberStatus\":\"정상\",\"joinedAt\":\"[^\"]*\",\"lastLoginAt\":[^,]*,\"totalPoint\":[0-9]*,\"locked\":true" "$(call "$J2" GET "/api/admin/members?status=%EC%9E%A0%EA%B9%80&q=$IY")"
 check "잠금 풀기" 204 '' "$(call "$J2" POST /api/admin/members/$MY/unlock)"
-check "풀린 뒤 로그인" 200 "\"loginId\":\"$IY\"" "$(call "$L" POST /api/auth/login '{"loginId":"'$IY'","password":"abcd1234"}')"
+check "풀린 뒤 로그인" 200 "\"loginId\":\"$IY\"" "$(call "$L" POST /api/auth/login '{"loginId":"'$IY'","password":"shop-test-77"}')"
 
 # ── 쿠폰 만들기
 check "쿠폰 만들기 권한(admin01)" 403 '' "$(call "$J1" POST /api/admin/coupons '{"couponName":"x"}')"

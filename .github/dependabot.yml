@@ -12,6 +12,20 @@ updates:
     schedule: { interval: weekly, day: monday }
     cooldown: { default-days: 7 }
     open-pull-requests-limit: 5
+  # 기본 이미지 해시 (2026-12-23). 큰 판(MySQL 9·Java 25 등)은 사람이 정해서 올림
+  - package-ecosystem: docker
+    directories: [/backend, /frontend, /deploy/db, /deploy/backup]
+    schedule: { interval: weekly, day: monday }
+    cooldown: { default-days: 7 }
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: mysql     # 8.4 LTS에 머묾
+        update-types: ["version-update:semver-minor"]
+  - package-ecosystem: docker-compose
+    directory: /deploy
+    schedule: { interval: weekly, day: monday }
+    cooldown: { default-days: 7 }
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly, day: monday }

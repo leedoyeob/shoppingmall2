@@ -34,8 +34,8 @@ member() {  # member 쿠키파일 아이디접두 → 가입·로그인
   code=$(call "$j" POST /api/auth/phone/send '{"phone":"'$phone'"}' | grep -o '"devCode":"[0-9]*"' | grep -o '[0-9]\{6\}')
   call "$j" POST /api/auth/phone/verify '{"phone":"'$phone'","code":"'$code'"}' > /dev/null
   terms=$(curl -s "$B/api/terms/signup" | grep -o '"termsId":[0-9]*' | cut -d: -f2 | paste -sd, -)
-  call "$j" POST /api/members '{"loginId":"'$id'","password":"abcd1234","memberName":"문의시험","memberPhone":"'$phone'","agreedTermsIds":['$terms']}' > /dev/null
-  call "$j" POST /api/auth/login '{"loginId":"'$id'","password":"abcd1234"}' > /dev/null
+  call "$j" POST /api/members '{"loginId":"'$id'","password":"shop-test-77","memberName":"문의시험","memberPhone":"'$phone'","agreedTermsIds":['$terms']}' > /dev/null
+  call "$j" POST /api/auth/login '{"loginId":"'$id'","password":"shop-test-77"}' > /dev/null
   echo "$id"
 }
 A=$(mktemp); Bm=$(mktemp); N=$(mktemp); J1=$(mktemp); J2=$(mktemp); J3=$(mktemp)

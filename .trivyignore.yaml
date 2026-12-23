@@ -1,4 +1,35 @@
 # Trivy에서 받아들인 것 (파일과 이유를 함께). CI와 로컬이 같이 씀
+# 만료일이 지나면 다시 걸림 → 그때 새 Caddy로 올렸는지 확인하고, 아니면 다시 판단
+vulnerabilities:
+  # 아래 7개: Caddy 공식 실행 파일이 예전 Go·라이브러리로 빌드된 것. 새 Caddy가 나와야 없어짐 (직접 빌드하면 1GB 서버에서 메모리가 모자람)
+  - id: CVE-2026-116591
+    paths: ["usr/bin/caddy"]
+    expired_at: 2027-03-31
+    statement: "zstd 압축 풀기의 서비스 거부. 우리 Caddy는 들어온 압축을 풀지 않음"
+  - id: CVE-2026-78661
+    paths: ["usr/bin/caddy"]
+    expired_at: 2027-03-31
+    statement: "HTML 해석의 서비스 거부. 우리 Caddy는 HTML을 해석하지 않고 파일만 보냄"
+  - id: CVE-2026-97044
+    paths: ["usr/bin/caddy"]
+    expired_at: 2027-03-31
+    statement: "긴 한글·유니코드 호스트 이름 변환의 서비스 거부. 우리는 정해 둔 도메인과 app으로만 연결함"
+  - id: CVE-2026-97048
+    paths: ["usr/bin/caddy"]
+    expired_at: 2027-03-31
+    statement: "Content-Type 해석의 서비스 거부. 폼은 Caddy가 해석하지 않고, 응답 헤더는 우리 앱이 만든 것"
+  - id: CVE-2026-97049
+    paths: ["usr/bin/caddy"]
+    expired_at: 2027-03-31
+    statement: "올린 파일 헤더 해석의 메모리 사용. 폼은 Caddy가 해석하지 않고 앱으로 넘김"
+  - id: CVE-2026-97050
+    paths: ["usr/bin/caddy"]
+    expired_at: 2027-03-31
+    statement: "JSON 해석의 서비스 거부. Caddy가 읽는 JSON은 컨테이너 안 관리 주소와 인증서 발급처 응답뿐"
+  - id: CVE-2026-97053
+    paths: ["usr/bin/caddy"]
+    expired_at: 2027-03-31
+    statement: "HTTPS 프록시를 거쳐 나갈 때만 해당. 나가는 프록시를 쓰지 않음"
 misconfigurations:
   - id: DS-0002
     paths:

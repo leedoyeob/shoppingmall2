@@ -2,6 +2,7 @@ package com.shop.account;
 
 import com.shop.auth.PhoneVerification;
 import com.shop.common.AppException;
+import com.shop.common.CommonPasswords;
 import jakarta.servlet.http.HttpSession;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -78,6 +79,7 @@ public class AccountService {
         if (o.passwordHash() != null && passwordEncoder.matches(password, o.passwordHash())) {
             throw new AppException(HttpStatus.BAD_REQUEST, "PASSWORD_SAME", "지금 비밀번호와 다른 비밀번호를 넣어 주세요.");
         }
+        CommonPasswords.check(password, null);
         accounts.resetPassword(o.memberId(), passwordEncoder.encode(password));
         accounts.insertHistory(o.memberId(), "비밀번호", null, null, ip);
     }

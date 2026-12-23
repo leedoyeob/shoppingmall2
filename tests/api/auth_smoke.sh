@@ -31,7 +31,7 @@ TERMS=$(curl -s "$B/api/terms/signup" | grep -o '"termsId":[0-9]*' | cut -d: -f2
 REQ=$(curl -s "$B/api/terms/signup" | grep -o '"termsId":[0-9]*,"termsType":"[^"]*","termsVersion":[0-9]*,"requiredYn":"Y"' | grep -o '"termsId":[0-9]*' | cut -d: -f2 | paste -sd, -)
 check "아이디 사용 가능"           200 '"available":true' "$(call GET "/api/members/login-id-available?loginId=$ID")"
 
-BODY='{"loginId":"'$ID'","password":"abcd1234","memberName":"시험","memberPhone":"'$PHONE'","agreedTermsIds":['$TERMS']}'
+BODY='{"loginId":"'$ID'","password":"shop-test-77","memberName":"시험","memberPhone":"'$PHONE'","agreedTermsIds":['$TERMS']}'
 check "휴대폰 인증 없이 가입"       400 PHONE_NOT_VERIFIED "$(call POST /api/members "$BODY")"
 SEND=$(call POST /api/auth/phone/send '{"phone":"'${PHONE//-/}'"}')
 check "인증번호 보내기"            200 devCode "$SEND"
@@ -39,7 +39,9 @@ CODE=$(echo "$SEND" | grep -o '"devCode":"[0-9]*"' | grep -o '[0-9]\{6\}')
 check "틀린 인증번호"              400 PHONE_CODE_WRONG "$(call POST /api/auth/phone/verify '{"phone":"'$PHONE'","code":"000000"}')"
 check "맞는 인증번호"              200 '"verified":true' "$(call POST /api/auth/phone/verify '{"phone":"'$PHONE'","code":"'$CODE'"}')"
 check "비밀번호 규칙 (숫자 없음)"   400 VALIDATION "$(call POST /api/members '{"loginId":"'$ID'","password":"abcdefgh","memberName":"시험","memberPhone":"'$PHONE'","agreedTermsIds":['$TERMS']}')"
-check "필수 약관 안 함"            400 TERMS_REQUIRED "$(call POST /api/members '{"loginId":"'$ID'","password":"abcd1234","memberName":"시험","memberPhone":"'$PHONE'","agreedTermsIds":[]}')"
+check "흔한 비밀번호 막힘"         400 PASSWORD_COMMON "$(call POST /api/members '{"loginId":"'$ID'","password":"Password1","memberName":"시험","memberPhone":"'$PHONE'","agreedTermsIds":['$TERMS']}')"
+check "아이디가 든 비밀번호 막힘"    400 PASSWORD_COMMON "$(call POST /api/members '{"loginId":"'$ID'","password":"'$ID'-9x","memberName":"시험","memberPhone":"'$PHONE'","agreedTermsIds":['$TERMS']}')"
+check "필수 약관 안 함"            400 TERMS_REQUIRED "$(call POST /api/members '{"loginId":"'$ID'","password":"shop-test-77","memberName":"시험","memberPhone":"'$PHONE'","agreedTermsIds":[]}')"
 check "가입"                      201 memberId "$(call POST /api/members "$BODY")"
 check "같은 세션으로 또 가입 (인증 다시 필요)" 400 PHONE_NOT_VERIFIED "$(call POST /api/members "$BODY")"
 check "아이디 이제 사용 중"        200 '"available":false' "$(call GET "/api/members/login-id-available?loginId=$ID")"
@@ -49,18 +51,18 @@ CODE2=$(call POST /api/auth/phone/send '{"phone":"'$PHONE'"}' | grep -o '"devCod
 call POST /api/auth/phone/verify '{"phone":"'$PHONE'","code":"'$CODE2'"}' > /dev/null
 check "아이디 중복 → DB가 막음"     409 UQ_MEMBER_LOGIN "$(call POST /api/members "$BODY")"
 
-check "로그인"                    200 '"gradeName"' "$(call POST /api/auth/login '{"loginId":"'$ID'","password":"abcd1234"}')"
+check "로그인"                    200 '"gradeName"' "$(call POST /api/auth/login '{"loginId":"'$ID'","password":"shop-test-77"}')"
 check "/me 로그인 상태"           200 "\"loginId\":\"$ID\"" "$(call GET /api/auth/me)"
 check "로그아웃"                  204 '' "$(call POST /api/auth/logout)"
 check "로그아웃 뒤 /me 401"        401 LOGIN_REQUIRED "$(call GET /api/auth/me)"
 call GET /api/auth/csrf > /dev/null   # 로그아웃으로 세션이 바뀌어 새 토큰
 
-check "없는 아이디"               401 LOGIN_FAILED "$(call POST /api/auth/login '{"loginId":"nobody'$RANDOM$RANDOM'","password":"abcd1234"}')"
+check "없는 아이디"               401 LOGIN_FAILED "$(call POST /api/auth/login '{"loginId":"nobody'$RANDOM$RANDOM'","password":"shop-test-77"}')"
 for i in 1 2 3 4; do
   check "비밀번호 틀림 $i (몇 번째인지 안 알려 줌)" 401 'LOGIN_FAILED.*맞지 않습니다."}' "$(call POST /api/auth/login '{"loginId":"'$ID'","password":"wrong999"}')"
 done
 check "비밀번호 틀림 5 → 잠김"     401 LOGIN_LOCKED "$(call POST /api/auth/login '{"loginId":"'$ID'","password":"wrong999"}')"
-check "잠긴 뒤 맞는 비밀번호도 막힘" 401 LOGIN_LOCKED "$(call POST /api/auth/login '{"loginId":"'$ID'","password":"abcd1234"}')"
+check "잠긴 뒤 맞는 비밀번호도 막힘" 401 LOGIN_LOCKED "$(call POST /api/auth/login '{"loginId":"'$ID'","password":"shop-test-77"}')"
 
 echo "ID=$ID"
 echo "결과: 통과 $OK, 실패 $NG"

@@ -28,8 +28,8 @@ async function member(b, tag) {
   const code = JSON.parse((await b.api('POST', '/auth/phone/send', { phone })).body).devCode
   await b.api('POST', '/auth/phone/verify', { phone, code })
   const terms = JSON.parse((await b.api('GET', '/terms/signup')).body).map((t) => t.termsId)
-  await b.api('POST', '/members', { loginId: id, password: 'abcd1234', memberName: '동시결제', memberPhone: phone, memberEmail: id + '@example.com', agreedTermsIds: terms })
-  const lg = await b.api('POST', '/auth/login', { loginId: id, password: 'abcd1234' }); if (lg.status !== 200) throw new Error('로그인 ' + lg.body)
+  await b.api('POST', '/members', { loginId: id, password: 'shop-test-77', memberName: '동시결제', memberPhone: phone, memberEmail: id + '@example.com', agreedTermsIds: terms })
+  const lg = await b.api('POST', '/auth/login', { loginId: id, password: 'shop-test-77' }); if (lg.status !== 200) throw new Error('로그인 ' + lg.body)
   await b.api('POST', '/mypage/addresses', { alias: '집', receiverName: '동시결제', receiverPhone: '010-5555-6666', zipcode: '06236', baseAddress: '서울 강남구 테헤란로 1', detailAddress: '101호', makeDefault: true })
 }
 await member(A, 'A'); await member(Bw, 'B')

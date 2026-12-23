@@ -16,4 +16,4 @@ headless Edge를 CDP로 움직여 화면을 실제로 누르고 확인합니다 
 | `stepup.mjs [그림 폴더]` | (2026-12-22) 다시 인증 안 한 관리자로 적립금 지급 → 6자리 창 → 닫으면 안 됨 · 틀리면 창에 오류 · 맞히면 하던 지급이 이어서 됨 · 10분 안엔 다시 안 물음 |
 
 `b.mjs`는 도우미 (open · go · click(보이는 글자) · fill(라벨 글자나 선택자) · has · shot · api).
-비밀번호는 시험 계정 기본값(admin02 / admin1234!, 회원 abcd1234)입니다. 관리자 로그인은 `adminLogin(b)` (2차 인증 번호는 개발 서버 화면에서 읽음). 로그인 뒤 위험 작업용 다시 인증도 해 둠 (안 하려면 `globalThis.NO_STEPUP = true`).
+비밀번호는 시험 계정 기본값(admin02 / admin1234!, 회원 shop-test-77)입니다. 관리자 로그인은 `adminLogin(b)` (2차 인증 번호는 개발 서버 화면에서 읽음). 로그인 뒤 위험 작업용 다시 인증도 해 둠 (안 하려면 `globalThis.NO_STEPUP = true`).

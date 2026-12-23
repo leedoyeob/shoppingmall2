@@ -29,8 +29,8 @@ signup() {  # signup 쿠키파일 아이디 번호끝4자리 → 가입·로그�
   code=$(call "$j" POST /api/auth/phone/send '{"phone":"'$phone'"}' | grep -o '"devCode":"[0-9]*"' | grep -o '[0-9]\{6\}')
   call "$j" POST /api/auth/phone/verify '{"phone":"'$phone'","code":"'$code'"}' > /dev/null
   terms=$(curl -s "$B/api/terms/signup" | grep -o '"termsId":[0-9]*' | cut -d: -f2 | paste -sd, -)
-  call "$j" POST /api/members '{"loginId":"'$id'","password":"abcd1234","memberName":"알림시험","memberPhone":"'$phone'","agreedTermsIds":['$terms']}' > /dev/null
-  call "$j" POST /api/auth/login '{"loginId":"'$id'","password":"abcd1234"}' > /dev/null
+  call "$j" POST /api/members '{"loginId":"'$id'","password":"shop-test-77","memberName":"알림시험","memberPhone":"'$phone'","agreedTermsIds":['$terms']}' > /dev/null
+  call "$j" POST /api/auth/login '{"loginId":"'$id'","password":"shop-test-77"}' > /dev/null
 }
 ADDR='"receiver":{"name":"알림시험","phone":"010-5555-6666","zipcode":"06236","roadAddress":"서울 강남구 테헤란로 1"}'
 order() {  # order 쿠키 요청키 → 주문번호 (티셔츠 101 1개, 결제 전)
@@ -166,11 +166,11 @@ NDM=$(SQL "SELECT MEMBER_ID FROM MEMBER WHERE LOGIN_ID = '$NDID'")
 nd_count() { SQL "SELECT COUNT(*) FROM NOTIFICATION N JOIN NOTIFICATION_TEMPLATE T ON T.TEMPLATE_CODE = N.TEMPLATE_CODE WHERE N.MEMBER_ID = $NDM AND T.EVENT_TYPE = '새기기로그인'"; }
 login_as() {  # login_as 쿠키 기기정보 → 그 기기로 로그인
   curl -s -b "$1" -c "$1" -A "$2" -H "Content-Type: application/json" -H "X-XSRF-TOKEN: $(xsrf "$1")" \
-       --data '{"loginId":"'$NDID'","password":"abcd1234"}' -o /dev/null -w '%{http_code}' "$B/api/auth/login"
+       --data '{"loginId":"'$NDID'","password":"shop-test-77"}' -o /dev/null -w '%{http_code}' "$B/api/auth/login"
 }
 run
 same "가입 뒤 첫 로그인은 알림 없음" 0 "$(nd_count)"
-call "$D" POST /api/auth/login '{"loginId":"'$NDID'","password":"abcd1234"}' > /dev/null; run
+call "$D" POST /api/auth/login '{"loginId":"'$NDID'","password":"shop-test-77"}' > /dev/null; run
 same "같은 기기로 다시 로그인: 알림 없음" 0 "$(nd_count)"
 IPHONE='Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1'
 same "처음 보는 기기로 로그인" 200 "$(login_as "$D" "$IPHONE")"; run

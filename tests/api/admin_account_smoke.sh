@@ -48,6 +48,7 @@ check "관리자 권한 없으면 계정 목록 못 봄" 403 '' "$(call "$J1" GE
 check "계정 목록" 200 '"adminId":"admin01"' "$(call "$J2" GET /api/admin/admins)"
 check "아이디 형식 틀림" 400 'ADMIN_ID_FORMAT' "$(call "$J2" POST /api/admin/admins '{"adminId":"Q!","name":"시험","password":"Temp-pass-1234","menus":{}}')"
 check "약한 임시 비밀번호" 400 '' "$(call "$J2" POST /api/admin/admins "{\"adminId\":\"$NEW\",\"name\":\"시험\",\"password\":\"abc\",\"menus\":{}}")"
+check "흔한 임시 비밀번호 (기호만 붙임)" 400 'PASSWORD_COMMON' "$(call "$J2" POST /api/admin/admins "{\"adminId\":\"$NEW\",\"name\":\"시험\",\"password\":\"Password123!\",\"menus\":{}}")"
 check "계정 만들기 (주문 조회)" 201 "\"adminId\":\"$NEW\"" "$(call "$J2" POST /api/admin/admins "{\"adminId\":\"$NEW\",\"name\":\"시험관리자\",\"phone\":\"010-0000-1234\",\"password\":\"Temp-pass-1234\",\"menus\":{\"주문\":\"조회\"}}")"
 check "같은 아이디 다시" 400 'ADMIN_ID_TAKEN' "$(call "$J2" POST /api/admin/admins "{\"adminId\":\"$NEW\",\"name\":\"시험\",\"password\":\"Temp-pass-1234\",\"menus\":{}}")"
 same "새 계정은 임시 비밀번호·인증 앱 없음" "Y|0" "$(SQL "SELECT CONCAT(PASSWORD_TEMP_YN, '|', OTP_SECRET_ENC IS NOT NULL) FROM ADMIN WHERE ADMIN_ID = '$NEW'")"

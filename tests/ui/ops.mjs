@@ -3,7 +3,7 @@ import { open, step, result, sleep, adminLogin } from './b.mjs'
 const [, , loginId, deliveredOrder] = process.argv
 const b = await open(9341), A = await open(9342)
 await adminLogin(A)
-await b.go('/login'); await b.fill('input[autocomplete=username]', loginId); await b.fill('input[type=password]', 'abcd1234')
+await b.go('/login'); await b.fill('input[autocomplete=username]', loginId); await b.fill('input[type=password]', 'shop-test-77')
 await b.js(`document.querySelector('main form button[type=submit]').click()`); await b.until(`!location.pathname.includes('login')`, '로그인')
 // 결제 전 주문 하나 (티셔츠 1개 15,000 + 배송비)
 const items = [{ productId: 101, optionSeq: 1, quantity: 1 }]

@@ -46,8 +46,8 @@ const uid = ('c' + Date.now()).slice(0, 20), phone = `010-${String(Date.now()).s
 const sent = await call('POST', '/api/auth/phone/send', { phone })
 await call('POST', '/api/auth/phone/verify', { phone, code: (sent.match(/"devCode":"(\d{6})"/) ?? [])[1] })
 const terms = [...(await call('GET', '/api/terms/signup')).matchAll(/"termsId":(\d+)/g)].map((m) => Number(m[1]))
-await call('POST', '/api/members', { loginId: uid, password: 'abcd1234', memberName: 'CSP시험', memberPhone: phone, memberEmail: uid + '@example.com', agreedTermsIds: terms })
-const user = await call('POST', '/api/auth/login', { loginId: uid, password: 'abcd1234' })
+await call('POST', '/api/members', { loginId: uid, password: 'shop-test-77', memberName: 'CSP시험', memberPhone: phone, memberEmail: uid + '@example.com', agreedTermsIds: terms })
+const user = await call('POST', '/api/auth/login', { loginId: uid, password: 'shop-test-77' })
 if (!user.startsWith('200')) { ng++; console.log(`NG  고객 로그인 못 함: ${user.slice(0, 80)}`) }
 const visit = async (p) => {
   await b.cdp('Page.navigate', { url: `http://localhost:${PORT}${p}` }); await sleep(3500)

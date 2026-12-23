@@ -62,8 +62,8 @@ ID="st$(date +%H%M%S)$RANDOM"; ID=${ID:0:20}; PHONE="010-$(printf %04d $((RANDOM
 CODE=$(call "$A" POST /api/auth/phone/send '{"phone":"'$PHONE'"}' | grep -o '"devCode":"[0-9]*"' | grep -o '[0-9]\{6\}')
 call "$A" POST /api/auth/phone/verify '{"phone":"'$PHONE'","code":"'$CODE'"}' > /dev/null
 TERMS=$(curl -s "$B/api/terms/signup" | grep -o '"termsId":[0-9]*' | cut -d: -f2 | paste -sd, -)
-call "$A" POST /api/members '{"loginId":"'$ID'","password":"abcd1234","memberName":"통계시험","memberPhone":"'$PHONE'","agreedTermsIds":['$TERMS']}' > /dev/null
-call "$A" POST /api/auth/login '{"loginId":"'$ID'","password":"abcd1234"}' > /dev/null
+call "$A" POST /api/members '{"loginId":"'$ID'","password":"shop-test-77","memberName":"통계시험","memberPhone":"'$PHONE'","agreedTermsIds":['$TERMS']}' > /dev/null
+call "$A" POST /api/auth/login '{"loginId":"'$ID'","password":"shop-test-77"}' > /dev/null
 before=$(val "$(call "$J1" GET /api/admin/stats/overview)" payAmount)
 # 기준을 새로 고친 뒤 잼 (앞서 다른 시험이 만든 오늘 주문이 섞이지 않게).
 #   기준값은 아래 비교와 같은 출처(오늘 매출 통계 API)에서 읽음. DB 직접 조회는 드물게 값 줄을 잃어 0으로 읽힌 적 있음 (12-21)

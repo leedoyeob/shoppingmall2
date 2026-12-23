@@ -46,8 +46,8 @@ PHONE="010-$(printf %04d $((RANDOM % 10000)))-$(printf %04d $((RANDOM % 9000 + 1
 call "$A" GET /api/auth/csrf > /dev/null
 C=$(dev "$(call "$A" POST /api/auth/phone/send '{"phone":"'$PHONE'"}')"); call "$A" POST /api/auth/phone/verify '{"phone":"'$PHONE'","code":"'$C'"}' > /dev/null
 TERMS=$(curl -s "$B/api/terms/signup" | grep -o '"termsId":[0-9]*' | cut -d: -f2 | paste -sd, -)
-call "$A" POST /api/members '{"loginId":"'$ID'","password":"abcd1234","memberName":"광고시험","memberPhone":"'$PHONE'","memberEmail":"'$MAIL'","agreedTermsIds":['$TERMS']}' > /dev/null
-call "$A" POST /api/auth/login '{"loginId":"'$ID'","password":"abcd1234"}' > /dev/null
+call "$A" POST /api/members '{"loginId":"'$ID'","password":"shop-test-77","memberName":"광고시험","memberPhone":"'$PHONE'","memberEmail":"'$MAIL'","agreedTermsIds":['$TERMS']}' > /dev/null
+call "$A" POST /api/auth/login '{"loginId":"'$ID'","password":"shop-test-77"}' > /dev/null
 call "$J2" GET /api/auth/csrf > /dev/null; alogin "$J2" '{"adminId":"admin02","password":"admin1234!"}' > /dev/null
 M=$(SQL "SELECT MEMBER_ID FROM MEMBER WHERE LOGIN_ID = '$ID'")
 run

@@ -31,9 +31,9 @@ signup() {  # signup 쿠키파일 아이디 휴대폰 이름 → 가입·로그�
   code=$(call "$j" POST /api/auth/phone/send '{"phone":"'$phone'"}' | grep -o '"devCode":"[0-9]*"' | grep -o '[0-9]\{6\}')
   call "$j" POST /api/auth/phone/verify '{"phone":"'$phone'","code":"'$code'"}' > /dev/null
   terms=$(curl -s "$B/api/terms/signup" | grep -o '"termsId":[0-9]*' | cut -d: -f2 | paste -sd, -)
-  call "$j" POST /api/members '{"loginId":"'$id'","password":"abcd1234","memberName":"'$name'","memberPhone":"'$phone'","agreedTermsIds":['$terms']}' > /dev/null
+  call "$j" POST /api/members '{"loginId":"'$id'","password":"shop-test-77","memberName":"'$name'","memberPhone":"'$phone'","agreedTermsIds":['$terms']}' > /dev/null
 }
-login() { call "$1" POST /api/auth/login '{"loginId":"'$2'","password":"abcd1234"}'; }
+login() { call "$1" POST /api/auth/login '{"loginId":"'$2'","password":"shop-test-77"}'; }
 MID() { SQL "SELECT MEMBER_ID FROM MEMBER WHERE LOGIN_ID = '$1'"; }
 jobs() { call "$A" POST /api/dev/jobs/expiry; }
 

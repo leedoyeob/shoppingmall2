@@ -33,8 +33,8 @@ signup() {  # signup 쿠키파일 아이디 휴대폰 이름 → 가입·로그�
   code=$(call "$j" POST /api/auth/phone/send '{"phone":"'$phone'"}' | grep -o '"devCode":"[0-9]*"' | grep -o '[0-9]\{6\}')
   call "$j" POST /api/auth/phone/verify '{"phone":"'$phone'","code":"'$code'"}' > /dev/null
   terms=$(curl -s "$B/api/terms/signup" | grep -o '"termsId":[0-9]*' | cut -d: -f2 | paste -sd, -)
-  call "$j" POST /api/members '{"loginId":"'$id'","password":"abcd1234","memberName":"'$name'","memberPhone":"'$phone'","agreedTermsIds":['$terms']}' > /dev/null
-  call "$j" POST /api/auth/login '{"loginId":"'$id'","password":"abcd1234"}' > /dev/null
+  call "$j" POST /api/members '{"loginId":"'$id'","password":"shop-test-77","memberName":"'$name'","memberPhone":"'$phone'","agreedTermsIds":['$terms']}' > /dev/null
+  call "$j" POST /api/auth/login '{"loginId":"'$id'","password":"shop-test-77"}' > /dev/null
 }
 dev() { echo "$1" | grep -o '"devCode":"[0-9]*"' | grep -o '[0-9]\{6\}'; }
 MID() { SQL "SELECT MEMBER_ID FROM MEMBER WHERE LOGIN_ID = '$1'"; }
@@ -56,7 +56,7 @@ D=$(mktemp); call "$D" GET /api/auth/csrf > /dev/null
 check "해제: 로그인 전에는 표시 없음"  200 '"pending":false' "$(call "$D" GET /api/auth/dormant)"
 check "해제: 로그인 전에는 못 보냄"    400 DORMANT_EXPIRED "$(call "$D" POST /api/auth/dormant/send '{"phone":"'$P1'"}')"
 check "비번이 틀리면 휴면이라고 안 함" 401 LOGIN_FAILED "$(call "$D" POST /api/auth/login '{"loginId":"'$ID'","password":"wrong999"}')"
-check "비번이 맞으면 MEMBER_DORMANT"   401 MEMBER_DORMANT "$(call "$D" POST /api/auth/login '{"loginId":"'$ID'","password":"abcd1234"}')"
+check "비번이 맞으면 MEMBER_DORMANT"   401 MEMBER_DORMANT "$(call "$D" POST /api/auth/login '{"loginId":"'$ID'","password":"shop-test-77"}')"
 check "해제 화면: 아이디"              200 "\"loginId\":\"$ID\"" "$(call "$D" GET /api/auth/dormant)"
 check "해제 전에는 회원 API 못 씀"     401 LOGIN_REQUIRED "$(call "$D" GET /api/auth/me)"
 P2=$(PHONE)
@@ -77,9 +77,9 @@ check "해제 표시는 한 번만"            200 '"pending":false' "$(call "$D
 
 # ── 다른 기기 로그아웃 ──
 B2=$(mktemp); call "$B2" GET /api/auth/csrf > /dev/null
-check "기기 B 로그인"                  200 "\"loginId\":\"$ID\"" "$(call "$B2" POST /api/auth/login '{"loginId":"'$ID'","password":"abcd1234"}')"
+check "기기 B 로그인"                  200 "\"loginId\":\"$ID\"" "$(call "$B2" POST /api/auth/login '{"loginId":"'$ID'","password":"shop-test-77"}')"
 sleep 1   # 비밀번호바꾼일시는 초 단위
-check "기기 D에서 비밀번호 바꿈"       204 '' "$(call "$D" PUT /api/mypage/password '{"currentPassword":"abcd1234","newPassword":"newpass77"}')"
+check "기기 D에서 비밀번호 바꿈"       204 '' "$(call "$D" PUT /api/mypage/password '{"currentPassword":"shop-test-77","newPassword":"newpass77"}')"
 check "바꾼 기기는 그대로"             200 "\"loginId\":\"$ID\"" "$(call "$D" GET /api/auth/me)"
 check "다른 기기는 끊김"               401 LOGIN_REQUIRED "$(call "$B2" GET /api/auth/me)"
 check "끊긴 기기: 장바구니는 비회원으로" 200 '' "$(call "$B2" GET /api/cart)"

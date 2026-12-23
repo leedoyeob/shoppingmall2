@@ -2,6 +2,7 @@ package com.shop.member;
 
 import com.shop.auth.PhoneVerification;
 import com.shop.common.AppException;
+import com.shop.common.CommonPasswords;
 import com.shop.common.Phones;
 import jakarta.servlet.http.HttpSession;
 import lombok.RequiredArgsConstructor;
@@ -37,6 +38,7 @@ public class MemberService {
      */
     @Transactional
     public long signup(SignupRequest req, HttpSession session, String ip) {
+        CommonPasswords.check(req.password(), req.loginId());
         String phone = Phones.normalize(req.memberPhone());
         LocalDateTime verifiedAt = phoneVerification.requireVerified(session, phone);
         List<SignupTerms> terms = members.findSignupTerms();

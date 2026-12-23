@@ -150,8 +150,8 @@ MP="010-$(rnd)-$(rnd)"; MID="g$(date +%H%M%S)$RANDOM"; MID=${MID:0:20}
 CODE=$(devcode "$(call "$M" POST /api/auth/phone/send '{"phone":"'$MP'"}')")
 call "$M" POST /api/auth/phone/verify '{"phone":"'$MP'","code":"'$CODE'"}' > /dev/null
 TERMS=$(curl -s "$B/api/terms/signup" | grep -o '"termsId":[0-9]*' | cut -d: -f2 | paste -sd, -)
-call "$M" POST /api/members '{"loginId":"'$MID'","password":"abcd1234","memberName":"회원시험","memberPhone":"'$MP'","agreedTermsIds":['$TERMS']}' > /dev/null
-call "$M" POST /api/auth/login '{"loginId":"'$MID'","password":"abcd1234"}' > /dev/null
+call "$M" POST /api/members '{"loginId":"'$MID'","password":"shop-test-77","memberName":"회원시험","memberPhone":"'$MP'","agreedTermsIds":['$TERMS']}' > /dev/null
+call "$M" POST /api/auth/login '{"loginId":"'$MID'","password":"shop-test-77"}' > /dev/null
 check "회원 로그인 상태로 비회원 주문서" 409 GUEST_LOGGED_IN "$(call "$M" POST /api/guest/orders/sheet '{"items":[{"productId":105,"optionSeq":1,"quantity":1}]}')"
 check "회원은 비회원 주문을 회원 주소로 못 봄" 404 '' "$(call "$M" GET /api/orders/$NA)"
 

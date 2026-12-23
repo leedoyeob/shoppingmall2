@@ -39,8 +39,8 @@ ID="x$(date +%H%M%S)$RANDOM"; ID=${ID:0:20}; PHONE="010-$(printf %04d $((RANDOM 
 CODE=$(call "$A" POST /api/auth/phone/send '{"phone":"'$PHONE'"}' | grep -o '"devCode":"[0-9]*"' | grep -o '[0-9]\{6\}')
 call "$A" POST /api/auth/phone/verify '{"phone":"'$PHONE'","code":"'$CODE'"}' > /dev/null
 TERMS=$(curl -s "$B/api/terms/signup" | grep -o '"termsId":[0-9]*' | cut -d: -f2 | paste -sd, -)
-call "$A" POST /api/members '{"loginId":"'$ID'","password":"abcd1234","memberName":"취소시험","memberPhone":"'$PHONE'","agreedTermsIds":['$TERMS']}' > /dev/null
-MID=$(val "$(call "$A" POST /api/auth/login '{"loginId":"'$ID'","password":"abcd1234"}')" memberId)
+call "$A" POST /api/members '{"loginId":"'$ID'","password":"shop-test-77","memberName":"취소시험","memberPhone":"'$PHONE'","agreedTermsIds":['$TERMS']}' > /dev/null
+MID=$(val "$(call "$A" POST /api/auth/login '{"loginId":"'$ID'","password":"shop-test-77"}')" memberId)
 SQL "INSERT INTO POINT_HISTORY (MEMBER_ID, POINT_TYPE, POINT_AMOUNT, BALANCE_AFTER, EXPIRE_DATE, REASON, OCCURRED_AT) VALUES ($MID, '적립', 10000, 10000, NOW() + INTERVAL 1 YEAR, '취소 시험 적립', NOW())"
 SQL "SET @admin_id = 'admin01'; INSERT INTO MEMBER_COUPON (MEMBER_ID, COUPON_ID, ISSUE_PATH, ISSUED_ADMIN_ID, HOLD_STATUS, ISSUED_AT, EXPIRES_AT) VALUES ($MID, 2, '관리자수동', 'admin01', '사용가능', NOW(), '2026-12-31 23:59:00')"
 SH=$(SQL "SELECT MEMBER_COUPON_ID FROM MEMBER_COUPON WHERE MEMBER_ID = $MID AND COUPON_ID = 2")

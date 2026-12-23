@@ -31,8 +31,8 @@ login_customer() {  # 시험용 회원을 새로 만들어 로그인
   local c; c=$(call "$j" POST /api/auth/phone/send "{\"phone\":\"$ph\"}" | dev)
   call "$j" POST /api/auth/phone/verify "{\"phone\":\"$ph\",\"code\":\"$c\"}" > /dev/null
   local terms; terms=$(curl -sk "$B/api/terms/signup" | grep -o '"termsId":[0-9]*' | cut -d: -f2 | paste -sd, -)
-  call "$j" POST /api/members "{\"loginId\":\"$id\",\"password\":\"abcd1234\",\"memberName\":\"ZAP\",\"memberPhone\":\"$ph\",\"memberEmail\":\"$id@example.com\",\"agreedTermsIds\":[$terms]}" > /dev/null
-  call "$j" POST /api/auth/login "{\"loginId\":\"$id\",\"password\":\"abcd1234\"}" | grep -q memberName
+  call "$j" POST /api/members "{\"loginId\":\"$id\",\"password\":\"shop-test-77\",\"memberName\":\"ZAP\",\"memberPhone\":\"$ph\",\"memberEmail\":\"$id@example.com\",\"agreedTermsIds\":[$terms]}" > /dev/null
+  call "$j" POST /api/auth/login "{\"loginId\":\"$id\",\"password\":\"shop-test-77\"}" | grep -q memberName
 }
 login_admin() {
   local j=$1 c; c=$(call "$j" POST /api/admin/auth/login '{"adminId":"admin02","password":"admin1234!"}' | dev)

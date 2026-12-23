@@ -34,8 +34,8 @@ ID="o$(date +%H%M%S)$RANDOM"; ID=${ID:0:20}; PHONE="010-$(printf %04d $((RANDOM 
 CODE=$(call "$A" POST /api/auth/phone/send '{"phone":"'$PHONE'"}' | grep -o '"devCode":"[0-9]*"' | grep -o '[0-9]\{6\}')
 call "$A" POST /api/auth/phone/verify '{"phone":"'$PHONE'","code":"'$CODE'"}' > /dev/null
 TERMS=$(curl -s "$B/api/terms/signup" | grep -o '"termsId":[0-9]*' | cut -d: -f2 | paste -sd, -)
-call "$A" POST /api/members '{"loginId":"'$ID'","password":"abcd1234","memberName":"주문시험","memberPhone":"'$PHONE'","memberEmail":"'$ID'@example.com","agreedTermsIds":['$TERMS']}' > /dev/null
-ME=$(call "$A" POST /api/auth/login '{"loginId":"'$ID'","password":"abcd1234"}')
+call "$A" POST /api/members '{"loginId":"'$ID'","password":"shop-test-77","memberName":"주문시험","memberPhone":"'$PHONE'","memberEmail":"'$ID'@example.com","agreedTermsIds":['$TERMS']}' > /dev/null
+ME=$(call "$A" POST /api/auth/login '{"loginId":"'$ID'","password":"shop-test-77"}')
 MID=$(val "$ME" memberId)
 check "로그인" 200 gradeName "$ME"
 SQL "INSERT INTO POINT_HISTORY (MEMBER_ID, POINT_TYPE, POINT_AMOUNT, BALANCE_AFTER, EXPIRE_DATE, REASON, OCCURRED_AT) VALUES ($MID, '적립', 60000, 60000, NOW() + INTERVAL 1 YEAR, '주문 시험 적립', NOW())"

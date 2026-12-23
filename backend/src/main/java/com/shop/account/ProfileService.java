@@ -2,6 +2,7 @@ package com.shop.account;
 
 import com.shop.auth.PhoneVerification;
 import com.shop.common.AppException;
+import com.shop.common.CommonPasswords;
 import com.shop.common.Masks;
 import com.shop.common.Phones;
 import jakarta.servlet.http.HttpSession;
@@ -85,6 +86,7 @@ public class ProfileService {
         if (passwordEncoder.matches(next, m.passwordHash())) {
             throw new AppException(HttpStatus.BAD_REQUEST, "PASSWORD_SAME", "지금 비밀번호와 다른 비밀번호를 넣어 주세요.");
         }
+        CommonPasswords.check(next, accounts.findProfile(memberId).loginId());
         accounts.updatePassword(memberId, passwordEncoder.encode(next));
         accounts.insertHistory(memberId, "비밀번호", null, null, ip);
     }

@@ -7,7 +7,7 @@
 #        PG 승인 뒤 재고 잠금(PAY_SOLD_OUT): 승인취소 + 주문 품절취소
 #   → 재고 0 (음수 아님), 재고 차감 합 -10, 결제완료 10건뿐, PG 대사로 돈이 남은 승인 없음 확인
 #   → 처리량(건/초)과 응답 시간(중앙값·95%·최대)을 out/load_result.txt에 남김
-# 회원 load001~ 은 처음 한 번만 가입하고 다음부터는 로그인만 함. 끝나면 PG 지연 0, 재고 처음 값으로
+# 회원 loadb001~ 은 처음 한 번만 가입하고 다음부터는 로그인만 함. 끝나면 PG 지연 0, 재고 처음 값으로
 B=${1:-http://localhost:8081}; N=${2:-100}; S=${3:-10}; DELAY=${4:-300}
 . "$(dirname "$0")/admin_login.sh"
 . "$(dirname "$0")/sql_helper.sh"
@@ -26,15 +26,15 @@ W=$(mktemp -d)
 member() {  # member 번호 → 로그인된 쿠키 $W/j번호 (없으면 가입)
   local j=$W/j$1 id phone c terms
   : > "$j"
-  id=$(printf 'load%03d' "$1")
+  id=$(printf 'loadb%03d' "$1")
   call "$j" GET /api/auth/csrf > /dev/null
-  if [ "$(call "$j" POST /api/auth/login '{"loginId":"'$id'","password":"abcd1234"}' | tail -1)" = 200 ]; then return; fi
+  if [ "$(call "$j" POST /api/auth/login '{"loginId":"'$id'","password":"shop-test-77"}' | tail -1)" = 200 ]; then return; fi
   phone="010-$(printf %04d $((RANDOM % 10000)))-$(printf %04d $((RANDOM % 10000)))"
   c=$(call "$j" POST /api/auth/phone/send '{"phone":"'$phone'"}' | grep -o '"devCode":"[0-9]*"' | grep -o '[0-9]\{6\}')
   call "$j" POST /api/auth/phone/verify '{"phone":"'$phone'","code":"'$c'"}' > /dev/null
   terms=$(curl -s "$B/api/terms/signup" | grep -o '"termsId":[0-9]*' | cut -d: -f2 | paste -sd, -)
-  call "$j" POST /api/members '{"loginId":"'$id'","password":"abcd1234","memberName":"부하시험","memberPhone":"'$phone'","agreedTermsIds":['$terms']}' > /dev/null
-  call "$j" POST /api/auth/login '{"loginId":"'$id'","password":"abcd1234"}' > /dev/null
+  call "$j" POST /api/members '{"loginId":"'$id'","password":"shop-test-77","memberName":"부하시험","memberPhone":"'$phone'","agreedTermsIds":['$terms']}' > /dev/null
+  call "$j" POST /api/auth/login '{"loginId":"'$id'","password":"shop-test-77"}' > /dev/null
 }
 P=1010; O=1
 ITEMS='"items":[{"productId":'$P',"optionSeq":'$O',"quantity":1}],"usePoint":0'

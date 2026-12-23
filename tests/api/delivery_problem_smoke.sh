@@ -40,8 +40,8 @@ ID="a$(date +%H%M%S)$RANDOM"; ID=${ID:0:20}; PHONE="010-$(printf %04d $((RANDOM 
 CODE=$(call "$A" POST /api/auth/phone/send '{"phone":"'$PHONE'"}' | grep -o '"devCode":"[0-9]*"' | grep -o '[0-9]\{6\}')
 call "$A" POST /api/auth/phone/verify '{"phone":"'$PHONE'","code":"'$CODE'"}' > /dev/null
 TERMS=$(curl -s "$B/api/terms/signup" | grep -o '"termsId":[0-9]*' | cut -d: -f2 | paste -sd, -)
-call "$A" POST /api/members '{"loginId":"'$ID'","password":"abcd1234","memberName":"문제시험","memberPhone":"'$PHONE'","agreedTermsIds":['$TERMS']}' > /dev/null
-call "$A" POST /api/auth/login '{"loginId":"'$ID'","password":"abcd1234"}' > /dev/null
+call "$A" POST /api/members '{"loginId":"'$ID'","password":"shop-test-77","memberName":"문제시험","memberPhone":"'$PHONE'","agreedTermsIds":['$TERMS']}' > /dev/null
+call "$A" POST /api/auth/login '{"loginId":"'$ID'","password":"shop-test-77"}' > /dev/null
 
 # 관리자 두 명 (쿠키 따로)
 J1=$(mktemp); J2=$(mktemp); J3=$(mktemp)

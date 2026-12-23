@@ -10,7 +10,7 @@
 # 사용법: deploy/README.md
 services:
   db:
-    image: mysql:8.4
+    build: ./db               # 공식 이미지에서 안 쓰는 도구를 빼고 일반 사용자로 (deploy/db/Dockerfile)
     restart: unless-stopped
     command:
       - --character-set-server=utf8mb4
@@ -33,7 +33,6 @@ services:
       - ./initdb:/docker-entrypoint-initdb.d:ro
     networks: [data]
     cap_drop: [ALL]
-    cap_add: [CHOWN, DAC_OVERRIDE, SETGID, SETUID]     # 처음 켤 때 폴더 주인을 mysql로 바꾸고 일반 사용자로 내려가는 데만
     security_opt: ["no-new-privileges:true"]
     healthcheck:
       test: ["CMD-SHELL", "mysql -h127.0.0.1 --protocol=tcp -ushop -p$$MYSQL_PASSWORD -N -e 'SELECT COUNT(*) FROM shop.PRODUCT' shop >/dev/null 2>&1"]
@@ -98,7 +97,7 @@ services:
     pids_limit: 256
 
   clamav:                     # 올린 사진 악성코드 검사 (보안 기준서 8.1). 메모리 1.5GB쯤 → 2GB 넘는 서버에서만: .env에 COMPOSE_PROFILES=av · SCAN_HOST=clamav
-    image: clamav/clamav:1.4
+    image: clamav/clamav:1.4@sha256:e52e6f2993b54546561fc1f574e5ceba98c05f1b09fc74471f54297cabb3f89b
     profiles: [av]
     restart: unless-stopped
     volumes:
@@ -127,7 +126,7 @@ services:
     security_opt: ["no-new-privileges:true"]
 
   drill-db:
-    image: mysql:8.4
+    build: ./db
     profiles: [drill]
     networks: [data]
     command:

@@ -7,7 +7,7 @@ await adminLogin(A)
 const pad = (v) => String(v).padStart(2, '0'); const fmt = (x) => `${x.getFullYear()}-${pad(x.getMonth() + 1)}-${pad(x.getDate())}T${pad(x.getHours())}:${pad(x.getMinutes())}:${pad(x.getSeconds())}`
 for (const r of JSON.parse((await A.api('GET', '/admin/promotions')).body).rows) if (r.targetProductId === 1001 && r.use) await A.api('PUT', `/admin/promotions/${r.promotionId}`, { use: false })
 const bogo = JSON.parse((await A.api('POST', '/admin/promotions', { type: '1+1', name: '화면 시험 1+1', targetProductId: 1001, startAt: fmt(new Date()), endAt: fmt(new Date(Date.now() + 86400000)) })).body).promotionId
-await b.go('/login'); await b.fill('input[autocomplete=username]', loginId); await b.fill('input[type=password]', 'abcd1234')
+await b.go('/login'); await b.fill('input[autocomplete=username]', loginId); await b.fill('input[type=password]', 'shop-test-77')
 await b.js(`document.querySelector('main form button[type=submit]').click()`); await b.until(`!location.pathname.includes('login')`, '로그인')
 // 주문·결제는 앞 시나리오에서 화면으로 확인함 → 여기서는 API로 빨리
 const items = [{ productId: 1001, optionSeq: 2, quantity: 1 }, { productId: 1002, optionSeq: 2, quantity: 1 }]

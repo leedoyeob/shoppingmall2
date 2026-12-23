@@ -93,7 +93,7 @@ cd frontend && npm install && npm run dev
 | API 흐름 시험 36묶음 (100명 동시 구매 `load_smoke` 포함) | `bash tests/api/run_all.sh` (하나만: `bash tests/api/promo_smoke.sh`) | 백엔드 8081 local + 상품 250개 |
 | 화면 시험 (브라우저로 직접 누름) | `tests/ui/README.md` | 백엔드 + 프론트 개발 서버, Edge |
 
-GitHub에 push하면 `.github/workflows/ci.yml`이 위의 DB → 단위 → 프론트 → API 시험을 새 DB에서 차례로 돌림 (화면 시험은 빼고).
+GitHub에 push하면 `.github/workflows/ci.yml`이 위의 DB → 단위 → 프론트 → API 시험을 새 DB에서 차례로 돌림 (화면 시험은 빼고). 서버에 올라갈 컨테이너 이미지는 `images.yml`이 따로, 이미지가 바뀔 때와 매주 검사함.
 API 시험은 시험 상품 재고를 묶음마다 맞추고(`tests/api/reset_stock.sh`) 주문을 계속 만들므로, 깨끗하게 하려면 DB를 다시 만듦.
 MySQL 8.4만 씀.
 

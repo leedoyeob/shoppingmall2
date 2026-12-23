@@ -55,8 +55,8 @@ ID="c$(date +%H%M%S)$RANDOM"; ID=${ID:0:20}; PHONE="010-$(printf %04d $((RANDOM 
 CODE=$(call "$A" POST /api/auth/phone/send '{"phone":"'$PHONE'"}' | grep -o '"devCode":"[0-9]*"' | grep -o '[0-9]\{6\}')
 call "$A" POST /api/auth/phone/verify '{"phone":"'$PHONE'","code":"'$CODE'"}' > /dev/null
 TERMS=$(curl -s "$B/api/terms/signup" | grep -o '"termsId":[0-9]*' | cut -d: -f2 | paste -sd, -)
-call "$A" POST /api/members '{"loginId":"'$ID'","password":"abcd1234","memberName":"장바구니","memberPhone":"'$PHONE'","agreedTermsIds":['$TERMS']}' > /dev/null
-check "로그인"                     200 gradeName "$(call "$A" POST /api/auth/login '{"loginId":"'$ID'","password":"abcd1234"}')"
+call "$A" POST /api/members '{"loginId":"'$ID'","password":"shop-test-77","memberName":"장바구니","memberPhone":"'$PHONE'","agreedTermsIds":['$TERMS']}' > /dev/null
+check "로그인"                     200 gradeName "$(call "$A" POST /api/auth/login '{"loginId":"'$ID'","password":"shop-test-77"}')"
 grep -q "GUEST_CART	[0-9a-f]" "$A" && { NG=$((NG+1)); echo "NG  로그인 뒤 비회원 쿠키가 남음"; } || { OK=$((OK+1)); echo "OK  로그인 뒤 비회원 쿠키 지움"; }
 check "회원 장바구니로 합쳐짐 (2줄)"   200 '"itemCount":2' "$(call "$A" GET /api/cart)"
 check "담기 수 표시"                200 '"count":2' "$(call "$A" GET /api/cart/count)"

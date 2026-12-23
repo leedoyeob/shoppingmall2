@@ -31,8 +31,8 @@ ID="k$(date +%H%M%S)$RANDOM"; ID=${ID:0:20}; PHONE="010-$(printf %04d $((RANDOM 
 CODE=$(call "$A" POST /api/auth/phone/send '{"phone":"'$PHONE'"}' | grep -o '"devCode":"[0-9]*"' | grep -o '[0-9]\{6\}')
 call "$A" POST /api/auth/phone/verify '{"phone":"'$PHONE'","code":"'$CODE'"}' > /dev/null
 TERMS=$(curl -s "$B/api/terms/signup" | grep -o '"termsId":[0-9]*' | cut -d: -f2 | paste -sd, -)
-call "$A" POST /api/members '{"loginId":"'$ID'","password":"abcd1234","memberName":"쿠폰시험","memberPhone":"'$PHONE'","agreedTermsIds":['$TERMS']}' > /dev/null
-MID=$(val "$(call "$A" POST /api/auth/login '{"loginId":"'$ID'","password":"abcd1234"}')" memberId)
+call "$A" POST /api/members '{"loginId":"'$ID'","password":"shop-test-77","memberName":"쿠폰시험","memberPhone":"'$PHONE'","agreedTermsIds":['$TERMS']}' > /dev/null
+MID=$(val "$(call "$A" POST /api/auth/login '{"loginId":"'$ID'","password":"shop-test-77"}')" memberId)
 same "가입 축하 쿠폰 자동 발급 (사용가능, 7일)" "사용가능	7" "$(SQL "SELECT HOLD_STATUS, DATEDIFF(EXPIRES_AT, ISSUED_AT) FROM MEMBER_COUPON WHERE MEMBER_ID = $MID AND COUPON_ID = 1")"
 same "발급 이력" 1 "$(SQL "SELECT COUNT(*) FROM COUPON_HISTORY H JOIN MEMBER_COUPON M ON M.MEMBER_COUPON_ID = H.MEMBER_COUPON_ID WHERE M.MEMBER_ID = $MID")"
 SQL "SET @admin_id = 'admin01'; INSERT INTO MEMBER_COUPON (MEMBER_ID, COUPON_ID, ISSUE_PATH, ISSUED_ADMIN_ID, HOLD_STATUS, ISSUED_AT, EXPIRES_AT) VALUES ($MID, 2, '관리자수동', 'admin01', '사용가능', NOW(), '2026-12-31 23:59:00')"

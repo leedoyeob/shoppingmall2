@@ -183,5 +183,6 @@ bash rotate_key.sh 8654     # 원래부터 못 푸는 값(데모·이관 자료)
 - 프록시 뒤라 `forward-headers-strategy: native`: 로그인 잠금·작업기록이 손님 실제 IP 기준, 세션 쿠키는 Secure
 - 데모 계정 비밀번호는 일부러 공개한 값. 진짜 손님 정보를 받는 운영이라면 demo 프로필을 쓰지 않음
 - `.env`는 `.gitignore`에 있음 (저장소에 올리지 않음)
-- 비밀값은 앱에 `/run/secrets` 파일로 들어감 (환경 변수 아님). 앱은 일반 사용자·리눅스 특권 없음, 화면(Caddy)은 80·443 여는 권한만·파일 쓰기 막음
+- 비밀값은 앱에 `/run/secrets` 파일로 들어감 (환경 변수 아님). 앱은 일반 사용자·리눅스 특권 없음, DB도 일반 사용자·특권 없음(`db/Dockerfile`), 화면(Caddy)은 80·443 여는 권한만·파일 쓰기 막음
+- 이미지는 해시로 고정. Dependabot이 올린 판을 받으면 `docker compose up -d --build`, 운영체제 패치만 새로 받으려면 `docker compose build --no-cache`
 - 올린 사진 악성코드 검사(ClamAV): 메모리 4GB 이상이면 `.env`에 `COMPOSE_PROFILES=av`·`SCAN_HOST=clamav`. 켠 뒤 검사기가 멈추면 사진 올리기도 막힘

@@ -1,6 +1,7 @@
 package com.shop.admin;
 
 import com.shop.common.AppException;
+import com.shop.common.CommonPasswords;
 import com.shop.common.FieldCrypto;
 import com.shop.common.Totp;
 import com.shop.common.WindowCounter;
@@ -180,7 +181,7 @@ public class AdminAuthService {
         return actor.run(p.adminId(), ip, () -> {
             AdminMapper.AdminLoginRow a = admins.lockForLogin(p.adminId());
             if (a == null || !"재직".equals(a.adminStatus())) return EXPIRED;
-            checkNewPassword(next, a.passwordHash());
+            checkNewPassword(next, a.adminId(), a.passwordHash());
             admins.changeOwnPassword(a.adminId(), passwordEncoder.encode(next));
             admins.insertTargetLog(a.adminId(), "수정", "관리자", a.adminId(), "비밀번호", a.adminId(), "임시", "본인 변경", null, ip);
             return finish(admins.lockForLogin(a.adminId()), ip);
@@ -194,7 +195,7 @@ public class AdminAuthService {
             if (!matches(current, a.passwordHash())) {
                 throw new AppException(HttpStatus.BAD_REQUEST, "PASSWORD_WRONG", "지금 비밀번호가 맞지 않습니다.");
             }
-            checkNewPassword(next, a.passwordHash());
+            checkNewPassword(next, a.adminId(), a.passwordHash());
             String hash = passwordEncoder.encode(next);
             admins.changeOwnPassword(a.adminId(), hash);
             admins.insertTargetLog(a.adminId(), "수정", "관리자", a.adminId(), "비밀번호", a.adminId(), null, "본인 변경", null, ip);
@@ -206,17 +207,18 @@ public class AdminAuthService {
      * 관리자 비밀번호 규칙: 10~64자, 영문·숫자·특수문자를 모두 (회원 8자보다 강하게), 지금 비밀번호와 다르게.
      * 다른 관리자가 만들어 주는 임시 비밀번호도 같은 규칙.
      */
-    public static void checkPasswordRule(String pw) {
+    public static void checkPasswordRule(String pw, String adminId) {
         if (pw == null || pw.length() < 10 || pw.length() > 64) {
             throw new AppException(HttpStatus.BAD_REQUEST, "PASSWORD_RULE", "관리자 비밀번호는 10~64자입니다.");
         }
         if (!pw.matches(".*[A-Za-z].*") || !pw.matches(".*\\d.*") || !pw.matches(".*[^A-Za-z0-9].*")) {
             throw new AppException(HttpStatus.BAD_REQUEST, "PASSWORD_RULE", "관리자 비밀번호에는 영문·숫자·특수문자가 모두 들어가야 합니다.");
         }
+        CommonPasswords.check(pw, adminId);
     }
 
-    private void checkNewPassword(String next, String currentHash) {
-        checkPasswordRule(next);
+    private void checkNewPassword(String next, String adminId, String currentHash) {
+        checkPasswordRule(next, adminId);
         if (matches(next, currentHash)) throw new AppException(HttpStatus.BAD_REQUEST, "PASSWORD_SAME", "지금 비밀번호와 다른 비밀번호로 바꿔 주세요.");
     }
 

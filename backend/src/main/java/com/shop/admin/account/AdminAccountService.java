@@ -69,7 +69,7 @@ public class AdminAccountService {
         if ("system".equalsIgnoreCase(id)) throw bad("ADMIN_ID_TAKEN", "쓸 수 없는 아이디입니다.");
         String name = required(b.name(), "이름", 50);
         String phone = phone(b.phone());
-        AdminAuthService.checkPasswordRule(b.password());
+        AdminAuthService.checkPasswordRule(b.password(), id);
         Map<String, String> menus = menus(b.menus());
         return actor.run(a.adminId(), ip, () -> {
             if (mapper.exists(id) > 0) throw bad("ADMIN_ID_TAKEN", "이미 있는 아이디입니다 (퇴사한 계정의 아이디도 다시 쓸 수 없음).");
@@ -141,7 +141,7 @@ public class AdminAccountService {
     public void resetPassword(LoginAdmin a, String id, String password, String reason, String ip) {
         a.requireDo(MENU);
         if (id.equals(a.adminId())) throw bad("ADMIN_SELF", "자기 비밀번호는 '내 비밀번호'에서 바꿔 주세요.");
-        AdminAuthService.checkPasswordRule(password);
+        AdminAuthService.checkPasswordRule(password, id);
         String why = required(reason, "초기화 이유", 500);
         actor.run(a.adminId(), ip, () -> {
             AdminAccountMapper.Row r = target(id);

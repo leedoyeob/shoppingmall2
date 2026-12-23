@@ -32,8 +32,8 @@ signup() {  # signup 쿠키파일 아이디 휴대폰 이름 → 가입·로그�
   code=$(call "$j" POST /api/auth/phone/send '{"phone":"'$phone'"}' | grep -o '"devCode":"[0-9]*"' | grep -o '[0-9]\{6\}')
   call "$j" POST /api/auth/phone/verify '{"phone":"'$phone'","code":"'$code'"}' > /dev/null
   terms=$(curl -s "$B/api/terms/signup" | grep -o '"termsId":[0-9]*' | cut -d: -f2 | paste -sd, -)
-  call "$j" POST /api/members '{"loginId":"'$id'","password":"abcd1234","memberName":"'$name'","memberPhone":"'$phone'","agreedTermsIds":['$terms']}' > /dev/null
-  call "$j" POST /api/auth/login '{"loginId":"'$id'","password":"abcd1234"}' > /dev/null
+  call "$j" POST /api/members '{"loginId":"'$id'","password":"shop-test-77","memberName":"'$name'","memberPhone":"'$phone'","agreedTermsIds":['$terms']}' > /dev/null
+  call "$j" POST /api/auth/login '{"loginId":"'$id'","password":"shop-test-77"}' > /dev/null
 }
 dev() { echo "$1" | grep -o '"devCode":"[0-9]*"' | grep -o '[0-9]\{6\}'; }
 MID() { SQL "SELECT MEMBER_ID FROM MEMBER WHERE LOGIN_ID = '$1'"; }
@@ -59,7 +59,7 @@ check "아이디 찾기: 없는 이름은 빈 목록" 200 '"accounts":\[\]' "$(c
 
 # ── 비밀번호 찾기 (잠긴 계정) ──
 for i in 1 2 3 4 5; do call "$G" POST /api/auth/login '{"loginId":"'$ID'","password":"wrong999"}' > /dev/null; done
-check "5번 틀려 잠김"                   401 LOGIN_LOCKED "$(call "$G" POST /api/auth/login '{"loginId":"'$ID'","password":"abcd1234"}')"
+check "5번 틀려 잠김"                   401 LOGIN_LOCKED "$(call "$G" POST /api/auth/login '{"loginId":"'$ID'","password":"shop-test-77"}')"
 OTHER=$(PHONE)
 C=$(dev "$(call "$G" POST /api/account/password/send '{"loginId":"'$ID'","phone":"'$OTHER'"}')")
 check "없는 번호에도 인증번호는 보냄"   0 '' "$( [ -n "$C" ] && printf 'x\n0' || printf 'x\n1')"
@@ -72,20 +72,21 @@ R=$(call "$G" POST /api/account/password/verify '{"loginId":"'$ID'","phone":"'${
 check "비번 찾기: 맞으면 재설정값 (번호 - 없이도)" 200 '"resetToken":"[A-Za-z0-9_-]\{43\}"' "$R"
 TOK=$(val "$R" resetToken)
 same "재설정값은 해시로, 30분"           "64:1" "$(SQL "SELECT CONCAT(LENGTH(RESET_TOKEN_HASH), ':', TIMESTAMPDIFF(SECOND, NOW(), RESET_TOKEN_EXPIRES_AT) BETWEEN 1780 AND 1800) FROM MEMBER WHERE MEMBER_ID = $M")"
-check "재설정: 지금과 같은 비번"        400 PASSWORD_SAME "$(call "$G" POST /api/account/password/reset '{"resetToken":"'$TOK'","password":"abcd1234"}')"
+check "재설정: 지금과 같은 비번"        400 PASSWORD_SAME "$(call "$G" POST /api/account/password/reset '{"resetToken":"'$TOK'","password":"shop-test-77"}')"
 check "재설정: 숫자 없는 비번"          400 '영문과 숫자' "$(call "$G" POST /api/account/password/reset '{"resetToken":"'$TOK'","password":"abcdefgh"}')"
 check "재설정: 틀린 재설정값"           400 RESET_TOKEN_INVALID "$(call "$G" POST /api/account/password/reset '{"resetToken":"x'${TOK:1}'","password":"newpass77"}')"
+check "재설정: 흔한 비번"              400 PASSWORD_COMMON "$(call "$G" POST /api/account/password/reset '{"resetToken":"'$TOK'","password":"qwer1234"}')"
 check "재설정: 바꿈"                    204 '' "$(call "$G" POST /api/account/password/reset '{"resetToken":"'$TOK'","password":"newpass77"}')"
 check "재설정값은 한 번만"              400 RESET_TOKEN_INVALID "$(call "$G" POST /api/account/password/reset '{"resetToken":"'$TOK'","password":"newpass88"}')"
 same "잠금·실패 횟수 풀림"              "0:-" "$(SQL "SELECT CONCAT(LOGIN_FAIL_COUNT, ':', IFNULL(LOCKED_AT, '-')) FROM MEMBER WHERE MEMBER_ID = $M")"
-check "옛 비번으로 로그인 안 됨"        401 LOGIN_FAILED "$(call "$G" POST /api/auth/login '{"loginId":"'$ID'","password":"abcd1234"}')"
+check "옛 비번으로 로그인 안 됨"        401 LOGIN_FAILED "$(call "$G" POST /api/auth/login '{"loginId":"'$ID'","password":"shop-test-77"}')"
 # 아이디가 있는지 응답으로 알 수 없게 (보안 기준서 3.2): 몇 번째인지 안 알려 줌 · 없는 아이디도 5번 틀리면 똑같이 '잠김'
-check "  몇 번째인지 안 알려 줌"        401 'LOGIN_FAILED.*맞지 않습니다."}' "$(call "$G" POST /api/auth/login '{"loginId":"'$ID'","password":"abcd1234"}')"
+check "  몇 번째인지 안 알려 줌"        401 'LOGIN_FAILED.*맞지 않습니다."}' "$(call "$G" POST /api/auth/login '{"loginId":"'$ID'","password":"shop-test-77"}')"
 NOID="none$(date +%H%M%S)$RANDOM"
-R1=$(call "$G" POST /api/auth/login '{"loginId":"'$NOID'","password":"abcd1234"}')
+R1=$(call "$G" POST /api/auth/login '{"loginId":"'$NOID'","password":"shop-test-77"}')
 check "  없는 아이디: 같은 답"          401 'LOGIN_FAILED.*맞지 않습니다."}' "$R1"
-for i in 2 3 4 5; do call "$G" POST /api/auth/login '{"loginId":"'$NOID'","password":"abcd1234"}' > /dev/null; done
-check "  없는 아이디도 6번째는 잠김"    401 'LOGIN_LOCKED.*5번 틀려 로그인이 잠겼습니다' "$(call "$G" POST /api/auth/login '{"loginId":"'$NOID'","password":"abcd1234"}')"
+for i in 2 3 4 5; do call "$G" POST /api/auth/login '{"loginId":"'$NOID'","password":"shop-test-77"}' > /dev/null; done
+check "  없는 아이디도 6번째는 잠김"    401 'LOGIN_LOCKED.*5번 틀려 로그인이 잠겼습니다' "$(call "$G" POST /api/auth/login '{"loginId":"'$NOID'","password":"shop-test-77"}')"
 check "새 비번으로 로그인"              200 "\"loginId\":\"$ID\"" "$(call "$A" POST /api/auth/login '{"loginId":"'$ID'","password":"newpass77"}')"
 same "성공 본인인증이력"                "비번찾기:N,비번찾기:Y" "$(SQL "SELECT CONCAT(AUTH_PURPOSE, ':', AUTH_SUCCESS_YN) FROM AUTH_HISTORY WHERE MEMBER_ID = $M AND AUTH_PURPOSE = '비번찾기' ORDER BY AUTH_HISTORY_ID" | paste -sd, -)"
 
@@ -113,9 +114,10 @@ same "휴대폰 기록 (가림)"               "휴대폰:${P1:0:4}****${P1:8}>$
 check "남의 세션 인증으로 못 바꿈"      400 PHONE_NOT_SENT "$(call "$B2" POST /api/mypage/phone '{"phone":"'$P2'","code":"'$C'"}')"
 
 # 비밀번호 바꾸기
-check "지금 비번 틀림"                  400 PASSWORD_WRONG "$(call "$A" PUT /api/mypage/password '{"currentPassword":"abcd1234","newPassword":"other5678"}')"
+check "지금 비번 틀림"                  400 PASSWORD_WRONG "$(call "$A" PUT /api/mypage/password '{"currentPassword":"shop-test-77","newPassword":"other5678"}')"
 check "같은 비번"                       400 PASSWORD_SAME "$(call "$A" PUT /api/mypage/password '{"currentPassword":"newpass77","newPassword":"newpass77"}')"
 check "짧은 비번"                       400 '8~64자' "$(call "$A" PUT /api/mypage/password '{"currentPassword":"newpass77","newPassword":"a1"}')"
+check "흔한 비번"                       400 PASSWORD_COMMON "$(call "$A" PUT /api/mypage/password '{"currentPassword":"newpass77","newPassword":"abcd1234"}')"
 check "비번 바꿈"                       204 '' "$(call "$A" PUT /api/mypage/password '{"currentPassword":"newpass77","newPassword":"other5678"}')"
 check "바뀐 비번으로 로그인"            200 "\"loginId\":\"$ID\"" "$(call "$G" POST /api/auth/login '{"loginId":"'$ID'","password":"other5678"}')"
 same "비밀번호 기록 2건 (값 없이)"      "비밀번호:->-:본인|비밀번호:->-:본인" "$(SQL "SELECT CONCAT(TARGET_ITEM, ':', IFNULL(BEFORE_VALUE, '-'), '>', IFNULL(AFTER_VALUE, '-'), ':', ACTOR) FROM MEMBER_HISTORY WHERE MEMBER_ID = $M AND TARGET_ITEM = '비밀번호'" | paste -sd'|' -)"

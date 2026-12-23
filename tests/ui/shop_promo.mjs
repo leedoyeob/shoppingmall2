@@ -16,9 +16,9 @@ const id = ('u' + Date.now()).slice(0, 14), phone = '010-' + String(1000 + Math.
 const code = JSON.parse((await b.api('POST', '/auth/phone/send', { phone })).body).devCode
 await b.api('POST', '/auth/phone/verify', { phone, code })
 const terms = JSON.parse((await b.api('GET', '/terms/signup')).body).map((t) => t.termsId)
-const sg = await b.api('POST', '/members', { loginId: id, password: 'abcd1234', memberName: '화면시험', memberPhone: phone, memberEmail: id + '@example.com', agreedTermsIds: terms }); console.log('가입', sg.status, sg.body)
+const sg = await b.api('POST', '/members', { loginId: id, password: 'shop-test-77', memberName: '화면시험', memberPhone: phone, memberEmail: id + '@example.com', agreedTermsIds: terms }); console.log('가입', sg.status, sg.body)
 await step('회원 로그인 (화면)', async () => {
-  await b.go('/login'); await b.fill('input[autocomplete=username]', id); await b.fill('input[type=password]', 'abcd1234')
+  await b.go('/login'); await b.fill('input[autocomplete=username]', id); await b.fill('input[type=password]', 'shop-test-77')
   await b.js(`document.querySelector('main form button[type=submit]').click()`); await b.until(`!location.pathname.includes('login')`, '로그인 후 이동')
 })
 console.log('주소', (await b.api('POST', '/mypage/addresses', { alias: '집', receiverName: '화면시험', receiverPhone: '010-5555-6666', zipcode: '06236', baseAddress: '서울 강남구 테헤란로 1', detailAddress: '101호', makeDefault: true })).status)
