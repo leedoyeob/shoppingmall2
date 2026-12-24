@@ -1,5 +1,6 @@
 package com.shop.cart;
 
+import com.shop.common.StockNotice;
 import com.shop.common.AppException;
 import com.shop.config.ShopProperties;
 import com.shop.order.ShippingFee;
@@ -49,7 +50,7 @@ public class CartService {
             int total = (have == null ? 0 : have) + l.quantity();
             if (total > s.stockQty()) {
                 throw new AppException(HttpStatus.CONFLICT, "CART_STOCK",
-                        "재고가 " + s.stockQty() + "개 남았습니다." + (have != null ? " (장바구니에 " + have + "개 있음)" : ""));
+                        StockNotice.shortMessage(s.stockQty()) + (have != null ? " (장바구니에 " + have + "개 있음)" : ""));
             }
             if (total > max) {
                 throw new AppException(HttpStatus.CONFLICT, "CART_QTY", "한 옵션은 " + max + "개까지 담을 수 있습니다.");
@@ -93,7 +94,7 @@ public class CartService {
         CartItem item = carts.findItems(owner).stream().filter(i -> i.cartId() == cartId).findFirst()
                 .orElseThrow(() -> new AppException(HttpStatus.NOT_FOUND, "CART_NOT_FOUND", "장바구니에 없는 상품입니다."));
         if (quantity > item.quantity() && quantity > item.stockQty()) {   // 줄이는 것은 언제나 됨
-            throw new AppException(HttpStatus.CONFLICT, "CART_STOCK", "재고가 " + item.stockQty() + "개 남았습니다.");
+            throw new AppException(HttpStatus.CONFLICT, "CART_STOCK", StockNotice.shortMessage(item.stockQty()));
         }
         carts.updateQuantity(owner, cartId, quantity);
     }

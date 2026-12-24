@@ -31,6 +31,18 @@ public interface DispatchMapper {
                LocalDateTime deliveredAt, LocalDateTime createdAt, String adminId, List<BoxItem> items) {
     }
 
+    /** 고객에게 보낼 상자: 담당 관리자 아이디·보류 이유(관리자 메모)는 뺌. 칸을 더할 때 고객이 봐도 되는지 먼저 확인 */
+    record CustomerBox(long dispatchId, String shipmentType, String deliveryMethod, String carrierCode, String carrierName, String carrierPhone,
+                       String trackingNo, String trackingUrl, String shipmentStatus, LocalDateTime shippedAt, LocalDateTime deliveredAt,
+                       List<BoxItem> items) {
+    }
+
+    default List<CustomerBox> customerBoxes(String orderNo) {
+        return boxes(orderNo).stream().map(b -> new CustomerBox(b.dispatchId(), b.shipmentType(), b.deliveryMethod(), b.carrierCode(), b.carrierName(),
+                b.carrierPhone(), b.trackingNo(), b.trackingUrl(), b.shipmentStatus(), b.shippedAt(), b.deliveredAt(), b.items())).toList();
+    }
+
+    /** 관리자 주문 상세용 (고객에게는 customerBoxes) */
     default List<Box> boxes(String orderNo) {
         Map<Long, List<BoxItem>> items = new LinkedHashMap<>();
         for (BoxItem i : findBoxItems(orderNo)) items.computeIfAbsent(i.dispatchId(), k -> new ArrayList<>()).add(i);

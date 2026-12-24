@@ -44,7 +44,12 @@ public interface ReturnMapper {
     /** 교환으로 받을 수 있는 옵션: 같은 상품, 옵션 추가금 같음, 판매중, 재고 ≥ qty */
     List<ExchangeOption> findExchangeOptions(@Param("orderNo") String orderNo, @Param("orderCode") int orderCode, @Param("qty") int qty);
 
-    record ExchangeOption(long productId, int optionSeq, String optionName, int stockQty) {
+    /** 정확한 재고는 고객에게 안 보냄 (stockLeft: 10개 이하일 때만) */
+    record ExchangeOption(long productId, int optionSeq, String optionName, @com.fasterxml.jackson.annotation.JsonIgnore int stockQty) {
+        @com.fasterxml.jackson.annotation.JsonProperty
+        public Integer stockLeft() {
+            return com.shop.common.StockNotice.left(stockQty);
+        }
     }
 
     @Getter

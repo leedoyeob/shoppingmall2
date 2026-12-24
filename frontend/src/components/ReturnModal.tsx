@@ -181,7 +181,7 @@ export default function ReturnModal({ view, onDone, onClose, base = MEMBER }: { 
                     {opts?.map((o) => (
                       <option key={o.optionSeq} value={o.optionSeq}>
                         {o.optionName}
-                        {o.stockQty <= 3 ? ` (${o.stockQty}개 남음)` : ''}
+                        {o.stockLeft !== null && o.stockLeft <= 3 ? ` (${o.stockLeft}개 남음)` : ''}
                       </option>
                     ))}
                   </select>

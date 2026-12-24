@@ -1,5 +1,6 @@
 package com.shop.order;
 
+import com.shop.common.StockNotice;
 import com.shop.auth.PhoneVerification;
 import com.shop.cart.CartOwner;
 import com.shop.cart.CartService;
@@ -53,7 +54,7 @@ public class OrderService {
     }
 
     public record SheetLine(long productId, int optionSeq, String productName, String optionName, String imageUrl,
-                            long unitPrice, long originalUnitPrice, int quantity, long itemAmount, int stockQty, String problem,
+                            long unitPrice, long originalUnitPrice, int quantity, long itemAmount, Integer stockLeft, String problem,
                             /** 진행 중 행사: 1+1 · 특가 (unitPrice가 이미 특가) · 없으면 null */
                             String promoLabel) {
     }
@@ -335,7 +336,7 @@ public class OrderService {
     /** cancelable: 줄번호 → 지금 바로 취소할 수 있는 수량 (발송 전 결제된 주문만), claims: 취소·반품 기록, returns: 반품·교환 신청 가능 수량·배송비·기한 */
     public record OrderView(OrderMapper.OrderHead head, List<OrderMapper.OrderLineView> lines,
                             java.util.Map<Integer, Integer> cancelable, List<ClaimMapper.ClaimView> claims,
-                            List<DispatchMapper.Box> boxes, ReturnService.Info returns,
+                            List<DispatchMapper.CustomerBox> boxes, ReturnService.Info returns,
                             ConfirmService.Info confirm,
                             /** 입금 대기면 입금할 곳 (가상계좌·무통장입금), 아니면 null */
                             DepositMapper.DepositInfo deposit,
@@ -353,7 +354,7 @@ public class OrderService {
         OrderMapper.OrderHead head = orders.findOrderHead(orderNo, owner.memberId(), owner.guestId());
         if (head == null) throw new NotFoundException("주문을 찾을 수 없습니다.");
         return new OrderView(head, orders.findOrderLines(orderNo), cancels.cancelable(orderNo, head.orderStatus(), head.payStatus()),
-                claims.findClaims(orderNo), dispatches.boxes(orderNo),
+                claims.findClaims(orderNo), dispatches.customerBoxes(orderNo),
                 returns.info(orderNo, head.orderStatus(), head.payStatus()), confirms.info(orderNo),
                 "주문접수".equals(head.orderStatus()) ? deposits.findDepositInfo(orderNo) : null, refundAccounts.info(orderNo));
     }
@@ -363,7 +364,7 @@ public class OrderService {
     private record Picked(OrderMapper.OptionRow row, int quantity, String problem) {
         SheetLine view() {
             return new SheetLine(row.productId(), row.optionSeq(), row.productName(), row.optionName(), row.imageUrl(),
-                    row.unitPrice(), row.originalUnitPrice(), quantity, row.unitPrice() * quantity, row.stockQty(), problem,
+                    row.unitPrice(), row.originalUnitPrice(), quantity, row.unitPrice() * quantity, StockNotice.left(row.stockQty()), problem,
                     row.bogoPromotionId() != null ? "1+1" : row.specialPromotionId() != null ? "특가" : null);
         }
     }
@@ -444,8 +445,8 @@ public class OrderService {
             int qty = (int) w[2];
             int need = row.bogoPromotionId() == null ? qty : qty * 2;   // 1+1은 증정분까지
             String problem = !row.buyable() ? "품절되었거나 판매가 중지되었습니다."
-                    : need > row.stockQty() ? (row.bogoPromotionId() == null ? "재고가 " + row.stockQty() + "개 남았습니다."
-                    : "1+1 증정분까지 " + need + "개가 필요한데 재고가 " + row.stockQty() + "개 남았습니다.") : null;
+                    : need > row.stockQty() ? (row.bogoPromotionId() == null ? StockNotice.shortMessage(row.stockQty())
+                    : "1+1 증정분까지 " + need + "개가 필요합니다. " + StockNotice.shortMessage(row.stockQty())) : null;
             out.add(new Picked(row, qty, problem));
         }
         return out;

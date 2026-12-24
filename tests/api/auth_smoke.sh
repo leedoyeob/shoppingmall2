@@ -49,7 +49,7 @@ check "아이디 이제 사용 중"        200 '"available":false' "$(call GET "
 # 같은 아이디로 다른 사람이 가입 → DB UNIQUE(UQ_MEMBER_LOGIN)가 막음
 CODE2=$(call POST /api/auth/phone/send '{"phone":"'$PHONE'"}' | grep -o '"devCode":"[0-9]*"' | grep -o '[0-9]\{6\}')
 call POST /api/auth/phone/verify '{"phone":"'$PHONE'","code":"'$CODE2'"}' > /dev/null
-check "아이디 중복 → DB가 막음"     409 UQ_MEMBER_LOGIN "$(call POST /api/members "$BODY")"
+check "아이디 중복 → DB가 막음"     409 '"code":"LOGIN_ID_TAKEN"' "$(call POST /api/members "$BODY")"
 
 check "로그인"                    200 '"gradeName"' "$(call POST /api/auth/login '{"loginId":"'$ID'","password":"shop-test-77"}')"
 check "/me 로그인 상태"           200 "\"loginId\":\"$ID\"" "$(call GET /api/auth/me)"

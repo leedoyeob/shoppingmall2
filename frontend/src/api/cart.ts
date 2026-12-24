@@ -16,7 +16,8 @@ export type CartItem = {
   selectedYn: 'Y' | 'N'
   freeShippingYn: 'Y' | 'N'
   buyable: boolean
-  stockQty: number
+  /** 남은 수량 (10개 이하일 때만) */
+  stockLeft: number | null
   /** 진행 중 행사: 1+1 (같은 옵션 같은 수량 더) · 특가 */
   promoLabel: '1+1' | '특가' | null
   priceChanged: boolean

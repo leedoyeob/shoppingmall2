@@ -1,5 +1,6 @@
 package com.shop.order;
 
+import com.shop.common.StockNotice;
 import com.shop.common.AppException;
 import com.shop.common.NotFoundException;
 import com.shop.config.ShopProperties;
@@ -202,7 +203,7 @@ public class PaymentService {
             int total = need.merge(l.productId() + "-" + l.optionSeq(), l.quantity(), Integer::sum);
             if (!ok || o.stockQty() < total) {
                 throw new AppException(HttpStatus.CONFLICT, "PAY_STOCK",
-                        l.productName() + " (" + l.optionName() + ") " + (l.bonus() ? "(증정) " : "") + (ok ? "재고가 " + o.stockQty() + "개 남았습니다." : "품절되었습니다.")
+                        l.productName() + " (" + l.optionName() + ") " + (l.bonus() ? "(증정) " : "") + (ok ? StockNotice.shortMessage(o.stockQty()) : "품절되었습니다.")
                                 + " 이 주문은 결제할 수 없어요. 주문을 취소하고 다시 주문해 주세요.");
             }
         }

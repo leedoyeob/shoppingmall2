@@ -1,5 +1,6 @@
 package com.shop.common;
 
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataAccessException;
@@ -28,21 +29,27 @@ public class GlobalExceptionHandler {
     @Value("${shop.error.expose-rule:false}")
     private boolean exposeRule;
 
-    /** 제약 이름 → 고객에게 보일 문장 (화면에서 자주 부딪히는 것만) */
-    private static final Map<String, String> CONSTRAINT_MESSAGES = Map.of(
-            "UQ_MEMBER_LOGIN", "이미 사용 중인 아이디입니다.",
-            "UQ_MEMBER_NICK", "이미 사용 중인 닉네임입니다.");
+    /** 제약 이름 → 고객에게 보일 코드·문장 (화면에서 자주 부딪히는 것만) */
+    private static final Map<String, ApiError> CUSTOMER_ERRORS = Map.of(
+            "UQ_MEMBER_LOGIN", new ApiError("LOGIN_ID_TAKEN", null, "이미 사용 중인 아이디입니다."),
+            "UQ_MEMBER_NICK", new ApiError("NICKNAME_TAKEN", null, "이미 사용 중인 닉네임입니다."));
+    /** 그 밖의 DB 규칙: 규칙 번호·제약 이름·규칙 문장은 관리자와 서버 기록에만 */
+    private static final ApiError CUSTOMER_DEFAULT = new ApiError("NOT_ALLOWED", null, "지금은 처리할 수 없는 요청입니다. 화면을 새로 고친 뒤 다시 시도해 주세요.");
 
     @ExceptionHandler(DataAccessException.class)
-    public ResponseEntity<ApiError> db(DataAccessException e) {
+    public ResponseEntity<ApiError> db(DataAccessException e, HttpServletRequest req) {
         DbRuleError r = DbRuleError.from(e);
         if (r == null) {
             log.error("DB 오류", e);
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(new ApiError("SERVER", null, "잠시 후 다시 시도해 주세요."));
         }
         log.info("DB 규칙에 막힘 {} {} {}", r.code(), r.rule(), r.detail());
-        String message = r.code().startsWith("-20") ? r.detail()
-                : CONSTRAINT_MESSAGES.getOrDefault(r.code(), "입력한 내용을 확인해 주세요.");
+        if (!req.getRequestURI().startsWith("/api/admin/")) {
+            ApiError c = CUSTOMER_ERRORS.getOrDefault(r.code(), CUSTOMER_DEFAULT);
+            String rule = exposeRule ? r.code() + (r.rule() == null ? "" : " " + r.rule()) : null;   // 개발용: 무엇이 막았는지
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(new ApiError(c.code(), rule, c.message()));
+        }
+        String message = r.code().startsWith("-20") ? r.detail() : "입력한 내용을 확인해 주세요.";
         return ResponseEntity.status(HttpStatus.CONFLICT).body(new ApiError(r.code(), exposeRule ? r.rule() : null, message));
     }
 

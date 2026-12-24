@@ -285,7 +285,7 @@ function MemberActions({ m, run }: { m: MemberDetail['member']; run: (f: () => P
         <div className="admin-statusbar">
           <span className="small">적립금 지급</span>
           <input type="number" min={1} max={1000000} value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="금액" aria-label="지급 금액" style={{ maxWidth: 120 }} />
-          <input value={pointReason} onChange={(e) => setPointReason(e.target.value)} maxLength={100} placeholder="이유 (고객 적립금 내역에 보임)" aria-label="지급 이유" />
+          <input value={pointReason} onChange={(e) => setPointReason(e.target.value)} maxLength={100} placeholder="이유 (관리자만 봄)" aria-label="지급 이유" />
           <button type="button" className="line-btn" disabled={!Number(amount) || pointReason.trim().length < 2}
             onClick={async () => { if (await run(() => grantPoint(m.memberId, Number(amount), pointReason), `적립금 ${n(Number(amount))}원을 지급했습니다.`)) { setAmount(''); setPointReason('') } }}>
             지급

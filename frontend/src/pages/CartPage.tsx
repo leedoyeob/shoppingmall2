@@ -117,7 +117,7 @@ export default function CartPage() {
                       {i.promoLabel && <span className="tag promo-tag">{i.promoLabel}</span>}
                     </p>
                     {!i.buyable && <p className="warn">품절되었거나 판매가 중지되었습니다.</p>}
-                    {i.stockShort && <p className="warn">재고가 {i.stockQty}개 남았습니다. 수량을 줄여 주세요.</p>}
+                    {i.stockShort && <p className="warn">{i.stockLeft !== null ? `재고가 ${i.stockLeft}개 남았습니다.` : '고른 수량만큼 재고가 없습니다.'} 수량을 줄여 주세요.</p>}
                     {i.buyable && i.priceChanged && i.priceWhenAdded !== null && (
                       <p className="warn">
                         담을 때보다 가격이 {i.unitPrice > i.priceWhenAdded ? '올랐습니다' : '내렸습니다'} ({krw(i.priceWhenAdded)} → {krw(i.unitPrice)})

@@ -2,6 +2,9 @@
 import { api } from './client'
 import type { Box, Claim, OrderHead, OrderLine } from './orders'
 
+/** 관리자에게만 오는 상자 정보: 담당 관리자·보류 이유 */
+export type AdminBox = Box & { holdReason: string | null; createdAt: string; adminId: string | null }
+
 export type Menu = '주문' | '결제' | '배송' | '상품' | '회원' | '알림' | '통계' | '손익통계' | '비용관리' | '관리자'
 export type LoginAdmin = { adminId: string; adminName: string; menus: Partial<Record<Menu, '조회' | '처리'>> }
 
@@ -94,7 +97,7 @@ export type AdminOrder = {
   lines: OrderLine[]
   unsent: Record<string, number>
   claims: Claim[]
-  boxes: Box[]
+  boxes: AdminBox[]
   refunds: Refund[]
   history: HistoryRow[]
   shipLog: ShipLogRow[]

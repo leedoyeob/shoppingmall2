@@ -77,7 +77,9 @@
     </select>
 
     <select id="findPointHistory" resultType="com.shop.mypage.MypageMapper$PointRow">
-        SELECT H.POINT_HISTORY_ID, H.OCCURRED_AT, H.POINT_TYPE, H.POINT_AMOUNT, H.BALANCE_AFTER, H.REASON, H.ORDER_NO,
+        SELECT H.POINT_HISTORY_ID, H.OCCURRED_AT, H.POINT_TYPE, H.POINT_AMOUNT, H.BALANCE_AFTER,
+               <!-- 관리자가 적은 지급 이유는 관리자 화면에만 -->
+               IF(H.REASON LIKE '관리자 지급:%', '적립금 지급', H.REASON) AS REASON, H.ORDER_NO,
                DATE(H.EXPIRE_DATE) AS EXPIRE_DATE,
                IF(H.POINT_TYPE IN ('적립', '복원'),
                   H.POINT_AMOUNT - IFNULL((SELECT SUM(U.DEDUCT_AMOUNT) FROM POINT_USE_DETAIL U WHERE U.SOURCE_POINT_HISTORY_ID = H.POINT_HISTORY_ID), 0),

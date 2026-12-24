@@ -131,7 +131,7 @@ export default function SignupPage({ social = false }: { social?: boolean }) {
       navigate('/login?joined=1', { replace: true })
     } catch (err) {
       setError(msg(err))
-      if (err instanceof ApiFailure && err.error.code === 'UQ_MEMBER_LOGIN') setIdState('taken')
+      if (err instanceof ApiFailure && err.error.code === 'LOGIN_ID_TAKEN') setIdState('taken')
       if (err instanceof ApiFailure && err.error.code === 'PHONE_NOT_VERIFIED') setPhoneVerified(false)
     } finally {
       setBusy(false)

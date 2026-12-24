@@ -128,6 +128,9 @@ jobs:
       - name: 로그인 공격 시험 (SQL 삽입·소셜 로그인 뒤 외부 이동, tests/security/login_attack.mjs)
         run: node tests/security/login_attack.mjs
 
+      - name: 고객 노출 시험 (관리자 아이디·메모·정확한 재고·DB 규칙 이름이 고객 응답에 없는지)
+        run: node tests/security/customer_view.mjs
+
       - name: 관리자 패스키 공격 시험 (가짜 사이트·재사용·남의 패스키·DB 바꿔치기)
         run: node tests/security/passkey_attack.mjs
 

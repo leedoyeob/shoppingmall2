@@ -15,7 +15,8 @@ export type SheetLine = {
   originalUnitPrice: number
   quantity: number
   itemAmount: number
-  stockQty: number
+  /** 남은 수량 (10개 이하일 때만) */
+  stockLeft: number | null
   problem: string | null
   /** 진행 중 행사: 1+1 · 특가 (unitPrice가 이미 특가) */
   promoLabel: '1+1' | '특가' | null
@@ -216,7 +217,7 @@ export type Claim = {
 }
 
 /** cancelable: 줄번호 → 지금 바로 취소할 수 있는 수량 (결제 뒤 발송 전만) */
-/** 발송 상자(운송장) 하나 */
+/** 발송 상자(운송장) 하나 — 고객에게 오는 것. 담당 관리자·보류 이유는 관리자용 AdminBox(api/admin.ts)에만 */
 export type Box = {
   dispatchId: number
   shipmentType: '출고' | '재발송' | '회수'
@@ -227,11 +228,8 @@ export type Box = {
   trackingNo: string | null
   trackingUrl: string | null
   shipmentStatus: string
-  holdReason: string | null
   shippedAt: string | null
   deliveredAt: string | null
-  createdAt: string
-  adminId: string | null
   items: { dispatchItemId: number; orderCode: number; productName: string; optionName: string; quantity: number; claimId: number | null }[]
 }
 
@@ -298,7 +296,7 @@ export type ReturnQuote = {
   feeMethod: string | null
   pickup: { name: string; phone: string; zipcode: string; address: string }
 }
-export type ExchangeOption = { productId: number; optionSeq: number; optionName: string; stockQty: number }
+export type ExchangeOption = { productId: number; optionSeq: number; optionName: string; stockLeft: number | null }
 
 /** 고객에게 보여 줄 반품·교환 진행 상태 */
 export function claimLabel(c: Claim) {

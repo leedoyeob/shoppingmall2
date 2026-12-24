@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import * as adminApi from '../api/admin'
-import type { AdminOrder, Carrier } from '../api/admin'
+import type { AdminBox, AdminOrder, Carrier } from '../api/admin'
 import { ApiFailure } from '../api/client'
-import { boxLabel, when, type Box, type Claim } from '../api/orders'
+import { boxLabel, when, type Claim } from '../api/orders'
 import { krw } from '../api/products'
 import { cleanNote } from './adminFormat'
 import { OrderProblems } from './AdminDeliveryProblemsPage'
@@ -352,7 +352,7 @@ function Items({ o, busy, act }: { o: AdminOrder; busy: boolean; act: Act }) {
 }
 
 /** 상자 하나와 그 상태에서 할 수 있는 일 */
-function BoxCard({ b, carriers, canShip, busy, act }: { b: Box; carriers: Carrier[]; canShip: boolean; busy: boolean; act: Act }) {
+function BoxCard({ b, carriers, canShip, busy, act }: { b: AdminBox; carriers: Carrier[]; canShip: boolean; busy: boolean; act: Act }) {
   const couriers = carriers.filter((c) => c.carrierType === '택배' && c.contracted)
   const [carrier, setCarrier] = useState(b.carrierCode ?? couriers[0]?.carrierCode ?? '')
   const [tracking, setTracking] = useState(b.trackingNo ?? '')

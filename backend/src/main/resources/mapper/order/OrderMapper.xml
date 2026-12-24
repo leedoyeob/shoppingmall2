@@ -346,7 +346,12 @@
                O.RECEIVER_NAME, O.RECEIVER_PHONE, O.ZIPCODE, O.ROAD_ADDRESS, O.ADDRESS_DETAIL, O.DELIVERY_MESSAGE,
                S.PROMISED_SHIP_DATE,
                D.PAY_METHOD, IFNULL(F.INSTITUTION_NAME, D.EASY_PAY_PROVIDER) AS CARD_NAME, D.MASKED_CARD_NO, D.INSTALLMENT_MONTHS, D.APPROVAL_NO,
-               IF(D.APPROVAL_STATUS = '실패', D.FAIL_REASON, NULL) AS FAIL_REASON,
+               <!-- 고객에게는 우리 쪽·결제대행사 사정을 쉬운 문장으로, 원문은 관리자(주인 조건 없음)만 -->
+               <choose>
+                   <when test="memberId == null and guestId == null">IF(D.APPROVAL_STATUS = '실패', D.FAIL_REASON, NULL)</when>
+                   <otherwise>CASE WHEN D.APPROVAL_STATUS &lt;&gt; '실패' THEN NULL
+                                   WHEN D.FAIL_TYPE IN ('PG오류', '시스템오류') THEN '결제를 완료하지 못했습니다.' ELSE D.FAIL_REASON END</otherwise>
+               </choose> AS FAIL_REASON,
                (SELECT IFNULL(SUM(FLOOR(X.ITEM_POINT * (X.QUANTITY - IFNULL(X.CANCELED_QTY, 0) - IFNULL(X.RETURNED_QTY, 0)) / X.QUANTITY)), 0)
                   FROM ORDER_DETAIL X WHERE X.ORDER_NO = O.ORDER_NO) AS REMAINING_POINT,
                O.ORDERER_NAME
