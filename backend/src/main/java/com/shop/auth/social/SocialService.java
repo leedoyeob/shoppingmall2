@@ -197,9 +197,10 @@ public class SocialService {
         return p;
     }
 
-    /** 우리 사이트 경로만 ("/"로 시작, "//"·"\" 없음) */
+    /** 우리 사이트 경로만 ("/"로 시작, "//"·"\"·제어 문자 없음. 브라우저는 탭·줄바꿈을 지우고 읽어 "/<탭>/evil.com"이 "//evil.com"이 됨) */
     static String safePath(String from) {
-        if (from == null || !from.startsWith("/") || from.startsWith("//") || from.contains("\\") || from.contains("\n") || from.contains("\r")) return "/";
+        if (from == null || !from.startsWith("/") || from.startsWith("//") || from.contains("\\")
+                || from.chars().anyMatch(Character::isISOControl)) return "/";
         return from;
     }
 }

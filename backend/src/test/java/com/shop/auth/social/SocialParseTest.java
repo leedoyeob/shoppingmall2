@@ -33,6 +33,10 @@ class SocialParseTest {
         assertEquals("/", SocialService.safePath("//evil.com"));
         assertEquals("/", SocialService.safePath("https://evil.com"));
         assertEquals("/", SocialService.safePath("/\\evil.com"));
+        // 브라우저는 주소 속 탭·줄바꿈을 지우고 읽음: "/<탭>/evil.com" → "//evil.com" (2026-12-24 로그인 점검에서 찾음)
+        assertEquals("/", SocialService.safePath("/\t/evil.com"));
+        assertEquals("/", SocialService.safePath("/\n/evil.com"));
+        assertEquals("/", SocialService.safePath("/\u0000/evil.com"));
         assertEquals("/", SocialService.safePath(null));
     }
 

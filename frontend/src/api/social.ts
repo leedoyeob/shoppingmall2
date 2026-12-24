@@ -28,7 +28,7 @@ export const fetchSocialLinks = () => api<SocialLinks>('/mypage/social')
 export const unlinkSocial = (p: SocialProviderCode) => api<void>(`/mypage/social/${p.toLowerCase()}`, { method: 'DELETE' })
 
 /** 돌아온 주소의 오류 코드 → 문장 */
-export const SOCIAL_ERROR: Record<string, string> = {
+const SOCIAL_ERROR: Record<string, string> = {
   SOCIAL_STATE: '로그인 요청이 맞지 않거나 시간이 지났습니다. 다시 해 주세요.',
   SOCIAL_CANCELED: '소셜 로그인을 취소했습니다.',
   SOCIAL_FAILED: '소셜 로그인 확인에 실패했습니다. 잠시 뒤 다시 해 주세요.',
@@ -38,3 +38,8 @@ export const SOCIAL_ERROR: Record<string, string> = {
   SOCIAL_TAKEN: '그 소셜 계정은 다른 회원에 연결되어 있습니다.',
   SOCIAL_ALREADY: '이미 그 업체 계정이 연결되어 있습니다. 바꾸려면 먼저 해제해 주세요.',
 }
+
+// 주소에서 온 값으로 찾을 때는 우리가 적어 둔 것만 (?socialError=__proto__ 같은 값이 객체를 돌려줘 화면이 깨지지 않게)
+const own = (o: Record<string, string>, key: string) => (Object.hasOwn(o, key) ? o[key] : undefined)
+export const socialErrorText = (code: string, fallback: string) => own(SOCIAL_ERROR, code) ?? fallback
+export const providerName = (code: string) => own(PROVIDER_NAME, code)

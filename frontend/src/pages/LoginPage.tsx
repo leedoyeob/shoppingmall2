@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/useAuth'
 import { ApiFailure } from '../api/client'
 import { useDemo } from '../api/demo'
-import { fetchSocialProviders, SOCIAL_ERROR, socialStartUrl, type SocialProviders } from '../api/social'
+import { fetchSocialProviders, socialErrorText, socialStartUrl, type SocialProviders } from '../api/social'
 
 export default function LoginPage() {
   const { login } = useAuth()
@@ -51,7 +51,7 @@ export default function LoginPage() {
     <form className="form narrow" onSubmit={onSubmit}>
       <h1>로그인</h1>
       {joined && <p className="notice">가입이 끝났습니다. 로그인해 주세요.</p>}
-      {socialError && <p className="error">{SOCIAL_ERROR[socialError] ?? '소셜 로그인에 실패했습니다.'}</p>}
+      {socialError && <p className="error">{socialErrorText(socialError, '소셜 로그인에 실패했습니다.')}</p>}
       {demo?.enabled && (
         <div className="demo-box">
           <span>데모 고객 계정: <b>{demo.member.loginId}</b> / <b>{demo.member.password}</b> (주문·리뷰·쿠폰이 들어 있음)</span>

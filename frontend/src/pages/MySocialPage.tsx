@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Navigate, useSearchParams } from 'react-router-dom'
 import { ApiFailure } from '../api/client'
 import { when } from '../api/orders'
-import { fetchSocialLinks, PROVIDER_NAME, SOCIAL_ERROR, socialStartUrl, unlinkSocial, type SocialLinks } from '../api/social'
+import { fetchSocialLinks, PROVIDER_NAME, providerName, socialErrorText, socialStartUrl, unlinkSocial, type SocialLinks } from '../api/social'
 import { useAuth } from '../auth/useAuth'
 import MypageTabs from '../components/MypageTabs'
 
@@ -41,8 +41,8 @@ export default function MySocialPage() {
         <p>소셜 로그인 연결</p>
       </div>
       <MypageTabs />
-      {linked && <p className="notice">{PROVIDER_NAME[linked] ?? linked} 계정을 연결했습니다. 이제 그 계정으로 로그인할 수 있습니다.</p>}
-      {linkError && <p className="error">{SOCIAL_ERROR[linkError] ?? '연결하지 못했습니다.'}</p>}
+      {linked && <p className="notice">{providerName(linked) ?? '소셜'} 계정을 연결했습니다. 이제 그 계정으로 로그인할 수 있습니다.</p>}
+      {linkError && <p className="error">{socialErrorText(linkError, '연결하지 못했습니다.')}</p>}
       {error && <p className="error">{error}</p>}
       {!data ? (
         <p className="muted">불러오는 중…</p>
