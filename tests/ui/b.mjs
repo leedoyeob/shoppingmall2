@@ -3,7 +3,8 @@ import { spawn } from 'node:child_process'
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-const EDGE = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'
+// 브라우저: BROWSER로 바꿀 수 있음. 리눅스(CI)는 깔려 있는 Chrome
+const EDGE = process.env.BROWSER ?? (process.platform === 'win32' ? 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe' : 'google-chrome')
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 export const B = 'http://localhost:5173'
 export async function open(port = 9334, width = 1400) {

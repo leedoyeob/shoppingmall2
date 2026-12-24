@@ -43,6 +43,8 @@ jobs:
         run: npm audit --audit-level=high --omit=dev
       - run: npm run lint
       - run: npm run build
+      - name: 로그인 화면 XSS 시험 (빌드한 화면 + 운영 CSP를 실제 브라우저로)
+        run: node ../tests/security/login_xss.mjs
 
   security:
     runs-on: ubuntu-latest
@@ -122,6 +124,9 @@ jobs:
 
       - name: 자체 침투 시험 (권한·업무 규칙을 일부러 뚫어 봄, tests/security/self_attack.sh)
         run: bash tests/security/self_attack.sh
+
+      - name: 로그인 공격 시험 (SQL 삽입·소셜 로그인 뒤 외부 이동, tests/security/login_attack.mjs)
+        run: node tests/security/login_attack.mjs
 
       - name: 관리자 패스키 공격 시험 (가짜 사이트·재사용·남의 패스키·DB 바꿔치기)
         run: node tests/security/passkey_attack.mjs
