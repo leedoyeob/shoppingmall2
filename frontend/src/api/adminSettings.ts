@@ -60,6 +60,12 @@ export const fetchLogs = (f: LogFilter, page: number) => {
   return api<LogPage>(`/admin/logs?${p}`)
 }
 
+/** 작업 기록이 몰래 고쳐지거나 지워지지 않았는지 (봉인 확인). 서버를 막 켜서 아직 확인 전이면 null */
+export type LogProblem = { kind: '기록바뀜' | '기록지워짐' | '봉인지워짐' | '이어짐끊김' | '끝잘림'; sealNo: number; adminLogId: number | null }
+export type LogIntegrity = { checkedAt: string; ok: boolean; sealed: number; late: number; problemCount: number; problems: LogProblem[] }
+export const fetchLogIntegrity = () => api<{ report: LogIntegrity | null }>('/admin/logs/integrity').then((r) => r.report)
+export const checkLogIntegrity = () => api<{ report: LogIntegrity }>('/admin/logs/integrity', { method: 'POST' }).then((r) => r.report)
+
 // ── 회원 등급
 
 export type Grade = {

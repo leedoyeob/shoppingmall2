@@ -37,6 +37,7 @@ public class AdminAuthController {
 
     private final AdminAuthService auth;
     private final StepUpGuard stepUp;
+    private final com.shop.admin.passkey.PasskeyService passkeys;
     private final AdminMapper admins;
     private final SecurityContextRepository contextRepository;
     private final SecurityContextHolderStrategy holder = SecurityContextHolder.getContextHolderStrategy();
@@ -67,6 +68,25 @@ public class AdminAuthController {
     public ResponseEntity<?> otp(@Valid @RequestBody OtpRequest req, HttpServletRequest http, HttpServletResponse res) {
         AdminAuthService.Pending[] out = new AdminAuthService.Pending[1];
         return reply(auth.verifyOtp(pending(http), req.code(), ClientInfo.ip(http), out), out[0], http, res);
+    }
+
+    /** credential: 브라우저 PublicKeyCredential.toJSON()을 글자로 */
+    public record PasskeyRequest(@NotBlank(message = "패스키 응답이 없습니다.") @Size(max = 20000, message = "패스키 응답이 너무 깁니다.") String credential) {
+    }
+
+    /** 패스키 로그인 ①: 기기에 물어볼 문제 (비밀번호를 맞힌 세션에만) */
+    @PostMapping("/passkey/options")
+    public ResponseEntity<?> passkeyOptions(HttpServletRequest http) {
+        Map<String, Object> o = auth.passkeyLoginOptions(pending(http), http.getSession());
+        return o != null ? ResponseEntity.ok(o)
+                : ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(new ApiError("ADMIN_LOGIN_EXPIRED", null, "로그인을 처음부터 다시 해 주세요."));
+    }
+
+    /** 패스키 로그인 ②: 기기 서명 확인 → 로그인 */
+    @PostMapping("/passkey")
+    public ResponseEntity<?> passkey(@Valid @RequestBody PasskeyRequest req, HttpServletRequest http, HttpServletResponse res) {
+        AdminAuthService.Pending[] out = new AdminAuthService.Pending[1];
+        return reply(auth.verifyPasskey(pending(http), http.getSession(), req.credential(), ClientInfo.ip(http), out), out[0], http, res);
     }
 
     public record RecoveryRequest(@NotBlank(message = "복구 코드를 입력해 주세요.") @Size(max = 60, message = "복구 코드가 너무 깁니다.") String code) {
@@ -140,6 +160,7 @@ public class AdminAuthController {
     public Map<String, Object> stepUpState(@AuthenticationPrincipal LoginAdmin a, HttpServletRequest http) {
         Map<String, Object> body = new java.util.HashMap<>();
         body.put("until", stepUp.until(http.getSession(false), a.adminId()));
+        body.put("passkey", passkeys.has(a.adminId()));   // true면 6자리가 아니라 패스키로 다시 인증
         String dev = auth.devCodeFor(a.adminId());
         if (dev != null) body.put("devCode", dev);
         return body;
@@ -148,7 +169,20 @@ public class AdminAuthController {
     /** 인증 앱 6자리를 다시 넣음 → 세션에 표시. 틀리면 400 (로그인과 같은 실패 횟수, 다 틀리면 잠금 → 401) */
     @PostMapping("/step-up")
     public ResponseEntity<?> stepUpVerify(@AuthenticationPrincipal LoginAdmin a, @Valid @RequestBody OtpRequest req, HttpServletRequest http) {
-        AdminAuthService.Failure f = auth.stepUp(a, req.code(), ClientInfo.ip(http));
+        return stepUpReply(a, auth.stepUp(a, req.code(), ClientInfo.ip(http)), http);
+    }
+
+    @PostMapping("/step-up/passkey/options")
+    public Map<String, Object> stepUpPasskeyOptions(@AuthenticationPrincipal LoginAdmin a, HttpServletRequest http) {
+        return passkeys.requestOptions(http.getSession(), com.shop.admin.passkey.PasskeyService.Purpose.STEP_UP, a.adminId());
+    }
+
+    @PostMapping("/step-up/passkey")
+    public ResponseEntity<?> stepUpPasskey(@AuthenticationPrincipal LoginAdmin a, @Valid @RequestBody PasskeyRequest req, HttpServletRequest http) {
+        return stepUpReply(a, auth.stepUpPasskey(a, http.getSession(), req.credential(), ClientInfo.ip(http)), http);
+    }
+
+    private ResponseEntity<?> stepUpReply(LoginAdmin a, AdminAuthService.Failure f, HttpServletRequest http) {
         if (f != null) {
             HttpStatus st = f.code().equals("ADMIN_LOCKED") || f.code().equals("ADMIN_INACTIVE") ? HttpStatus.UNAUTHORIZED : HttpStatus.BAD_REQUEST;
             return ResponseEntity.status(st).body(new ApiError(f.code(), null, f.message()));

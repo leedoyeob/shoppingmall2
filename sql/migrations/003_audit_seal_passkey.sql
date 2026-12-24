@@ -1,0 +1,113 @@
+-- 003 (2026-12-24) 관리자기록 봉인 · 관리자 패스키 · 암호문 v2 (행에 묶음)
+--   이미 데이터가 있는 DB에: bash deploy/migrate.sh → 이어서 bash deploy/rotate_key.sh (옛 v1 암호문을 v2로. 앱은 v2만 풂)
+--   새로 만드는 DB는 sql/mysql/ 원본에 이미 들어 있음
+CREATE TABLE ADMIN_LOG_SEAL (
+    SEAL_NO                        BIGINT         NOT NULL COMMENT '봉인번호 · 관리자기록 한 줄의 봉인',
+    ADMIN_LOG_ID                   BIGINT         NOT NULL COMMENT '관리자기록ID · 봉인한 기록',
+    PREV_SEAL                      VARCHAR(64)    NOT NULL COMMENT '앞봉인값 · 바로 앞 봉인의 값 (앞뒤를 이어 중간을 빼거나 바꾸면 어긋나게)',
+    SEAL                           VARCHAR(64)    NOT NULL COMMENT '봉인값 · 이 기록과 앞 봉인으로 계산한 값 (키가 DB에 없어 DB 관리자도 다시 만들 수 없음)',
+    CREATED_BY                     VARCHAR(50)    NOT NULL DEFAULT 'SYSTEM' COMMENT '만든사람 · 이 행을 누가 만들었는지 (문제가 생기면 따라가 보려고)',
+    CREATED_AT                     DATETIME       NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '만든일시 · 이 행을 언제 만들었는지',
+    PRIMARY KEY (SEAL_NO)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_as_cs COMMENT='기록봉인';
+CREATE TABLE ADMIN_PASSKEY (
+    PASSKEY_ID                     BIGINT         NOT NULL AUTO_INCREMENT COMMENT '패스키ID · 관리자가 등록한 기기 하나 (노트북 지문, 휴대폰, 보안 열쇠)',
+    ADMIN_ID                       VARCHAR(50)    NOT NULL COMMENT '관리자ID · 이 패스키의 주인',
+    CREDENTIAL_ID                  VARCHAR(700)   NOT NULL COMMENT '기기열쇠번호 · 기기가 만든 열쇠 번호 (로그인할 때 어느 열쇠인지 찾으려고)',
+    PUBLIC_KEY_ENC                 VARCHAR(2000)  NOT NULL COMMENT '공개키암호문 · 기기 서명을 확인하는 공개키',
+    SIGN_COUNT                     BIGINT         NOT NULL COMMENT '서명횟수 · 기기가 알려 준 서명 횟수 (줄어들면 복제된 열쇠)',
+    PASSKEY_NAME                   VARCHAR(50)    NOT NULL COMMENT '이름 · 본인이 알아보는 이름 (예 사무실 노트북)',
+    LAST_USED_AT                   DATETIME       COMMENT '마지막사용일시 · 마지막으로 이 패스키로 인증한 때 (안 쓰는 기기를 정리하려고)',
+    CREATED_BY                     VARCHAR(50)    NOT NULL DEFAULT 'SYSTEM' COMMENT '만든사람 · 이 행을 누가 만들었는지 (문제가 생기면 따라가 보려고)',
+    CREATED_AT                     DATETIME       NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '만든일시 · 이 행을 언제 만들었는지',
+    UPDATED_BY                     VARCHAR(50)    NOT NULL DEFAULT 'SYSTEM' COMMENT '고친사람 · 이 행을 마지막으로 누가 고쳤는지',
+    UPDATED_AT                     DATETIME       NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '고친일시 · 이 행을 마지막으로 언제 고쳤는지',
+    PRIMARY KEY (PASSKEY_ID)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_as_cs COMMENT='관리자패스키';
+ALTER TABLE ADMIN_LOG_SEAL ADD CONSTRAINT UQ_ALS_LOG UNIQUE (ADMIN_LOG_ID);
+ALTER TABLE ADMIN_LOG_SEAL ADD CONSTRAINT CK_ALS_NO CHECK (SEAL_NO >= 1);
+ALTER TABLE ADMIN_LOG_SEAL ADD CONSTRAINT CK_ALS_HEX CHECK (REGEXP_LIKE(PREV_SEAL, '^[0-9a-f]{64}$') AND REGEXP_LIKE(SEAL, '^[0-9a-f]{64}$'));
+ALTER TABLE ADMIN_PASSKEY ADD CONSTRAINT UQ_APK_CREDENTIAL UNIQUE (CREDENTIAL_ID);
+ALTER TABLE ADMIN_PASSKEY ADD CONSTRAINT CK_APK_COUNT CHECK (SIGN_COUNT >= 0);
+ALTER TABLE ADMIN_LOG_SEAL ADD CONSTRAINT FK_ALS_LOG FOREIGN KEY (ADMIN_LOG_ID) REFERENCES ADMIN_LOG (ADMIN_LOG_ID);
+ALTER TABLE ADMIN_PASSKEY ADD CONSTRAINT FK_APK_ADMIN FOREIGN KEY (ADMIN_ID) REFERENCES ADMIN (ADMIN_ID);
+DELIMITER //
+DROP TRIGGER IF EXISTS TRG_ALS_GUARD_U//
+CREATE TRIGGER TRG_ALS_GUARD_U BEFORE UPDATE ON ADMIN_LOG_SEAL FOR EACH ROW
+BEGIN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '-20202 TRG_ALS_GUARD 기록 봉인은 고치거나 지우지 않음';
+END//
+DROP TRIGGER IF EXISTS TRG_ALS_GUARD_D//
+CREATE TRIGGER TRG_ALS_GUARD_D BEFORE DELETE ON ADMIN_LOG_SEAL FOR EACH ROW
+BEGIN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '-20202 TRG_ALS_GUARD 기록 봉인은 고치거나 지우지 않음';
+END//
+-- 키 교체 때 v2 암호문만 받음 (원본 03_auto.sql과 같음)
+DROP TRIGGER IF EXISTS TRG_AVR_LOCK//
+CREATE TRIGGER TRG_AVR_LOCK BEFORE UPDATE ON ACCOUNT_VERIFICATION
+FOR EACH ROW
+main: BEGIN
+    
+    
+    -- 암호화 키 교체(@key_rotation = 1, com.shop.ops.KeyRotation만 켬) 때는 암호문·검색값 두 칸만 바뀌어도 됨 (같은 번호를 새 키로 다시 암호화)
+    IF OLD.VERIFY_STATUS = '인증완료' AND ((NOT (OLD.BANK_CODE <=> NEW.BANK_CODE)) OR (IFNULL(@key_rotation, 0) <> 1 AND NOT (OLD.ACCOUNT_HASH <=> NEW.ACCOUNT_HASH))
+       OR (NOT (OLD.ACCOUNT_NO_ENC <=> NEW.ACCOUNT_NO_ENC) AND NOT (IFNULL(@key_rotation, 0) = 1 AND NEW.ACCOUNT_NO_ENC LIKE 'enc:v2:%')) OR (NOT (OLD.INPUT_HOLDER_NAME <=> NEW.INPUT_HOLDER_NAME))
+       OR (NOT (OLD.VERIFIED_HOLDER_NAME <=> NEW.VERIFIED_HOLDER_NAME)) OR (NOT (OLD.MEMBER_ID <=> NEW.MEMBER_ID)) OR (NOT (OLD.GUEST_ID <=> NEW.GUEST_ID))
+       OR (NOT (OLD.ORDER_NO <=> NEW.ORDER_NO)) OR (NOT (OLD.PAYMENT_CANCEL_ID <=> NEW.PAYMENT_CANCEL_ID))) THEN
+        SET @err_msg = IFNULL(SUBSTRING('-20313 ' || ('TRG_AVR_LOCK 인증완료된 계좌 정보는 바꾸지 않음 (계좌가 바뀌면 새 요청으로 다시 인증)'), 1, 128), '-20313 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+    END IF;
+
+END//
+
+DROP TRIGGER IF EXISTS TRG_RFA_RULES_U//
+CREATE TRIGGER TRG_RFA_RULES_U BEFORE UPDATE ON REFUND_ACCOUNT
+FOR EACH ROW
+main: BEGIN
+    DECLARE r__ACCOUNT_HASH VARCHAR(64);
+    DECLARE r__BANK_CODE VARCHAR(10);
+    DECLARE r__HOLDER_IDENTITY_AT DATETIME;
+    DECLARE r__HOLDER_IDENTITY_RESULT VARCHAR(20);
+    DECLARE r__HOLDER_IDENTITY_TX_ID VARCHAR(100);
+    DECLARE r__HOLDER_MATCH_RESULT VARCHAR(20);
+    DECLARE r__ORDER_NO VARCHAR(20);
+    DECLARE r__PAYMENT_CANCEL_ID BIGINT;
+    DECLARE r__VERIFY_PURPOSE VARCHAR(30);
+    DECLARE r__VERIFY_STATUS VARCHAR(20);
+    DECLARE v_mem DECIMAL(20,4);
+    DECLARE v_guest DECIMAL(20,4);
+    DECLARE v_mba_mem DECIMAL(20,4);
+    DECLARE v_mba_status VARCHAR(20);
+    DECLARE v_mba_hash VARCHAR(64);
+    DECLARE EXIT HANDLER FOR NOT FOUND BEGIN  END;
+    
+    IF 0 THEN SET @err_msg = IFNULL(SUBSTRING('-20533 ' || ('TRG_RFA_RULES 환불계좌 스냅샷은 지우지 않음'), 1, 128), '-20533 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg; END IF;
+    -- 암호화 키 교체(@key_rotation = 1, com.shop.ops.KeyRotation만 켬) 때는 암호문·검색값 두 칸만 바뀌어도 됨 (같은 번호를 새 키로 다시 암호화)
+    IF 1 THEN
+        IF NOT ((OLD.PAYMENT_CANCEL_ID <=> NEW.PAYMENT_CANCEL_ID) AND (OLD.ACCOUNT_VERIFY_ID <=> NEW.ACCOUNT_VERIFY_ID) AND (OLD.MEMBER_ACCOUNT_ID <=> NEW.MEMBER_ACCOUNT_ID)
+                AND (OLD.BANK_CODE <=> NEW.BANK_CODE) AND ((OLD.ACCOUNT_HASH <=> NEW.ACCOUNT_HASH) OR IFNULL(@key_rotation, 0) = 1) AND (OLD.RECIPIENT_TYPE <=> NEW.RECIPIENT_TYPE)
+                AND (OLD.CONFIRM_STATUS <=> NEW.CONFIRM_STATUS) AND OLD.REGISTERED_AT = NEW.REGISTERED_AT
+                AND ((OLD.HOLDER_NAME <=> NEW.HOLDER_NAME) OR NEW.HOLDER_NAME = '(파기)') AND ((OLD.ACCOUNT_NO_ENC <=> NEW.ACCOUNT_NO_ENC) OR NEW.ACCOUNT_NO_ENC = '(파기)' OR (IFNULL(@key_rotation, 0) = 1 AND NEW.ACCOUNT_NO_ENC LIKE 'enc:v2:%'))) THEN
+            SET @err_msg = IFNULL(SUBSTRING('-20533 ' || ('TRG_RFA_RULES 환불계좌 스냅샷은 고치지 않음 (개인정보 파기 (파기)만). 다른 계좌면 새 인증 + 새 행'), 1, 128), '-20533 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+        END IF;
+        LEAVE main;
+    END IF;
+    SELECT ACCOUNT_HASH, BANK_CODE, HOLDER_IDENTITY_AT, HOLDER_IDENTITY_RESULT, HOLDER_IDENTITY_TX_ID, HOLDER_MATCH_RESULT, ORDER_NO, PAYMENT_CANCEL_ID, VERIFY_PURPOSE, VERIFY_STATUS INTO r__ACCOUNT_HASH, r__BANK_CODE, r__HOLDER_IDENTITY_AT, r__HOLDER_IDENTITY_RESULT, r__HOLDER_IDENTITY_TX_ID, r__HOLDER_MATCH_RESULT, r__ORDER_NO, r__PAYMENT_CANCEL_ID, r__VERIFY_PURPOSE, r__VERIFY_STATUS FROM ACCOUNT_VERIFICATION WHERE ACCOUNT_VERIFY_ID = NEW.ACCOUNT_VERIFY_ID;
+    IF r__VERIFY_PURPOSE <> '환불계좌확인' OR r__VERIFY_STATUS <> '인증완료' OR IFNULL(r__PAYMENT_CANCEL_ID, -1) <> NEW.PAYMENT_CANCEL_ID
+       OR r__BANK_CODE <> NEW.BANK_CODE OR r__ACCOUNT_HASH <> NEW.ACCOUNT_HASH
+       OR (NEW.CONFIRM_STATUS = '본인확인완료' AND IFNULL(r__HOLDER_MATCH_RESULT, '-') <> '동일')
+       OR (NEW.CONFIRM_STATUS = '제3자본인확인완료' AND (IFNULL(r__HOLDER_MATCH_RESULT, '-') <> '제3자확인완료' OR IFNULL(r__HOLDER_IDENTITY_RESULT, '-') <> '성공'
+                                                     OR r__HOLDER_IDENTITY_TX_ID IS NULL OR r__HOLDER_IDENTITY_AT IS NULL))
+       OR (NEW.RECIPIENT_TYPE = '본인' AND IFNULL(r__HOLDER_MATCH_RESULT, '-') = '제3자확인완료')
+       OR (NEW.RECIPIENT_TYPE = '제3자' AND IFNULL(r__HOLDER_MATCH_RESULT, '-') = '동일') THEN
+        SET @err_msg = IFNULL(SUBSTRING('-20531 ' || ('TRG_RFA_RULES 환불계좌가 인증 결과와 맞지 않음 (환불계좌확인·인증완료·같은 결제취소·같은 계좌, 제3자는 예금주 본인확인 성공 후에만)'), 1, 128), '-20531 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+    END IF;
+    IF NEW.MEMBER_ACCOUNT_ID IS NOT NULL THEN
+        SELECT O.MEMBER_ID, O.GUEST_ID INTO v_mem, v_guest FROM ORDERS O WHERE O.ORDER_NO = r__ORDER_NO;
+        SELECT MEMBER_ID, ACCOUNT_STATUS, ACCOUNT_HASH INTO v_mba_mem, v_mba_status, v_mba_hash FROM MEMBER_BANK_ACCOUNT WHERE MEMBER_ACCOUNT_ID = NEW.MEMBER_ACCOUNT_ID;
+        IF v_mem IS NULL OR v_mba_mem <> v_mem OR v_mba_status <> '사용' OR v_mba_hash <> NEW.ACCOUNT_HASH THEN
+            SET @err_msg = IFNULL(SUBSTRING('-20532 ' || ('TRG_RFA_RULES 저장 계좌는 그 주문 회원의 사용 중 계좌이고 같은 계좌여야 함 (비회원 환불은 저장 계좌 없음)'), 1, 128), '-20532 (메시지에 빈 값이 섞임)'); SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @err_msg;
+        END IF;
+    END IF;
+    CALL PR_CHECK_INST(NEW.BANK_CODE, '은행', '환불계좌.은행코드');
+END//
+DELIMITER ;

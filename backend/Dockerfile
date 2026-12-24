@@ -11,7 +11,7 @@ FROM eclipse-temurin:21-jre@sha256:29a28010cbba870b62ada5c495c258393aef8476c9ba8
 ENV TZ=Asia/Seoul
 # 고정한 이미지 뒤에 나온 보안 수정까지 받고, 안 쓰는 pebble(서비스 관리 도구)은 뺌
 RUN apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get upgrade -yq && rm -rf /var/lib/apt/lists/* /usr/bin/pebble
-RUN useradd -r -u 1001 shop && mkdir -p /data/uploads && chown shop /data/uploads
+RUN useradd -r -u 1001 shop && mkdir -p /data/uploads /data/audit && chown shop /data/uploads /data/audit
 USER shop
 COPY --from=build /app.jar /app.jar
 EXPOSE 8080

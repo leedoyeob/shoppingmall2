@@ -107,8 +107,9 @@
 
     <insert id="insertLogWithReason">
         INSERT INTO ADMIN_LOG (ADMIN_LOG_ID, ADMIN_ID, LOG_TYPE, MENU, TARGET_TYPE, TARGET_KEY, ROW_COUNT, OLD_VALUE, NEW_VALUE, REASON, ACCESS_IP, OCCURRED_AT, CREATED_BY)
-        VALUES (NEXTVAL('SEQ_ADMIN_LOG'), #{adminId}, #{type}, '회원', #{targetType}, #{targetKey}, #{rowCount}, #{oldValue}, #{newValue}, #{reason},
-                IFNULL(#{ip}, '-'), NOW(), #{adminId})
+        SELECT NEXTVAL('SEQ_ADMIN_LOG'), A.ADMIN_ID, #{type}, '회원', #{targetType}, #{targetKey}, #{rowCount}, #{oldValue}, #{newValue}, #{reason},
+                IFNULL(#{ip}, '-'), NOW(), #{adminId}
+          FROM ADMIN A WHERE A.ADMIN_ID = #{adminId} FOR SHARE
     </insert>
 
     <select id="lockPointBalance" resultType="long">

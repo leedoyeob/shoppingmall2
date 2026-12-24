@@ -1,5 +1,6 @@
 package com.shop.ops;
 
+import com.shop.common.CipherBinding;
 import com.shop.common.FieldCrypto;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -24,12 +25,46 @@ class KeyRotationDbTest {
 
     static final FieldCrypto OLD = new FieldCrypto(K1), NEW = new FieldCrypto(K2);
     static final String DATA = """
-            SELECT 'V', ACCOUNT_VERIFY_ID, ACCOUNT_NO_ENC, ACCOUNT_HASH, BANK_CODE, UPDATED_AT FROM ACCOUNT_VERIFICATION
-            UNION ALL SELECT 'M', MEMBER_ACCOUNT_ID, ACCOUNT_NO_ENC, ACCOUNT_HASH, BANK_CODE, UPDATED_AT FROM MEMBER_BANK_ACCOUNT
-            UNION ALL SELECT 'R', REFUND_ACCOUNT_ID, ACCOUNT_NO_ENC, ACCOUNT_HASH, BANK_CODE, UPDATED_AT FROM REFUND_ACCOUNT
-            UNION ALL SELECT 'P', ORDER_NO, ORDERER_PHONE_ENC, ORDERER_PHONE_HASH, NULL, UPDATED_AT FROM ORDERS
-            UNION ALL SELECT 'E', ORDER_NO, ORDERER_EMAIL_ENC, ORDERER_EMAIL_HASH, NULL, UPDATED_AT FROM ORDERS
-            UNION ALL SELECT 'O', ADMIN_ID, OTP_SECRET_ENC, NULL, NULL, UPDATED_AT FROM ADMIN ORDER BY 1, 2""";
+            SELECT 'V', ACCOUNT_VERIFY_ID, ACCOUNT_NO_ENC, ACCOUNT_HASH, BANK_CODE, UPDATED_AT, PAYMENT_CANCEL_ID, MEMBER_ID, GUEST_ID FROM ACCOUNT_VERIFICATION
+            UNION ALL SELECT 'M', MEMBER_ACCOUNT_ID, ACCOUNT_NO_ENC, ACCOUNT_HASH, BANK_CODE, UPDATED_AT, NULL, MEMBER_ID, NULL FROM MEMBER_BANK_ACCOUNT
+            UNION ALL SELECT 'R', REFUND_ACCOUNT_ID, ACCOUNT_NO_ENC, ACCOUNT_HASH, BANK_CODE, UPDATED_AT, PAYMENT_CANCEL_ID, NULL, NULL FROM REFUND_ACCOUNT
+            UNION ALL SELECT 'P', ORDER_NO, ORDERER_PHONE_ENC, ORDERER_PHONE_HASH, NULL, UPDATED_AT, NULL, NULL, NULL FROM ORDERS
+            UNION ALL SELECT 'E', ORDER_NO, ORDERER_EMAIL_ENC, ORDERER_EMAIL_HASH, NULL, UPDATED_AT, NULL, NULL, NULL FROM ORDERS
+            UNION ALL SELECT 'K', CREDENTIAL_ID, PUBLIC_KEY_ENC, NULL, NULL, UPDATED_AT, NULL, NULL, NULL FROM ADMIN_PASSKEY
+            UNION ALL SELECT 'O', ADMIN_ID, OTP_SECRET_ENC, NULL, NULL, UPDATED_AT, NULL, NULL, NULL FROM ADMIN ORDER BY 1, 2""";
+
+    /** 앱과 같은 이름표 (CipherBinding) */
+    static String bind(List<String> r) {
+        return switch (r.get(0)) {
+            case "V" -> CipherBinding.accountVerification(r.get(6), r.get(7), r.get(8), r.get(4));
+            case "M" -> CipherBinding.memberAccount(r.get(7), r.get(4));
+            case "R" -> CipherBinding.refundAccount(r.get(6), r.get(4));
+            case "P" -> CipherBinding.orderPhone(r.get(1));
+            case "E" -> CipherBinding.orderEmail(r.get(1));
+            case "K" -> CipherBinding.adminPasskey("admin02", r.get(1));
+            default -> CipherBinding.adminOtp(r.get(1));
+        };
+    }
+
+    static String openOld(List<String> r) {
+        String v2 = OLD.decrypt(r.get(2), bind(r));
+        return v2 != null ? v2 : OLD.decryptV1(r.get(2));
+    }
+
+    /** 예전 앱이 만들던 묶이지 않은 암호문 (enc:v1:) */
+    static String v1(String plain) {
+        try {
+            byte[] iv = new byte[12];
+            new java.security.SecureRandom().nextBytes(iv);
+            var c = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");
+            c.init(javax.crypto.Cipher.ENCRYPT_MODE, new javax.crypto.spec.SecretKeySpec(Base64.getDecoder().decode(K1), "AES"), new javax.crypto.spec.GCMParameterSpec(128, iv));
+            byte[] ct = c.doFinal(plain.getBytes(StandardCharsets.UTF_8)), all = Arrays.copyOf(iv, 12 + ct.length);
+            System.arraycopy(ct, 0, all, 12, ct.length);
+            return "enc:v1:" + Base64.getEncoder().encodeToString(all);
+        } catch (java.security.GeneralSecurityException e) {
+            throw new IllegalStateException(e);
+        }
+    }
 
     static Map<String, String> env;
     static int unreadable;
@@ -64,7 +99,7 @@ class KeyRotationDbTest {
         return rc;
     }
 
-    /** 샘플의 가짜 암호문 일부를 진짜(옛 키)로. 주문은 절반만 → 못 푸는 값이 섞인 데모 DB와 같은 모양 */
+    /** 계좌는 옛 형식(v1), 나머지는 v2로 → 두 형식이 섞인 DB. 샘플의 가짜 암호문 일부를 진짜(옛 키)로. 주문은 절반만 → 못 푸는 값이 섞인 데모 DB와 같은 모양 */
     @BeforeAll
     static void seed() throws SQLException {
         env = Map.of("DB_URL", System.getenv("KEYROT_DB_URL"), "DB_USER", "root", "DB_PASSWORD", System.getenv("KEYROT_DB_PASSWORD"),
@@ -73,23 +108,32 @@ class KeyRotationDbTest {
         List<List<String>> orders = rows("SELECT ORDER_NO FROM ORDERS ORDER BY ORDER_NO");
         assertTrue(accounts.size() > 1 && orders.size() > 3, "샘플이 비어 있음");
         try (Connection c = open()) {
-            sql(c, "SET @key_rotation = 1, @load_mode = 0, @delivery_load = 0");
+            // 지금 규칙은 v1을 새로 넣지 못하게 막음(-20313) → 예전부터 있던 것처럼 규칙을 잠깐 끄고 넣음
+            List<String> guards = new ArrayList<>();
+            for (String t : List.of("TRG_AVR_LOCK", "TRG_RFA_RULES_U")) {
+                guards.add(rows("SHOW CREATE TRIGGER " + t).getFirst().get(2));
+                sql(c, "DROP TRIGGER " + t);
+            }
             for (List<String> a : accounts) {
                 String no = "110-000-" + a.get(0), hash = OLD.accountHash(a.get(1), no);
-                sql(c, "UPDATE ACCOUNT_VERIFICATION SET ACCOUNT_NO_ENC = ?, ACCOUNT_HASH = ? WHERE ACCOUNT_VERIFY_ID = ?", OLD.encrypt(no), hash, a.get(0));
+                sql(c, "UPDATE ACCOUNT_VERIFICATION SET ACCOUNT_NO_ENC = ?, ACCOUNT_HASH = ? WHERE ACCOUNT_VERIFY_ID = ?", v1(no), hash, a.get(0));
                 for (String t : List.of("MEMBER_BANK_ACCOUNT", "REFUND_ACCOUNT")) {
                     sql(c, "UPDATE " + t + " SET ACCOUNT_NO_ENC = ?, ACCOUNT_HASH = ? WHERE ACCOUNT_VERIFY_ID = ? AND ACCOUNT_NO_ENC <> '(파기)'",
-                            OLD.encrypt(no), hash, a.get(0));
+                            v1(no), hash, a.get(0));
                 }
             }
+            sql(c, "SET SESSION sql_mode = CONCAT(@@SESSION.sql_mode, ',PIPES_AS_CONCAT')");
+            for (String g : guards) sql(c, g);
             for (int i = 0; i < orders.size(); i += 2) {
-                String phone = "010-1000-" + (1000 + i), mail = "User" + i + "@Example.com";
+                String o = orders.get(i).get(0), phone = "010-1000-" + (1000 + i), mail = "User" + i + "@Example.com";
                 sql(c, "UPDATE ORDERS SET ORDERER_PHONE_ENC = ?, ORDERER_PHONE_HASH = ?, ORDERER_EMAIL_ENC = ?, ORDERER_EMAIL_HASH = ? WHERE ORDER_NO = ?",
-                        OLD.encrypt(phone), OLD.phoneHash(phone), OLD.encrypt(mail), OLD.emailHash(mail), orders.get(i).get(0));
+                        OLD.encrypt(phone, CipherBinding.orderPhone(o)), OLD.phoneHash(phone), OLD.encrypt(mail, CipherBinding.orderEmail(o)), OLD.emailHash(mail), o);
             }
-            sql(c, "UPDATE ADMIN SET OTP_SECRET_ENC = ? WHERE ADMIN_ID = 'admin02'", OLD.encrypt("JBSWY3DPEHPK3PXP"));
+            sql(c, "UPDATE ADMIN SET OTP_SECRET_ENC = ? WHERE ADMIN_ID = 'admin02'", OLD.encrypt("JBSWY3DPEHPK3PXP", CipherBinding.adminOtp("admin02")));
+            sql(c, "INSERT INTO ADMIN_PASSKEY (ADMIN_ID, CREDENTIAL_ID, PUBLIC_KEY_ENC, SIGN_COUNT, PASSKEY_NAME) VALUES ('admin02', 'cred', ?, 0, '시험')",
+                    OLD.encrypt("public-key", CipherBinding.adminPasskey("admin02", "cred")));
         }
-        for (List<String> r : rows(DATA)) if (r.get(2) != null && !r.get(2).equals("(파기)") && OLD.decrypt(r.get(2)) == null) unreadable++;
+        for (List<String> r : rows(DATA)) if (r.get(2) != null && !r.get(2).equals("(파기)") && openOld(r) == null) unreadable++;
         assertTrue(unreadable > 0, "못 푸는 샘플이 있어야 시험이 됨");
     }
 
@@ -103,6 +147,7 @@ class KeyRotationDbTest {
     @Test
     void a1_checkOnOldKey() {
         assertEquals(KeyRotation.OK, run("check-key"));
+        assertTrue(out.toString(StandardCharsets.UTF_8).contains("옛 형식(v1)"));
     }
 
     @Test
@@ -155,23 +200,25 @@ class KeyRotationDbTest {
         Set<String> kinds = new TreeSet<>();
         for (int i = 0; i < before.size(); i++) {
             List<String> b = before.get(i), a = after.get(i);
-            String plain = b.get(2) == null ? null : OLD.decrypt(b.get(2));
+            String plain = b.get(2) == null ? null : openOld(b);
             if (plain == null) {
                 assertEquals(b, a);
                 continue;
             }
             kinds.add(b.get(0));
-            assertEquals(plain, NEW.decrypt(a.get(2)));
-            assertNull(OLD.decrypt(a.get(2)));
+            assertTrue(a.get(2).startsWith("enc:v2:"), "옛 형식이 남으면 안 됨");
+            assertEquals(plain, NEW.decrypt(a.get(2), bind(a)));
+            assertNull(NEW.decrypt(a.get(2), bind(a) + "x"), "다른 행의 이름표로는 안 풀려야 함");
+            assertNull(openOld(a));
             assertEquals(switch (b.get(0)) {
                 case "P" -> NEW.phoneHash(plain);
                 case "E" -> NEW.emailHash(plain);
-                case "O" -> null;
+                case "O", "K" -> null;
                 default -> NEW.accountHash(b.get(4), plain);
             }, a.get(3));
             assertEquals(b.get(5), a.get(5), "고친일시는 그대로");
         }
-        assertTrue(kinds.containsAll(Set.of("V", "M", "R", "P", "E", "O")), "바뀐 종류 " + kinds);
+        assertTrue(kinds.containsAll(Set.of("V", "M", "R", "P", "E", "O", "K")), "바뀐 종류 " + kinds);
         String s = out.toString(StandardCharsets.UTF_8);
         assertFalse(s.contains(K1) || s.contains(K2) || s.contains("010-1000"), "키·개인정보가 화면에 나오면 안 됨");
     }

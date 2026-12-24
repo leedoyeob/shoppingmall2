@@ -46,7 +46,7 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.POST, "/api/pg/webhook").permitAll()
                 .requestMatchers("/error").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/admin/auth/session").permitAll()
-                .requestMatchers(HttpMethod.POST, "/api/admin/auth/login", "/api/admin/auth/otp", "/api/admin/auth/recovery", "/api/admin/auth/password", "/api/admin/auth/logout").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/admin/auth/login", "/api/admin/auth/otp", "/api/admin/auth/passkey", "/api/admin/auth/passkey/options", "/api/admin/auth/recovery", "/api/admin/auth/password", "/api/admin/auth/logout").permitAll()
                 .requestMatchers("/api/admin/**").hasRole("ADMIN")          // 메뉴별 조회·처리 권한은 LoginAdmin이 다시 봄
                 .requestMatchers("/api/dev/**").permitAll()                // DevPgController: local 프로필에만 있음
                 .anyRequest().hasRole("MEMBER"))

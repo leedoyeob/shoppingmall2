@@ -123,6 +123,12 @@ jobs:
       - name: 자체 침투 시험 (권한·업무 규칙을 일부러 뚫어 봄, tests/security/self_attack.sh)
         run: bash tests/security/self_attack.sh
 
+      - name: 관리자 패스키 공격 시험 (가짜 사이트·재사용·남의 패스키·DB 바꿔치기)
+        run: node tests/security/passkey_attack.mjs
+
+      - name: 관리자기록 조작 시험 (DB에서 직접 고치고 지워도 봉인이 찾아냄)
+        run: bash tests/security/log_tamper.sh
+
       - name: 실패하면 백엔드 로그
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

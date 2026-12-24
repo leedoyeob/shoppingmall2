@@ -2,6 +2,7 @@ package com.shop.admin;
 
 import com.shop.common.DbRuleError;
 import com.shop.common.AppException;
+import com.shop.common.CipherBinding;
 import com.shop.common.FieldCrypto;
 import com.shop.common.NotFoundException;
 import com.shop.common.Phones;
@@ -92,7 +93,7 @@ public class AdminOrderService {
         OrderMapper.OrderHead head = orders.findOrderHead(orderNo, null, null);
         if (head == null) throw new NotFoundException("주문을 찾을 수 없습니다.");
         AdminOrderMapper.Orderer o = mapper.findOrderer(orderNo);
-        Orderer orderer = new Orderer(o.memberId(), o.loginId(), o.guestId(), o.ordererName(), decrypt(o.phoneEnc()), decrypt(o.emailEnc()),
+        Orderer orderer = new Orderer(o.memberId(), o.loginId(), o.guestId(), o.ordererName(), crypto.decrypt(o.phoneEnc(), CipherBinding.orderPhone(o.orderNo())), crypto.decrypt(o.emailEnc(), CipherBinding.orderEmail(o.orderNo())),
                 o.orderMemo(), o.adminMemo(), o.receiptMethod(), o.promisedShipDate());
         admins.insertLog(a.adminId(), "조회", "주문", "주문번호", orderNo, null, ip);
         return new Detail(head, orderer, orders.findOrderLines(orderNo), unsent(head), claims.findClaims(orderNo), dispatches.boxes(orderNo),
@@ -113,10 +114,6 @@ public class AdminOrderService {
     private static boolean shippable(String orderStatus, String payStatus) {
         return ("상품준비중".equals(orderStatus) || "배송중".equals(orderStatus))
                 && ("결제완료".equals(payStatus) || "부분취소".equals(payStatus));
-    }
-
-    private String decrypt(String enc) {
-        return enc == null ? null : crypto.decrypt(enc);
     }
 
     public record Pick(int orderCode, int qty) {

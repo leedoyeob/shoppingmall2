@@ -20,7 +20,7 @@
 
 | 트리거 | CHECK 제약 | 외래키 | DB가 막아야 할 입력 | API 흐름 시험 | 남의 주문 두드려 보기 |
 |:---:|:---:|:---:|:---:|:---:|:---:|
-| **258** | **324** | **166** | **376건** | **36묶음** | **74번** |
+| **260** | **327** | **168** | **384건** | **36묶음** | **74번** |
 
 - 🏁 **마지막 1개를 둘이 동시에 결제해도 한 명만** — 늦은 쪽은 카드 승인 자동 취소 + 품절취소, 재고는 0에서 멈춤 (`race_smoke`, 위 GIF)
 - 👥 **100명이 재고 10개에 한꺼번에 몰려도 정확히 10명** — 결제 100건을 동시에 보내 성공 10 · 품절 90, 남은 카드 승인 0건을 PG 대사로 확인 (`load_smoke`)
@@ -30,8 +30,9 @@
 - 🧾 **버튼 연타에도 주문·결제는 한 번** — 중복 방지 키 6종을 DB UNIQUE가 최종 보장 (`order_smoke`)
 - 🛡️ **가짜·중복 결제 알림 차단** — 서명 틀리면 401, 같은 알림은 한 번만, 금액이 안 맞으면 '실패'로 관리자에게 (`deposit_smoke`)
 - 🕵️ **주문번호를 알아도 남의 주문은 못 봄** — 회원·비회원 주소 30개를 다른 사람으로 두드려 74개 확인 (`idor_smoke`)
+- 🔗 **DB root가 기록을 고쳐도 들킴** — 관리자기록을 앞 기록과 이어 봉인하고 키는 DB 밖에. 트리거를 끄고 고치기·지우기·끝 자르기까지 해 보고 모두 찾아냄 (`log_tamper`)
 - 🔒 **기록은 DB가 지킴** — 관리자 작업·주문·적립금·로그인 이력은 트리거가 수정·삭제를 거부
-- ⏰ **6개월 뒤 버그를 지금 잡음** — DB 시각만 미래로 돌려 같은 시험 376건을 다시 돌림 (`FAKE_NOW`)
+- ⏰ **6개월 뒤 버그를 지금 잡음** — DB 시각만 미래로 돌려 같은 시험 384건을 다시 돌림 (`FAKE_NOW`)
 - 🗝️ **앱이 뚫려도 테이블은 못 날림** — 앱 DB 계정에 테이블 삭제·구조 변경 권한이 없음. 전체 API 시험을 그 계정으로 돌려 통과
 - 💸 **책임에 따라 환불을 다시 계산** — 쿠폰·적립금·등급할인·배송비를 줄 단위로 나눠, 고객 변심인지 판매자 잘못인지에 따라
 - 🏭 **운영 업무까지** — 관리자 메뉴 19개: 상자·운송장·배송 문제·택배계약·재고 실사·입금 확인·계좌 환불·권한·2차 인증
@@ -41,6 +42,8 @@
 - 🧱 **한 겹이 뚫려도 다음이 막음** — 앱과 DB는 인터넷이 없는 내부망에 있고, 웹은 DB에 닿지 못함. 앱 컨테이너는 특권 0
 - 🚀 **빈 서버에 명령 하나** — 방화벽·SSH·자동 업데이트·비밀값·암호화 백업까지 `server_setup.sh` 하나로. 빈 Ubuntu에서 재부팅·복구·SSH 무차별 접속까지 리허설 (`server_rehearsal`)
 - 🔍 **밖에서 확인** — 포트·TLS·헤더·쿠키·권한·요청 제한을 외부에서 두드려 결과표로 (`live_check`)
+- 🎣 **가짜 로그인 사이트에 속아도** — 관리자 패스키는 진짜 도메인에서만 서명. 등록하면 6자리로는 못 들어옴 (`passkey_attack` 23가지)
+- 🔀 **환불 계좌 바꿔치기** — 암호문이 그 환불 건에 묶여 있어, DB에서 남의 계좌로 바꿔 넣으면 안 풀리고 송금도 막힘 (`deposit_smoke`)
 - 🚨 **사고도 연습** — 관리자 계정 탈취는 36초 만에 차단, 지워진 DB는 암호화 백업에서 72초 만에 복구
 
 👉 위협별 방어와 증거 한 장: **[docs/보안.md](docs/보안.md)**
@@ -70,7 +73,7 @@ cd frontend && npm install && npm run dev
 - 관리자: http://localhost:5173/admin — 샘플 관리자 `admin02` / `admin1234!` (local 프로필이 시작할 때 이 비밀번호로 맞춤. DB를 다시 만들면 백엔드도 다시 시작). 관리자는 2차 인증(인증 앱 6자리)도 넣음: 처음 로그인하면 QR로 인증 앱을 등록, local 프로필은 지금 번호를 화면에 보여 줌
 - 고객: 화면에서 가입 (local 프로필은 인증번호를 화면에 보여 줌)
 
-- 운영 실행에 꼭 필요한 환경 변수: `SHOP_CRYPTO_KEY`(연락처 암호화 키), `PG_WEBHOOK_SECRET`(PG 알림 서명), DB는 `DB_URL`·`DB_USER`·`DB_PASSWORD`, 포트 `PORT`. 공개 데모 배포 묶음은 `deploy/` (Docker: MySQL + 백엔드 demo 프로필 + React 화면·Caddy HTTPS, `deploy/README.md`)
+- 운영 실행에 꼭 필요한 환경 변수: `SHOP_CRYPTO_KEY`(연락처 암호화 키), `SHOP_AUDIT_KEY`(관리자기록 봉인 키), `PG_WEBHOOK_SECRET`(PG 알림 서명), DB는 `DB_URL`·`DB_USER`·`DB_PASSWORD`, 포트 `PORT`. 공개 데모 배포 묶음은 `deploy/` (Docker: MySQL + 백엔드 demo 프로필 + React 화면·Caddy HTTPS, `deploy/README.md`)
 
 ### 주요 기능
 | 고객 | 관리자 |
@@ -86,7 +89,7 @@ cd frontend && npm install && npm run dev
 
 | 무엇 | 명령 | 필요한 것 |
 |---|---|---|
-| DB 규칙 (스키마·샘플·매일 점검·잘못된 입력 376개) | `bash tests/mysql/run.sh` | 컨테이너 mysql84 |
+| DB 규칙 (스키마·샘플·매일 점검·잘못된 입력 384개) | `bash tests/mysql/run.sh` | 컨테이너 mysql84 |
 | 규칙 커버리지 · 규칙을 하나씩 꺼 보기 | `node tools/coverage/rule_coverage.mjs` · `DB=shopmut bash tests/mysql/run.sh && node tools/coverage/mutation.mjs` | 컨테이너 mysql84 (시험용 DB shopmut) |
 | 백엔드 단위 시험 | `cd backend && ./mvnw test` | DB (스프링 시작 확인) |
 | 프론트 린트·빌드 | `cd frontend && npm run lint && npm run build` | |
@@ -143,7 +146,7 @@ docs/      설계 문서
              화면설계/                        주문서·주문내역·취소교환반품 신청·관리자 주문관리 화면
 tests/api/  API 흐름 시험 (*_smoke.sh, run_all.sh) · tests/ui/ 화면 시험
 tests/mysql/ 시험 (Docker mysql84)
-             run.sh                 통합 시험: 빌드 → 샘플 데이터 6묶음 → 통계 → 매일 점검 → 잘못된 입력 376개
+             run.sh                 통합 시험: 빌드 → 샘플 데이터 6묶음 → 통계 → 매일 점검 → 잘못된 입력 384개
              admin_sample·notify_codes·delivery_codes·master·link_sample·flow.sql   샘플 데이터 (넣는 순서대로)
              checks.sql             매일 점검 65개 (0이어야 정상. 운영에서도 매일 돌릴 쿼리)
              negative_cases.sql     잘못된 입력 시험 사례 (새 규칙을 만들면 여기에 막히는 사례·통과 사례 추가, 실행 SQL negative.sql은 run.sh가 만듦)

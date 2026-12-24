@@ -1,5 +1,6 @@
 package com.shop.ops;
 
+import com.shop.common.CipherBinding;
 import com.shop.common.FieldCrypto;
 
 import java.io.IOException;
@@ -26,6 +27,8 @@ import java.util.Set;
  *   java -jar app.jar rotate-key [못 푸는 값 허용 수]   모든 암호문을 새 키로 다시 암호화하고 검색값(HMAC)도 다시 계산
  * 환경 변수: SHOP_CRYPTO_KEY(지금 키) · SHOP_CRYPTO_KEY_NEW(새 키) · DB_URL · DB_USER · DB_PASSWORD
  *
+ * 묶이지 않은 옛 형식(v1) 암호문도 읽어서 새 키의 v2(행에 묶음, CipherBinding)로 바꿈 (2026-12-24). 앱은 v2만 풂.
+ *
  * 앱을 멈추고 돌림 (deploy/rotate_key.sh가 백업·멈춤·키 바꿔 적기·다시 켜기까지). 전부 한 트랜잭션이라 하나라도 어긋나면 처음 그대로.
  * 값은 어디에도 찍지 않고 개수만 보여 줌.
  */
@@ -39,8 +42,13 @@ public final class KeyRotation {
         String of(FieldCrypto c, String plain, String bank);
     }
 
-    /** 암호문 칸 하나. hashCol = 같이 다시 계산할 검색값 (없으면 null), bankCol = 계좌 검색값에 들어가는 은행코드 */
-    private record Col(String table, String id, String enc, String hashCol, String bankCol, Hash hash) {
+    /** 이름표에 들어가는 칸들(SELECT 순서 그대로) → 이름표 */
+    private interface Bind {
+        String of(String[] v);
+    }
+
+    /** 암호문 칸 하나. bindCols·bind = 암호문을 묶을 이름표 (앱과 같은 CipherBinding). hashCol = 같이 다시 계산할 검색값 (없으면 null), bankCol = 계좌 검색값에 들어가는 은행코드 */
+    private record Col(String table, String id, String enc, String hashCol, String bankCol, Hash hash, List<String> bindCols, Bind bind) {
         String name() {
             return table + "." + enc;
         }
@@ -50,18 +58,24 @@ public final class KeyRotation {
 
     /** 순서 중요: 저장계좌·환불계좌의 검색값은 DB 규칙(-20314)이 계좌인증요청과 같은지 보므로 인증요청 먼저 */
     private static final List<Col> COLS = List.of(
-            new Col("ACCOUNT_VERIFICATION", "ACCOUNT_VERIFY_ID", "ACCOUNT_NO_ENC", "ACCOUNT_HASH", "BANK_CODE", ACCOUNT),
-            new Col("MEMBER_BANK_ACCOUNT", "MEMBER_ACCOUNT_ID", "ACCOUNT_NO_ENC", "ACCOUNT_HASH", "BANK_CODE", ACCOUNT),
-            new Col("REFUND_ACCOUNT", "REFUND_ACCOUNT_ID", "ACCOUNT_NO_ENC", "ACCOUNT_HASH", "BANK_CODE", ACCOUNT),
-            new Col("ORDERS", "ORDER_NO", "ORDERER_PHONE_ENC", "ORDERER_PHONE_HASH", null, (c, plain, bank) -> c.phoneHash(plain)),
-            new Col("ORDERS", "ORDER_NO", "ORDERER_EMAIL_ENC", "ORDERER_EMAIL_HASH", null, (c, plain, bank) -> c.emailHash(plain)),
-            new Col("ADMIN", "ADMIN_ID", "OTP_SECRET_ENC", null, null, null),
-            new Col("MEMBER", "MEMBER_ID", "CI_ENC", null, null, null));
+            new Col("ACCOUNT_VERIFICATION", "ACCOUNT_VERIFY_ID", "ACCOUNT_NO_ENC", "ACCOUNT_HASH", "BANK_CODE", ACCOUNT,
+                    List.of("PAYMENT_CANCEL_ID", "MEMBER_ID", "GUEST_ID", "BANK_CODE"), v -> CipherBinding.accountVerification(v[0], v[1], v[2], v[3])),
+            new Col("MEMBER_BANK_ACCOUNT", "MEMBER_ACCOUNT_ID", "ACCOUNT_NO_ENC", "ACCOUNT_HASH", "BANK_CODE", ACCOUNT,
+                    List.of("MEMBER_ID", "BANK_CODE"), v -> CipherBinding.memberAccount(v[0], v[1])),
+            new Col("REFUND_ACCOUNT", "REFUND_ACCOUNT_ID", "ACCOUNT_NO_ENC", "ACCOUNT_HASH", "BANK_CODE", ACCOUNT,
+                    List.of("PAYMENT_CANCEL_ID", "BANK_CODE"), v -> CipherBinding.refundAccount(v[0], v[1])),
+            new Col("ORDERS", "ORDER_NO", "ORDERER_PHONE_ENC", "ORDERER_PHONE_HASH", null, (c, plain, bank) -> c.phoneHash(plain),
+                    List.of("ORDER_NO"), v -> CipherBinding.orderPhone(v[0])),
+            new Col("ORDERS", "ORDER_NO", "ORDERER_EMAIL_ENC", "ORDERER_EMAIL_HASH", null, (c, plain, bank) -> c.emailHash(plain),
+                    List.of("ORDER_NO"), v -> CipherBinding.orderEmail(v[0])),
+            new Col("ADMIN", "ADMIN_ID", "OTP_SECRET_ENC", null, null, null, List.of("ADMIN_ID"), v -> CipherBinding.adminOtp(v[0])),
+            new Col("ADMIN_PASSKEY", "PASSKEY_ID", "PUBLIC_KEY_ENC", null, null, null, List.of("ADMIN_ID", "CREDENTIAL_ID"), v -> CipherBinding.adminPasskey(v[0], v[1])),
+            new Col("MEMBER", "MEMBER_ID", "CI_ENC", null, null, null, List.of("MEMBER_ID"), v -> CipherBinding.memberCi(v[0])));
 
-    private record Row(String id, String enc, String hash, String bank) {
+    private record Row(String id, String enc, String hash, String bank, String binding) {
     }
 
-    private record Counts(int current, int next, int unreadable) {
+    private record Counts(int current, int next, int unreadable, int oldFormat) {
     }
 
     private static final class Abort extends RuntimeException {
@@ -131,14 +145,16 @@ public final class KeyRotation {
     /** 0 = 지금 키로 풀림 · 4 = 이미 새 키로 바뀌어 있음 · 5 = 섞여 있음 (한 트랜잭션이라 정상이면 안 생김) */
     int check(Connection c) throws SQLException {
         requireKnownColumns(c);
-        int cur = 0, nxt = 0, bad = 0;
+        int cur = 0, nxt = 0, bad = 0, old = 0;
         for (Col col : COLS) {
             Counts n = count(read(c, col, false));
             out.printf("%-38s 지금 키 %d · 새 키 %d · 못 풂 %d%n", col.name(), n.current, n.next, n.unreadable);
             cur += n.current;
             nxt += n.next;
             bad += n.unreadable;
+            old += n.oldFormat;
         }
+        if (old > 0) out.printf("이 중 옛 형식(v1) %d개: 앱이 풀지 못함 → rotate-key로 v2로 바꿔야 함%n", old);
         out.printf("합계|%d|%d|%d%n", cur, nxt, bad);
         return nxt == 0 ? OK : cur == 0 ? ON_NEW_KEY : MIXED;
     }
@@ -181,16 +197,16 @@ public final class KeyRotation {
         int n = 0;
         try (PreparedStatement u = c.prepareStatement(sql)) {
             for (Row r : rows) {
-                String plain = current.decrypt(r.enc);
+                String plain = open(r);
                 if (plain == null) {
-                    if (next.decrypt(r.enc) != null) throw new Abort(col.name() + "에 이미 새 키로 된 값이 있음 → check-key로 확인");
+                    if (next.decrypt(r.enc, r.binding) != null) throw new Abort(col.name() + "에 이미 새 키로 된 값이 있음 → check-key로 확인");
                     continue;
                 }
                 if (col.hash != null && !Objects.equals(r.hash, col.hash.of(current, plain, r.bank))) {
                     throw new Abort(col.name() + " " + r.id + ": 저장된 검색값이 지금 키로 계산한 값과 다름");
                 }
                 int i = 1;
-                u.setString(i++, next.encrypt(plain));
+                u.setString(i++, next.encrypt(plain, r.binding));
                 if (col.hash != null) u.setString(i++, col.hash.of(next, plain, r.bank));
                 u.setString(i, r.id);
                 if (u.executeUpdate() != 1) throw new Abort(col.name() + " " + r.id + ": 바뀐 줄이 1이 아님");
@@ -205,32 +221,44 @@ public final class KeyRotation {
         if (before.size() != after.size()) throw new Abort(col.name() + ": 줄 수가 달라짐");
         for (int i = 0; i < before.size(); i++) {
             Row b = before.get(i), a = after.get(i);
-            String plain = current.decrypt(b.enc);
+            String plain = open(b);
             boolean same = plain == null ? b.equals(a)
-                    : b.id.equals(a.id) && plain.equals(next.decrypt(a.enc)) && current.decrypt(a.enc) == null
+                    : b.id.equals(a.id) && plain.equals(next.decrypt(a.enc, a.binding)) && open(a) == null
                       && (col.hash == null || col.hash.of(next, plain, a.bank).equals(a.hash));
             if (!same) throw new Abort(col.name() + " " + b.id + ": 다시 읽어 보니 맞지 않음");
         }
     }
 
+    /** 지금 키로: v2, 아니면 옛 v1 */
+    private String open(Row r) {
+        String plain = current.decrypt(r.enc, r.binding);
+        return plain != null ? plain : current.decryptV1(r.enc);
+    }
+
     private Counts count(List<Row> rows) {
-        int cur = 0, nxt = 0, bad = 0;
+        int cur = 0, nxt = 0, bad = 0, old = 0;
         for (Row r : rows) {
-            if (current.decrypt(r.enc) != null) cur++;
-            else if (next != null && next.decrypt(r.enc) != null) nxt++;
+            if (open(r) != null) {
+                cur++;
+                if (current.decryptV1(r.enc) != null) old++;
+            } else if (next != null && next.decrypt(r.enc, r.binding) != null) nxt++;
             else bad++;
         }
-        return new Counts(cur, nxt, bad);
+        return new Counts(cur, nxt, bad, old);
     }
 
     /** 값이 있는 줄 전부 (개인정보를 파기한 '(파기)'는 빼고) */
     private static List<Row> read(Connection c, Col col, boolean lock) throws SQLException {
         String sql = "SELECT " + col.id + ", " + col.enc + ", " + (col.hashCol == null ? "NULL" : col.hashCol) + ", "
-                + (col.bankCol == null ? "NULL" : col.bankCol) + " FROM " + col.table
+                + (col.bankCol == null ? "NULL" : col.bankCol) + ", " + String.join(", ", col.bindCols) + " FROM " + col.table
                 + " WHERE " + col.enc + " IS NOT NULL AND " + col.enc + " <> '(파기)' ORDER BY " + col.id + (lock ? " FOR UPDATE" : "");
         List<Row> rows = new ArrayList<>();
         try (Statement s = c.createStatement(); ResultSet r = s.executeQuery(sql)) {
-            while (r.next()) rows.add(new Row(r.getString(1), r.getString(2), r.getString(3), r.getString(4)));
+            while (r.next()) {
+                String[] v = new String[col.bindCols.size()];
+                for (int i = 0; i < v.length; i++) v[i] = r.getString(5 + i);
+                rows.add(new Row(r.getString(1), r.getString(2), r.getString(3), r.getString(4), col.bind.of(v)));
+            }
         }
         return rows;
     }

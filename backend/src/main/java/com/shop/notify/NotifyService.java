@@ -1,5 +1,6 @@
 package com.shop.notify;
 
+import com.shop.common.CipherBinding;
 import com.shop.common.FieldCrypto;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -177,7 +178,7 @@ public class NotifyService {
             email = emailOf(e);
             if (email == null) return false;   // 이메일이 없는 주문자·회원은 건너뜀 (문자 쪽 알림은 따로 감)
         } else {
-            phone = e.phone() != null ? e.phone() : e.phoneEnc() == null ? null : crypto.decrypt(e.phoneEnc());
+            phone = e.phone() != null ? e.phone() : e.phoneEnc() == null ? null : crypto.decrypt(e.phoneEnc(), CipherBinding.orderPhone(e.orderNo()));
             if (phone == null) return false;
         }
         String body = fill(t.body(), e);
@@ -197,7 +198,7 @@ public class NotifyService {
     private String emailOf(NotifyMapper.Event e) {
         NotifyMapper.EmailTarget t = mapper.emailFor(e.orderNo(), e.memberId());
         if (t == null) return null;
-        if (e.orderNo() != null) return t.ordererEmailEnc() == null ? null : crypto.decrypt(t.ordererEmailEnc());
+        if (e.orderNo() != null) return t.ordererEmailEnc() == null ? null : crypto.decrypt(t.ordererEmailEnc(), CipherBinding.orderEmail(e.orderNo()));
         return t.memberEmail();
     }
 
@@ -301,7 +302,7 @@ public class NotifyService {
 
     /** 관리자 수동 재발송에 쓸 지금 번호: 주문 알림은 주문자 번호, 아니면 회원·관리자 번호, 다 없으면 보낸 번호 */
     String currentPhone(NotifyMapper.Failed f) {
-        if (f.ordererPhoneEnc() != null) return crypto.decrypt(f.ordererPhoneEnc());
+        if (f.ordererPhoneEnc() != null) return crypto.decrypt(f.ordererPhoneEnc(), CipherBinding.orderPhone(f.orderNo()));
         if (f.memberPhone() != null) return f.memberPhone();
         if (f.adminPhone() != null) return f.adminPhone();
         return f.phone();

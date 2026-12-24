@@ -6,7 +6,7 @@
 | 파일 | 하는 일 |
 |---|---|
 | `docker-compose.yml` | `db` MySQL 8.4 · `app` 백엔드(`backend/Dockerfile`, demo 프로필) · `web` 화면(`frontend/Dockerfile`: React 빌드 + Caddy, HTTPS 자동) |
-| `initdb/shop.sql.gz` | 처음 켤 때 넣는 DB (스키마·트리거 258개·프로시저·이벤트·샘플 주문·상품 250개) |
+| `initdb/shop.sql.gz` | 처음 켤 때 넣는 DB (스키마·트리거 260개·프로시저·이벤트·샘플 주문·상품 250개) |
 | `initdb/zz_demo_history.sql.gz` | 그다음 넣는 통계용 이력: 넣는 날 기준 **어제까지 90일** 회원 약 1,500명·주문 약 4,300건(취소·입금기한만료·반품·구매확정·후기·장바구니·로그인·비용, 비회원 주문 약 6%, 배송 문제 60여 건) (`tools/demo/history.mjs`가 만듦) |
 | `Caddyfile` | 화면 파일은 바로 보여 주고 `/api`는 백엔드로. 인증서는 Let's Encrypt에서 자동 발급·갱신 |
 | `reset.sh` | 데모 데이터를 처음 상태로 (cron으로 매일) |
@@ -64,6 +64,7 @@ nano .env
   - 도메인이 있으면: DNS에 A 레코드(서버 IP)를 만든 뒤 `shop.example.com`
 - `MYSQL_ROOT_PASSWORD`, `MYSQL_PASSWORD`: 긴 무작위 문자열 (`openssl rand -base64 24`)
 - `SHOP_CRYPTO_KEY`: 주문자 연락처 암호화 키 `openssl rand -base64 32` (손으로 고치면 예전 값을 못 읽음. 바꿀 때는 `rotate_key.sh`, 7-1절)
+- `SHOP_AUDIT_KEY`: 관리자기록 봉인 키 `openssl rand -base64 32` (바꾸지 않기. 바꾸면 예전 기록이 모두 "바뀜"으로 나옴)
 - `PG_WEBHOOK_SECRET`: `openssl rand -hex 24`
 
 ## 4. 켜기
@@ -130,7 +131,7 @@ docker compose start app
 
 ## 7-1. 암호화 키 바꾸기 (2026-12-23, 보안 기준서 7.3)
 
-`SHOP_CRYPTO_KEY`가 새었거나 정기적으로 바꿀 때. 7절의 백업 공개키가 먼저 있어야 합니다.
+`SHOP_CRYPTO_KEY`가 새었거나 정기적으로 바꿀 때. **2026-12-24 이전 DB를 올릴 때도 한 번 필요** (`migrate.sh` 다음에): 새 앱은 행에 묶인 암호문(`enc:v2:`)만 읽으므로 옛 `enc:v1:`을 바꿔 줌. 7절의 백업 공개키가 먼저 있어야 합니다.
 
 ```bash
 bash rotate_key.sh          # 못 푸는 값이 있으면 개수를 알려 주고 멈춤

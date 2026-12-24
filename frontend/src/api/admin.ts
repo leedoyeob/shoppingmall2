@@ -8,10 +8,10 @@ export type LoginAdmin = { adminId: string; adminName: string; menus: Partial<Re
 const post = (body?: unknown) => ({ method: 'POST', body: body === undefined ? undefined : JSON.stringify(body) })
 const put = (body: unknown) => ({ method: 'PUT', body: JSON.stringify(body) })
 
-/** 로그인 단계: 비밀번호 → (처음이면 인증 앱 등록 OTP_SETUP, 아니면 OTP) → (임시 비밀번호면 PASSWORD) → DONE */
+/** 로그인 단계: 비밀번호 → (처음이면 인증 앱 등록 OTP_SETUP, 패스키를 등록했으면 PASSKEY, 아니면 OTP) → (임시 비밀번호면 PASSWORD) → DONE */
 export type LoginStep =
   | { step: 'DONE'; admin: LoginAdmin }
-  | { step: 'OTP' | 'OTP_SETUP' | 'PASSWORD'; adminId: string; adminName: string; secret: string | null; otpauthUri: string | null; devCode: string | null }
+  | { step: 'OTP' | 'OTP_SETUP' | 'PASSKEY' | 'PASSWORD'; adminId: string; adminName: string; secret: string | null; otpauthUri: string | null; devCode: string | null }
 export const adminLogin = (adminId: string, password: string) => api<LoginStep>('/admin/auth/login', post({ adminId, password }))
 export const adminOtp = (code: string) => api<LoginStep>('/admin/auth/otp', post({ code }))
 /** 인증 앱을 못 쓸 때 복구 코드 → 새 인증 앱 등록 단계(OTP_SETUP) */

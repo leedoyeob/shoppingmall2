@@ -1,6 +1,7 @@
 package com.shop.admin;
 
 import com.shop.common.AppException;
+import com.shop.common.CipherBinding;
 import com.shop.common.FieldCrypto;
 import com.shop.order.CancelService;
 import com.shop.order.DepositMapper;
@@ -8,6 +9,7 @@ import com.shop.order.DepositPayService;
 import com.shop.order.OrderMapper;
 import com.shop.order.PaymentService;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
@@ -21,6 +23,7 @@ import java.util.List;
  *   입금 합계가 결제금액보다 적으면 DB가 승인을 막음(-20033). 재고가 모자라면 전체 롤백 → 입금은 그대로 두고 고객에게 연락.
  * 계좌 환불: 고객이 1원 인증한 계좌로 은행에서 보낸 뒤, 송금번호를 넣으면 결제취소 완료 (확인된 계좌가 없으면 DB가 막음 -20534).
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class AdminDepositService {
@@ -98,6 +101,10 @@ public class AdminDepositService {
             DepositMapper.TransferRow r = deposits.lockTransfer(paymentCancelId);
             if (r == null) throw conflict("TRANSFER_STATE", "보낼 계좌 환불이 아닙니다 (이미 끝났거나 없음).");
             if (!r.accountReady()) throw conflict("TRANSFER_NO_ACCOUNT", "고객이 아직 환불 계좌를 인증하지 않았습니다.");
+            if (openAccount(r) == null) {
+                log.error("환불계좌 암호문이 이 환불 건({})의 것이 아님: DB에서 바꿔치기됐을 수 있음", paymentCancelId);
+                throw conflict("TRANSFER_ACCOUNT_BROKEN", "환불 계좌를 확인할 수 없습니다 (저장된 값이 바뀜). 보내지 말고 고객에게 계좌를 다시 확인해 주세요.");
+            }
             deposits.transferDone(paymentCancelId, a.adminId(), no);   // 같은 송금번호 두 번은 DB가 막음 (UQ_PCANCEL_TRANSFER)
             cancels.syncPayStatus(r.orderNo());
             admins.insertLog(a.adminId(), "수정", "결제", "결제취소", String.valueOf(paymentCancelId), null, ip);
@@ -146,11 +153,16 @@ public class AdminDepositService {
         });
     }
 
+    /** 이 환불 건에 묶인 암호문이 아니면(다른 행에서 옮겨 옴·고쳐짐) null */
+    private String openAccount(DepositMapper.TransferRow r) {
+        return crypto.decrypt(r.accountNoEnc(), CipherBinding.refundAccount(r.paymentCancelId(), r.bankCode()));
+    }
+
     private TransferView view(DepositMapper.TransferRow r, boolean full, String me) {
         String no = null;
         if (r.accountNoEnc() != null) {
-            String plain = crypto.decrypt(r.accountNoEnc());
-            if (plain == null) no = "(확인 불가)";
+            String plain = openAccount(r);
+            if (plain == null) no = "(확인 불가 · 보내지 마세요)";
             else no = full ? plain : "*".repeat(Math.max(0, plain.length() - 4)) + plain.substring(Math.max(0, plain.length() - 4));
         }
         return new TransferView(r.paymentCancelId(), r.orderNo(), r.ordererName(), r.amount(), r.requestedAt(), r.refundDueDate(),

@@ -80,6 +80,13 @@ shop:
     scan-port: 3310
   crypto:
     key: ${SHOP_CRYPTO_KEY:}   # 비어 있으면 서버가 시작하지 않음
+  audit:                    # 관리자기록 봉인 (com.shop.admin.audit)
+    key: ${SHOP_AUDIT_KEY:}   # Base64 32바이트, 암호화 키와 다른 값. 비어 있으면 서버가 시작하지 않음
+    anchor-file: ${SHOP_AUDIT_ANCHOR_FILE:}   # 마지막 봉인을 적어 두는 DB 밖 파일
+  admin:
+    passkey:                # 관리자 패스키: 이 주소에서 한 서명만 받음 (가짜 사이트 막기)
+      rp-id: ${SHOP_PASSKEY_RP_ID:localhost}
+      origins: ${SHOP_PASSKEY_ORIGINS:http://localhost:5173}
   pg:                       # 가짜 PG (com.shop.order.FakePgClient·DepositPayService). 실제 PG로 바꾸면 그 회사가 준 값
     webhook-secret: ${PG_WEBHOOK_SECRET:}   # PG 알림 서명 확인 비밀값. 비어 있으면 모든 알림을 서명 틀림으로 봄
     fake-approve-millis: ${PG_FAKE_APPROVE_MILLIS:0}   # 가짜 PG 승인 응답 시간 (데모는 1200: 실제 PG처럼 늦게 → 마지막 재고 동시 결제 때 늦은 쪽 자동 승인취소)

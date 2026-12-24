@@ -4,6 +4,8 @@
 -- 가리키는 표 (FK):
 --   ADMIN_ID → 관리자(ADMIN).ADMIN_ID   [FK_AL_ADMIN]
 --   TARGET_ADMIN_ID → 관리자(ADMIN).ADMIN_ID   [FK_AL_TARGET]
+-- 이 표를 가리키는 표:
+--   기록봉인(ADMIN_LOG_SEAL).ADMIN_LOG_ID → ADMIN_LOG_ID   [FK_ALS_LOG]
 -- 칸 설명은 각 칸 COMMENT (이름 · 왜 있는지), 규칙은 CHECK·UNIQUE·FK와 아래 트리거. 원본: mmd/관리통계.mmd
 -- ============================================================================
 SET NAMES utf8mb4 COLLATE utf8mb4_0900_as_cs;

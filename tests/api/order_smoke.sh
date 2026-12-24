@@ -61,7 +61,7 @@ NO=$(val "$C" orderNo)
 check "같은 요청 다시 → 같은 주문"       201 "\"orderNo\":\"$NO\"" "$(call "$A" POST /api/orders "${BODY}40000}")"
 same "주문 1건만" 1 "$(SQL "SELECT COUNT(*) FROM ORDERS WHERE ORDER_REQUEST_KEY = '$KEY'")"
 same "주문 상태·결제 상태" "주문접수	미결제" "$(SQL "SELECT O.ORDER_STATUS, P.PAY_STATUS FROM ORDERS O JOIN PAYMENT P ON P.ORDER_NO = O.ORDER_NO WHERE O.ORDER_NO = '$NO'")"
-same "주문자 연락처는 암호문 + 검색값 64자" "enc:v1:	64" "$(SQL "SELECT LEFT(ORDERER_PHONE_ENC, 7), LENGTH(ORDERER_PHONE_HASH) FROM ORDERS WHERE ORDER_NO = '$NO'")"
+same "주문자 연락처는 암호문 + 검색값 64자" "enc:v2:	64" "$(SQL "SELECT LEFT(ORDERER_PHONE_ENC, 7), LENGTH(ORDERER_PHONE_HASH) FROM ORDERS WHERE ORDER_NO = '$NO'")"
 same "주문할 때 재고는 안 뺌" "$STOCK101" "$(SQL "SELECT STOCK_QTY FROM PRODUCT_OPTION WHERE PRODUCT_ID = 101 AND OPTION_SEQ = 1")"
 
 # 결제: 거절 → 성공 → 다시 눌러도 한 번

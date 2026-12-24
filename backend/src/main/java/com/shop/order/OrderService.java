@@ -4,6 +4,7 @@ import com.shop.auth.PhoneVerification;
 import com.shop.cart.CartOwner;
 import com.shop.cart.CartService;
 import com.shop.common.AppException;
+import com.shop.common.CipherBinding;
 import com.shop.common.FieldCrypto;
 import com.shop.common.NotFoundException;
 import com.shop.common.Phones;
@@ -243,8 +244,8 @@ public class OrderService {
                 .orderNo(orderNo).requestKey(req.requestKey()).entryPath(req.pick().fromCart() ? "장바구니" : "바로구매")
                 .channel(channel).ip(ip).memberId(memberId).guestId(guestId).by(memberId != null ? "member:" + memberId : "GUEST")
                 .ordererName(buyer.memberName())
-                .ordererPhoneEnc(crypto.encrypt(buyer.memberPhone())).ordererPhoneHash(crypto.phoneHash(buyer.memberPhone()))
-                .ordererEmailEnc(crypto.encrypt(buyer.memberEmail())).ordererEmailHash(crypto.emailHash(buyer.memberEmail()))
+                .ordererPhoneEnc(crypto.encrypt(buyer.memberPhone(), CipherBinding.orderPhone(orderNo))).ordererPhoneHash(crypto.phoneHash(buyer.memberPhone()))
+                .ordererEmailEnc(crypto.encrypt(buyer.memberEmail(), CipherBinding.orderEmail(orderNo))).ordererEmailHash(crypto.emailHash(buyer.memberEmail()))
                 // 비회원은 등급·할인율·적립률을 비워 둠 (설계: 비회원은 NULL)
                 .gradeName(buyer.gradeName()).gradeDiscountRate(memberId == null ? null : buyer.discountRate())
                 .pointRate(memberId == null ? null : buyer.pointRate())

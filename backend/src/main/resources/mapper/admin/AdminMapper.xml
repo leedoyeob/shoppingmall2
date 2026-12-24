@@ -24,9 +24,12 @@
         SELECT MENU, ACCESS_LEVEL FROM ADMIN_MENU WHERE ADMIN_ID = #{adminId} ORDER BY MENU
     </select>
 
+    <!-- 관리자기록 넣기는 모두 VALUES가 아니라 SELECT … FROM ADMIN: 관리자 줄을 먼저 잠그고 번호(NEXTVAL)를 뽑음 (2026-12-24)
+         VALUES면 번호표 → 관리자 줄(FK 확인) 순서라, 관리자 줄부터 잠그는 로그인·다시 인증과 겹치면 교착으로 500이 났음 -->
     <insert id="insertLog">
         INSERT INTO ADMIN_LOG (ADMIN_LOG_ID, ADMIN_ID, LOG_TYPE, MENU, TARGET_TYPE, TARGET_KEY, ROW_COUNT, ACCESS_IP, OCCURRED_AT, CREATED_BY)
-        VALUES (NEXTVAL('SEQ_ADMIN_LOG'), #{adminId}, #{type}, #{menu}, #{targetType}, #{targetKey}, #{rowCount}, IFNULL(#{ip}, '-'), NOW(), #{adminId})
+        SELECT NEXTVAL('SEQ_ADMIN_LOG'), A.ADMIN_ID, #{type}, #{menu}, #{targetType}, #{targetKey}, #{rowCount}, IFNULL(#{ip}, '-'), NOW(), #{adminId}
+          FROM ADMIN A WHERE A.ADMIN_ID = #{adminId} FOR SHARE
     </insert>
 
     <update id="setActor">
@@ -80,7 +83,8 @@
 
     <insert id="insertTargetLog">
         INSERT INTO ADMIN_LOG (ADMIN_LOG_ID, ADMIN_ID, LOG_TYPE, MENU, TARGET_ADMIN_ID, TARGET_TYPE, TARGET_KEY, OLD_VALUE, NEW_VALUE, REASON, ACCESS_IP, OCCURRED_AT, CREATED_BY)
-        VALUES (NEXTVAL('SEQ_ADMIN_LOG'), #{adminId}, #{type}, #{menu}, #{targetAdminId}, #{targetType}, #{targetKey}, #{oldValue}, #{newValue}, #{reason}, IFNULL(#{ip}, '-'), NOW(), #{adminId})
+        SELECT NEXTVAL('SEQ_ADMIN_LOG'), A.ADMIN_ID, #{type}, #{menu}, #{targetAdminId}, #{targetType}, #{targetKey}, #{oldValue}, #{newValue}, #{reason}, IFNULL(#{ip}, '-'), NOW(), #{adminId}
+          FROM ADMIN A WHERE A.ADMIN_ID = #{adminId} FOR SHARE
     </insert>
 
     <!-- 세션 확인 (AdminSessionGuard): 요청마다 상태·비밀번호·인증 앱·권한을 다시 봄 -->

@@ -57,7 +57,7 @@ public class DemoGuard implements HandlerInterceptor, WebMvcConfigurer {
             throw blocked();
         }
         if (me instanceof LoginAdmin admin) {
-            if ((path.equals("/api/admin/auth/my-password") || path.equals("/api/admin/auth/recovery-code")) && DemoAccounts.ADMINS.contains(admin.adminId())) throw blocked();
+            if ((path.equals("/api/admin/auth/my-password") || path.equals("/api/admin/auth/recovery-code") || path.startsWith("/api/admin/auth/passkeys")) && DemoAccounts.ADMINS.contains(admin.adminId())) throw blocked();
             var t = ADMIN_TARGET.matcher(path);
             if (t.matches() && DemoAccounts.ADMINS.contains(t.group(1))) throw blocked();
             var s = MEMBER_SUSPEND.matcher(path);

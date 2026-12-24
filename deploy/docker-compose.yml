@@ -53,16 +53,20 @@ services:
       DB_USER: shop
       COOKIE_SECURE: ${COOKIE_SECURE:-true}
       DEMO_RESET: ${DEMO_RESET:-}
-      # 비밀값(DB_PASSWORD·SHOP_CRYPTO_KEY·PG_WEBHOOK_SECRET)은 환경 변수가 아니라 /run/secrets 파일로 (아래 secrets, 2026-12-23)
+      SHOP_AUDIT_ANCHOR_FILE: /data/audit/anchor.txt   # 관리자기록의 마지막 봉인 (DB 밖에 둠, 2026-12-24)
+      SHOP_PASSKEY_RP_ID: ${DOMAIN}                    # 관리자 패스키는 이 도메인에서만
+      SHOP_PASSKEY_ORIGINS: ${PASSKEY_ORIGINS:-https://${DOMAIN}}
+      # 비밀값(DB_PASSWORD·SHOP_CRYPTO_KEY·SHOP_AUDIT_KEY·PG_WEBHOOK_SECRET)은 환경 변수가 아니라 /run/secrets 파일로 (아래 secrets, 2026-12-23)
       #   → docker inspect·프로세스 환경·오류 보고에 안 나옴. 스프링이 파일 이름을 설정 이름으로 읽음 (configtree)
       SPRING_CONFIG_IMPORT: configtree:/run/secrets/
       SHOP_UPLOAD_SCAN_HOST: ${SCAN_HOST:-}      # 올린 사진 악성코드 검사: clamav (아래 clamav 서비스, .env.example)
       PG_FAKE_APPROVE_MILLIS: ${PG_FAKE_APPROVE_MILLIS:-1200}   # 가짜 PG 승인 1.2초 (실제 PG처럼)
       SOCIAL_FAKE: ${SOCIAL_FAKE:-true}
       SHOP_SOCIAL_REDIRECT_BASE: ${SOCIAL_REDIRECT_BASE:-}
-    secrets: [DB_PASSWORD, SHOP_CRYPTO_KEY, PG_WEBHOOK_SECRET]
+    secrets: [DB_PASSWORD, SHOP_CRYPTO_KEY, SHOP_AUDIT_KEY, PG_WEBHOOK_SECRET]
     volumes:
       - uploads:/data/uploads
+      - audit:/data/audit
     networks: [inner, data]
     expose:
       - "8080"
@@ -153,6 +157,8 @@ secrets:                      # 값은 .env에서 (compose가 컨테이너 안 �
     environment: MYSQL_PASSWORD
   SHOP_CRYPTO_KEY:
     environment: SHOP_CRYPTO_KEY
+  SHOP_AUDIT_KEY:
+    environment: SHOP_AUDIT_KEY
   PG_WEBHOOK_SECRET:
     environment: PG_WEBHOOK_SECRET
 
@@ -168,5 +174,7 @@ volumes:
     name: shop_dbdata
   uploads:
     name: shop_uploads
+  audit:
+    name: shop_audit
   caddydata:
     name: shop_caddydata

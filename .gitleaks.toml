@@ -8,6 +8,7 @@ description = "개발·시험 전용 값 (운영 키 아님, 운영은 환경 �
 regexTarget = "secret"
 regexes = [
   '''^bG9jYWwtZGV2LW9ubHkta2V5LW5vdC1mb3ItcHJvZCE=$''',   # application-local.yml: "local-dev-only-key-not-for-prod!"
+  '''^bG9jYWwtZGV2LWF1ZGl0LWtleS1ub3QtZm9yLXByb2Q=$''',   # application-local.yml·AuditChainTest: "local-dev-audit-key-not-for-prod"
   '''^dGVzdC1vbmx5LWtleS10ZXN0LW9ubHkta2V5LTMyYiE=$''',   # BackendApplicationTests: "test-only-key-test-only-key-32b!"
   '''^GPS-SECRET-37\.5665$''',                             # ImageMetaTest: 사진 메타데이터를 지우는지 보는 가짜 위치 표시
 ]

@@ -42,7 +42,7 @@ check() {
   t "fail2ban이 SSH를 지켜보는 중" "fail2ban-client status sshd"
   t "Docker 로그 크기 제한" "grep -q max-size /etc/docker/daemon.json"
   t ".env 권한 600" "[ \"\$(stat -c %a .env)\" = 600 ]"
-  for k in DOMAIN MYSQL_ROOT_PASSWORD MYSQL_PASSWORD SHOP_CRYPTO_KEY PG_WEBHOOK_SECRET; do
+  for k in DOMAIN MYSQL_ROOT_PASSWORD MYSQL_PASSWORD SHOP_CRYPTO_KEY SHOP_AUDIT_KEY PG_WEBHOOK_SECRET; do
     t ".env $k 채움" "v=\$(env_get $k); [ -n \"\$v\" ] && case \"\$v\" in *여기에*|3-35-10-20*) false ;; esac"
   done
   t ".env 백업 공개키" "env_get BACKUP_AGE_RECIPIENT | grep -qE '^age1[0-9a-z]{58}\$'"
@@ -52,7 +52,7 @@ check() {
   t "커널 네트워크 설정" "[ \"\$(sysctl -n net.ipv4.conf.all.accept_redirects)\$(sysctl -n net.ipv4.conf.all.accept_source_route)\$(sysctl -n net.ipv4.tcp_syncookies)\" = 001 ]"
   if docker compose ps -q app 2>/dev/null | grep -q .; then     # 쇼핑몰이 켜져 있을 때만
     t "밖으로 연 컨테이너 포트는 80·443뿐" "! docker ps --format '{{.Ports}}' | grep -oE '(0\.0\.0\.0|\[::\]):[0-9]+' | grep -vE ':(80|443)\$'"
-    t "앱 환경 변수에 비밀값 없음" "! docker inspect \$(docker compose ps -q app) --format '{{json .Config.Env}}' | grep -qE 'DB_PASSWORD|CRYPTO_KEY|WEBHOOK_SECRET'"
+    t "앱 환경 변수에 비밀값 없음" "! docker inspect \$(docker compose ps -q app) --format '{{json .Config.Env}}' | grep -qE 'DB_PASSWORD|CRYPTO_KEY|AUDIT_KEY|WEBHOOK_SECRET'"
     t "앱: 일반 사용자·특권 없음·파일 쓰기 막힘" "docker compose exec -T app sh -c '[ \$(id -u) != 0 ] && grep -q \"CapEff:.0000000000000000\" /proc/1/status && ! touch /x'"
     t "DB·앱 망에서 인터넷으로 못 나감" "[ \"\$(docker network inspect -f '{{.Internal}}' \$(docker network ls -q --filter label=com.docker.compose.network=data; docker network ls -q --filter label=com.docker.compose.network=inner) | sort -u)\" = true ]"
     t "웹에서 DB로 바로 못 감" "! docker compose exec -T web nc -z -w 2 db 3306"
@@ -138,6 +138,7 @@ put BACKUP_AGE_RECIPIENT "$KEY"
 fill MYSQL_ROOT_PASSWORD "$(openssl rand -hex 24)"
 fill MYSQL_PASSWORD "$(openssl rand -hex 24)"
 fill SHOP_CRYPTO_KEY "$(openssl rand -base64 32)"
+fill SHOP_AUDIT_KEY "$(openssl rand -base64 32)"
 fill PG_WEBHOOK_SECRET "$(openssl rand -hex 24)"
 chmod 600 .env
 

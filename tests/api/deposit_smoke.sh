@@ -100,7 +100,7 @@ check "코드 틀림 (1/5)" 409 '(1/5)' "$(call "$A" POST /api/orders/$NO/refund
 check "코드 맞음 → 가상계좌 환불 완료" 200 '"refunded":true' "$(call "$A" POST /api/orders/$NO/refund-account/verify '{"code":"'$(devcode "$R")'"}')"
 same "결제취소 완료·결제취소 상태·재고 원래대로" "PG취소/완료 주문취소/결제취소 $S101" "$(lastcancel $NO) $(st $NO) $(stock 101)"
 same "환불계좌 1행 (본인확인완료)" "본인/본인확인완료/입금시험" "$(SQL "SELECT CONCAT(R.RECIPIENT_TYPE, '/', R.CONFIRM_STATUS, '/', R.HOLDER_NAME) FROM REFUND_ACCOUNT R JOIN PAYMENT_CANCEL C ON C.PAYMENT_CANCEL_ID = R.PAYMENT_CANCEL_ID JOIN PAYMENT_DETAIL D ON D.PAYMENT_DETAIL_ID = C.PAYMENT_DETAIL_ID WHERE D.PG_TID = '$TID'")"
-same "계좌번호는 암호문으로" "enc:v1:" "$(SQL "SELECT LEFT(ACCOUNT_NO_ENC, 7) FROM ACCOUNT_VERIFICATION WHERE ORDER_NO = '$NO' ORDER BY ACCOUNT_VERIFY_ID DESC LIMIT 1")"
+same "계좌번호는 암호문으로" "enc:v2:" "$(SQL "SELECT LEFT(ACCOUNT_NO_ENC, 7) FROM ACCOUNT_VERIFICATION WHERE ORDER_NO = '$NO' ORDER BY ACCOUNT_VERIFY_ID DESC LIMIT 1")"
 same "인증 이력: 요청·송금완료·코드입력(실패)·인증성공" "요청,송금완료,코드입력,인증성공" "$(SQL "SELECT GROUP_CONCAT(H.EVENT_TYPE ORDER BY H.ACCOUNT_VERIFY_HISTORY_ID) FROM ACCOUNT_VERIFY_HISTORY H WHERE H.ACCOUNT_VERIFY_ID = (SELECT MAX(ACCOUNT_VERIFY_ID) FROM ACCOUNT_VERIFICATION WHERE ORDER_NO = '$NO')")"
 check "끝난 뒤 다시 등록 → 할 일 없음" 409 REFUND_NONE "$(call "$A" POST /api/orders/$NO/refund-account '{"bankCode":"020","accountNo":"1002-333-441234","holderName":"입금시험"}')"
 
@@ -134,6 +134,14 @@ check "무통장: 코드 맞음 → 계좌 확인 (송금은 관리자)" 200 '"r
 same "아직 요청 (송금 전)" "계좌환불/요청" "$(lastcancel $NB)"
 check "관리자 계좌 환불 목록: 전체 계좌번호" 200 '"accountReady":true,"bankName":"국민은행","accountNo":"123456789012"' "$(call "$J2" GET /api/admin/payments/refund-transfers)"
 check "목록: 고객이 만든 환불 · 내가 만든 것 아님" 200 '"madeBy":"고객 신청","madeByMe":false' "$(call "$J2" GET /api/admin/payments/refund-transfers)"
+# DB를 고칠 수 있는 공격자가 다른 환불의 계좌 암호문을 이 환불에 복사 (키 교체용 문으로 트리거도 피함, 2026-12-24 암호문을 행에 묶음)
+ENC0=$(SQL "SELECT ACCOUNT_NO_ENC FROM REFUND_ACCOUNT WHERE PAYMENT_CANCEL_ID = $CID")
+ENC1=$(SQL "SELECT ACCOUNT_NO_ENC FROM REFUND_ACCOUNT WHERE PAYMENT_CANCEL_ID <> $CID AND ACCOUNT_NO_ENC LIKE 'enc:v2:%' ORDER BY REFUND_ACCOUNT_ID DESC LIMIT 1")
+SQL "SET @key_rotation = 1; UPDATE REFUND_ACCOUNT SET ACCOUNT_NO_ENC = '$ENC1' WHERE PAYMENT_CANCEL_ID = $CID"
+same "바꿔치기는 됐음 (시험 전제)" "$ENC1" "$(SQL "SELECT ACCOUNT_NO_ENC FROM REFUND_ACCOUNT WHERE PAYMENT_CANCEL_ID = $CID")"
+check "계좌 바꿔치기: 목록에 남의 계좌가 안 보이고 경고" 200 '"accountNo":"(확인 불가 · 보내지 마세요)"' "$(call "$J2" GET /api/admin/payments/refund-transfers)"
+check "계좌 바꿔치기: 송금 완료 → 막음" 409 TRANSFER_ACCOUNT_BROKEN "$(call "$J2" POST /api/admin/payments/refund-transfers/$CID/done '{"transferNo":"TR-'$ID'-swap"}')"
+SQL "SET @key_rotation = 1; UPDATE REFUND_ACCOUNT SET ACCOUNT_NO_ENC = '$ENC0' WHERE PAYMENT_CANCEL_ID = $CID"
 # 요청·승인 분리 (12-21): 관리자가 만든 환불이라고 치고(반품 완료 때처럼 만든 사람 = admin02) 같은 관리자가 송금 완료 → DB가 막음
 MADE=$(SQL "SELECT CREATED_BY FROM PAYMENT_CANCEL WHERE PAYMENT_CANCEL_ID = $CID")
 same "만든 사람을 바꿔 규칙을 피할 수 없음 (-20035)" "1" "$(SQL "UPDATE PAYMENT_CANCEL SET CREATED_BY = 'admin01' WHERE PAYMENT_CANCEL_ID = $CID" | grep -c -- '-20035')"

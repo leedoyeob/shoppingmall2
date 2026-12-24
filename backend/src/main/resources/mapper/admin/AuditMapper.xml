@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.shop.admin.audit.AuditMapper">
+
+    <sql id="logCols">
+        CAST(L.ADMIN_LOG_ID AS CHAR) AS L_ID, L.ADMIN_ID AS L_ADMIN, L.LOG_TYPE AS L_TYPE, L.MENU AS L_MENU, L.TARGET_ADMIN_ID AS L_TADMIN,
+        L.TARGET_TYPE AS L_TTYPE, L.TARGET_KEY AS L_TKEY, CAST(L.ROW_COUNT AS CHAR) AS L_ROWS, L.OLD_VALUE AS L_OLD, L.NEW_VALUE AS L_NEW,
+        L.REASON AS L_REASON, L.ACCESS_IP AS L_IP, DATE_FORMAT(L.OCCURRED_AT, '%Y-%m-%d %H:%i:%s') AS L_AT, L.CREATED_BY AS L_BY,
+        DATE_FORMAT(L.CREATED_AT, '%Y-%m-%d %H:%i:%s') AS L_CREATED
+    </sql>
+
+    <resultMap id="logRow" type="com.shop.admin.audit.AuditMapper$LogRow">
+        <constructor>
+            <arg column="L_ID" javaType="string"/><arg column="L_ADMIN" javaType="string"/><arg column="L_TYPE" javaType="string"/>
+            <arg column="L_MENU" javaType="string"/><arg column="L_TADMIN" javaType="string"/><arg column="L_TTYPE" javaType="string"/>
+            <arg column="L_TKEY" javaType="string"/><arg column="L_ROWS" javaType="string"/><arg column="L_OLD" javaType="string"/>
+            <arg column="L_NEW" javaType="string"/><arg column="L_REASON" javaType="string"/><arg column="L_IP" javaType="string"/>
+            <arg column="L_AT" javaType="string"/><arg column="L_BY" javaType="string"/><arg column="L_CREATED" javaType="string"/>
+        </constructor>
+    </resultMap>
+
+    <select id="lockLast" resultType="com.shop.admin.audit.AuditAnchor$Point">
+        SELECT SEAL_NO, SEAL FROM ADMIN_LOG_SEAL ORDER BY SEAL_NO DESC LIMIT 1 FOR UPDATE
+    </select>
+
+    <select id="sealAt" resultType="string">
+        SELECT SEAL FROM ADMIN_LOG_SEAL WHERE SEAL_NO = #{sealNo}
+    </select>
+
+    <select id="unsealed" resultMap="logRow">
+        SELECT <include refid="logCols"/>
+          FROM ADMIN_LOG L LEFT JOIN ADMIN_LOG_SEAL S ON S.ADMIN_LOG_ID = L.ADMIN_LOG_ID
+         WHERE S.SEAL_NO IS NULL ORDER BY L.ADMIN_LOG_ID LIMIT #{limit}
+    </select>
+
+    <insert id="insertSeals">
+        INSERT INTO ADMIN_LOG_SEAL (SEAL_NO, ADMIN_LOG_ID, PREV_SEAL, SEAL) VALUES
+        <foreach collection="rows" item="r" separator=",">(#{r.sealNo}, #{r.adminLogId}, #{r.prevSeal}, #{r.seal})</foreach>
+    </insert>
+
+    <resultMap id="sealRow" type="com.shop.admin.audit.AuditMapper$SealRow">
+        <constructor>
+            <arg column="SEAL_NO" javaType="_long"/><arg column="ADMIN_LOG_ID" javaType="_long"/>
+            <arg column="PREV_SEAL" javaType="string"/><arg column="SEAL" javaType="string"/>
+            <arg resultMap="logRow" javaType="com.shop.admin.audit.AuditMapper$LogRow"/>
+        </constructor>
+    </resultMap>
+
+    <select id="page" resultMap="sealRow">
+        SELECT S.SEAL_NO, S.ADMIN_LOG_ID, S.PREV_SEAL, S.SEAL, <include refid="logCols"/>
+          FROM ADMIN_LOG_SEAL S LEFT JOIN ADMIN_LOG L ON L.ADMIN_LOG_ID = S.ADMIN_LOG_ID
+         WHERE S.SEAL_NO &gt; #{afterNo} ORDER BY S.SEAL_NO LIMIT #{limit}
+    </select>
+
+    <select id="lateUnsealed" resultType="long">
+        SELECT COUNT(*) FROM ADMIN_LOG L LEFT JOIN ADMIN_LOG_SEAL S ON S.ADMIN_LOG_ID = L.ADMIN_LOG_ID
+         WHERE S.SEAL_NO IS NULL AND L.CREATED_AT &lt; NOW() - INTERVAL 1 MINUTE
+    </select>
+</mapper>

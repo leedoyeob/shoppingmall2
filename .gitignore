@@ -32,3 +32,6 @@ frontend/public/img/catalog/
 tools/race_gif/frames/
 tools/race_gif/node_modules/
 tools/race_gif/preview-*.png
+
+# 관리자기록 마지막 봉인 (개발, DB 밖 파일)
+backend/audit/

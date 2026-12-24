@@ -7,7 +7,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * login.maxFail / lockMinutes: 회원.로그인실패횟수 "일정 횟수 넘으면 잠금" → 기본 5번, 30분
  */
 @ConfigurationProperties(prefix = "shop")
-public record ShopProperties(Login login, Phone phone, Cart cart, Order order, Crypto crypto, Claim claim, Point point, Guest guest, Address address, Upload upload) {
+public record ShopProperties(Login login, Phone phone, Cart cart, Order order, Crypto crypto, Claim claim, Point point, Guest guest, Address address, Upload upload, Audit audit) {
 
     /**
      * paymentDueHours: 주문 뒤 결제기한 (DB CHECK: 주문일시 뒤 4일 안)
@@ -47,6 +47,13 @@ public record ShopProperties(Login login, Phone phone, Cart cart, Order order, C
 
     /** key: 주문자 연락처 암호화 키 (Base64 32바이트). 운영은 환경 변수 SHOP_CRYPTO_KEY, 코드·저장소에 두지 않음 */
     public record Crypto(String key) {
+    }
+
+    /**
+     * key: 관리자기록 봉인 키 (Base64 32바이트). 운영은 SHOP_AUDIT_KEY, 암호화 키와 다른 값
+     * anchorFile: 마지막 봉인을 적어 두는 DB 밖 파일 (비우면 안 씀)
+     */
+    public record Audit(String key, String anchorFile) {
     }
 
     /** maxQuantity: 장바구니 한 줄(옵션 하나)에 담을 수 있는 최대 개수 */

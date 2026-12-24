@@ -55,6 +55,31 @@ CREATE TABLE ADMIN_LOG (
     PRIMARY KEY (ADMIN_LOG_ID)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_as_cs COMMENT='관리자기록';
 
+CREATE TABLE ADMIN_LOG_SEAL (
+    SEAL_NO                        BIGINT         NOT NULL COMMENT '봉인번호 · 관리자기록 한 줄의 봉인',
+    ADMIN_LOG_ID                   BIGINT         NOT NULL COMMENT '관리자기록ID · 봉인한 기록',
+    PREV_SEAL                      VARCHAR(64)    NOT NULL COMMENT '앞봉인값 · 바로 앞 봉인의 값 (앞뒤를 이어 중간을 빼거나 바꾸면 어긋나게)',
+    SEAL                           VARCHAR(64)    NOT NULL COMMENT '봉인값 · 이 기록과 앞 봉인으로 계산한 값 (키가 DB에 없어 DB 관리자도 다시 만들 수 없음)',
+    CREATED_BY                     VARCHAR(50)    NOT NULL DEFAULT 'SYSTEM' COMMENT '만든사람 · 이 행을 누가 만들었는지 (문제가 생기면 따라가 보려고)',
+    CREATED_AT                     DATETIME       NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '만든일시 · 이 행을 언제 만들었는지',
+    PRIMARY KEY (SEAL_NO)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_as_cs COMMENT='기록봉인';
+
+CREATE TABLE ADMIN_PASSKEY (
+    PASSKEY_ID                     BIGINT         NOT NULL AUTO_INCREMENT COMMENT '패스키ID · 관리자가 등록한 기기 하나 (노트북 지문, 휴대폰, 보안 열쇠)',
+    ADMIN_ID                       VARCHAR(50)    NOT NULL COMMENT '관리자ID · 이 패스키의 주인',
+    CREDENTIAL_ID                  VARCHAR(700)   NOT NULL COMMENT '기기열쇠번호 · 기기가 만든 열쇠 번호 (로그인할 때 어느 열쇠인지 찾으려고)',
+    PUBLIC_KEY_ENC                 VARCHAR(2000)  NOT NULL COMMENT '공개키암호문 · 기기 서명을 확인하는 공개키',
+    SIGN_COUNT                     BIGINT         NOT NULL COMMENT '서명횟수 · 기기가 알려 준 서명 횟수 (줄어들면 복제된 열쇠)',
+    PASSKEY_NAME                   VARCHAR(50)    NOT NULL COMMENT '이름 · 본인이 알아보는 이름 (예 사무실 노트북)',
+    LAST_USED_AT                   DATETIME       COMMENT '마지막사용일시 · 마지막으로 이 패스키로 인증한 때 (안 쓰는 기기를 정리하려고)',
+    CREATED_BY                     VARCHAR(50)    NOT NULL DEFAULT 'SYSTEM' COMMENT '만든사람 · 이 행을 누가 만들었는지 (문제가 생기면 따라가 보려고)',
+    CREATED_AT                     DATETIME       NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '만든일시 · 이 행을 언제 만들었는지',
+    UPDATED_BY                     VARCHAR(50)    NOT NULL DEFAULT 'SYSTEM' COMMENT '고친사람 · 이 행을 마지막으로 누가 고쳤는지',
+    UPDATED_AT                     DATETIME       NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '고친일시 · 이 행을 마지막으로 언제 고쳤는지',
+    PRIMARY KEY (PASSKEY_ID)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_as_cs COMMENT='관리자패스키';
+
 CREATE TABLE OTHER_COST (
     COST_ID                        BIGINT         NOT NULL COMMENT '기타비용ID · 택배비·광고비처럼 상품 원가 말고 든 돈 한 건',
     COST_DATE                      DATETIME       NOT NULL COMMENT '비용일 · 비용이 생긴 날 (이날 이익에서 뺌)',

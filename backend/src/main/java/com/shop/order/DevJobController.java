@@ -19,6 +19,14 @@ public class DevJobController {
     private final com.shop.member.ExpiryJobs expiryJobs;
     private final com.shop.admin.setting.SettingJobs settingJobs;
     private final com.shop.admin.setting.TermsService terms;
+    private final com.shop.admin.audit.AuditSealer sealer;
+
+    /** 관리자기록 봉인 + 처음부터 끝까지 확인을 바로 한 번 */
+    @PostMapping("/audit")
+    public com.shop.admin.audit.AuditSealer.Report auditNow() {
+        sealer.sealNew();
+        return sealer.verify();
+    }
 
     /** 매일 밤 회원 작업(휴면 전환·개인정보 파기) 바로 한 번 */
     @PostMapping("/member")

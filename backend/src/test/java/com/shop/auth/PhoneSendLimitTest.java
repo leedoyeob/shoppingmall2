@@ -14,7 +14,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class PhoneSendLimitTest {
 
     private final ShopProperties props = new ShopProperties(null, new ShopProperties.Phone(3, 5, 30, false, 30, 5),
-            null, null, null, null, null, null, null, null);
+            null, null, null, null, null, null, null, null, null);
     private final PhoneVerification pv = new PhoneVerification((phone, text) -> { }, props);
     private final LocalDateTime t0 = LocalDateTime.of(2026, 12, 21, 10, 0);
 

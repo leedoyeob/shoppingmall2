@@ -5,7 +5,7 @@ use utf8; use strict; binmode STDOUT, ':utf8'; binmode STDERR, ':utf8';
 #   문자 비교는 utf8mb4_0900_as_cs (대소문자·악센트를 구분해야 'a'와 'A'를 다른 값으로 보는 UNIQUE가 됨)
 # 사용법: perl tools/mmd2mysql.pl mmd/관리통계.mmd mmd/회원.mmd ... > sql/mysql/01_tables.sql
 my %en = (
-  '관리자'=>'ADMIN','관리자메뉴권한'=>'ADMIN_MENU','관리자기록'=>'ADMIN_LOG',
+  '관리자'=>'ADMIN','관리자메뉴권한'=>'ADMIN_MENU','관리자기록'=>'ADMIN_LOG','기록봉인'=>'ADMIN_LOG_SEAL','관리자패스키'=>'ADMIN_PASSKEY',
   '비회원'=>'GUEST','비회원휴대전화인증이력'=>'GUEST_PHONE_AUTH','쿠폰이력'=>'COUPON_HISTORY',
   '계좌인증요청'=>'ACCOUNT_VERIFICATION','계좌인증이력'=>'ACCOUNT_VERIFY_HISTORY','회원인증계좌'=>'MEMBER_BANK_ACCOUNT','환불계좌'=>'REFUND_ACCOUNT','약관'=>'TERMS','약관동의이력'=>'TERMS_AGREEMENT','본인인증이력'=>'AUTH_HISTORY',
   '배송주소록'=>'ADDRESS_BOOK','회원등급'=>'MEMBER_GRADE','회원'=>'MEMBER','소셜계정'=>'SOCIAL_ACCOUNT','로그인이력'=>'LOGIN_HISTORY',
@@ -52,7 +52,7 @@ for my $tn (@seen) {
     my $def = '';
     #   DB 트리거가 NEXTVAL('SEQ_…')로 번호를 주는 표는 빼서 번호 출처를 하나로 (sql/mysql/00_base.sql SEQUENCES)
     my %by_seq = map { $_ => 1 } qw(ADMIN_LOG_ID COUPON_HISTORY_ID MEMBER_HISTORY_ID ORDER_HISTORY_ID COST_ID COST_HISTORY_ID
-                                     SHIPMENT_HISTORY_ID SHIPPING_SURCHARGE_ID REFRESH_LOG_ID);
+                                     SHIPMENT_HISTORY_ID SHIPPING_SURCHARGE_ID REFRESH_LOG_ID SEAL_NO);
     $nn .= ' AUTO_INCREMENT' if $npk == 1 && $c->{keys} =~ /PK/ && $c->{keys} !~ /FK/ && $type eq 'BIGINT' && !$by_seq{$c->{en}};
     if ($c->{en} =~ /^(CREATED|UPDATED)_BY$/) { $def = " DEFAULT 'SYSTEM'" }
     elsif ($c->{en} eq 'CREATED_AT') { $def = ' DEFAULT CURRENT_TIMESTAMP' }

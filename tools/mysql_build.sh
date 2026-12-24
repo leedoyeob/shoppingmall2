@@ -7,6 +7,7 @@
 # 사용법: bash tools/mysql_build.sh   (오류는 out/mysql_build.log)
 cd "$(dirname "$0")/.."
 DB=${DB:-shop}; C=${C:-mysql84}; mkdir -p out
+[ "$DB" = shop ] && rm -f backend/audit/anchor.txt   # DB를 새로 만들면 예전 봉인 지점은 안 맞음 (com.shop.admin.audit)
 perl tools/mmd2mysql.pl mmd/관리통계.mmd mmd/회원.mmd mmd/상품.mmd mmd/주문.mmd mmd/결제.mmd mmd/배송.mmd mmd/알림.mmd > sql/mysql/01_tables.sql 2> out/mmd2mysql.log
 docker exec $C mysql -uroot -proot -e "DROP DATABASE IF EXISTS $DB; CREATE DATABASE $DB; SET GLOBAL log_bin_trust_function_creators = 1;" 2>/dev/null
 : > out/mysql_build.log

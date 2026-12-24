@@ -40,6 +40,7 @@ public class AdminAccountService {
     private final AdminMapper admins;
     private final AdminActor actor;
     private final PasswordEncoder passwordEncoder;
+    private final com.shop.admin.passkey.PasskeyMapper passkeys;
 
     public record Account(String adminId, String adminName, String adminPhone, String adminStatus, int loginFailCount,
                           LocalDateTime lastLoginAt, LocalDateTime retiredAt, boolean otpEnabled, LocalDateTime otpEnabledAt,
@@ -160,6 +161,7 @@ public class AdminAccountService {
             AdminAccountMapper.Row r = target(id);
             if (r.otpEnabledAt() == null) throw bad("OTP_NOT_SET", "아직 인증 앱을 등록하지 않은 계정입니다.");
             mapper.resetOtp(id, a.adminId());
+            passkeys.deleteAll(id);   // 인증 앱과 같이: 잃어버린 기기의 패스키로 못 들어오게
             admins.insertTargetLog(a.adminId(), "수정", MENU, id, "2차인증", id, "등록", "초기화", why, ip);
         });
     }

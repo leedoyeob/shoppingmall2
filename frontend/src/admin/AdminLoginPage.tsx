@@ -3,6 +3,7 @@ import { Navigate, useSearchParams } from 'react-router-dom'
 import QRCode from 'qrcode'
 import { adminLogin, adminOtp, adminRecovery, adminTempPassword, type LoginStep } from '../api/admin'
 import { ApiFailure } from '../api/client'
+import { passkeyLogin, PasskeyCancelled } from '../api/passkey'
 import { useAdmin } from './useAdmin'
 import { useDemo } from '../api/demo'
 
@@ -28,7 +29,7 @@ export default function AdminLoginPage() {
       const r = await step(call())
       setPending(r.step === 'DONE' ? null : r)
     } catch (err) {
-      setError(err instanceof ApiFailure ? err.message : '서버에 연결하지 못했습니다.')
+      setError(err instanceof ApiFailure || err instanceof PasskeyCancelled ? err.message : '서버에 연결하지 못했습니다.')
       // 단계 시간이 지났거나 잠기면 처음부터
       if (err instanceof ApiFailure && ['ADMIN_LOGIN_EXPIRED', 'ADMIN_LOCKED', 'ADMIN_INACTIVE'].includes(err.error.code)) setPending(null)
     } finally {
@@ -46,6 +47,7 @@ export default function AdminLoginPage() {
         {pending && (pending.step === 'OTP' || pending.step === 'OTP_SETUP') && (
           <OtpStep key={pending.step} p={pending} busy={busy} onSubmit={(code) => run(() => adminOtp(code))} onRecovery={(code) => run(() => adminRecovery(code))} />
         )}
+        {pending?.step === 'PASSKEY' && <PasskeyStep p={pending} busy={busy} onSubmit={() => run(passkeyLogin)} onRecovery={(code) => run(() => adminRecovery(code))} />}
         {pending?.step === 'PASSWORD' && <NewPasswordStep p={pending} busy={busy} onSubmit={(pw) => run(() => adminTempPassword(pw))} />}
         {error && <p className="error">{error}</p>}
         {pending && (
@@ -54,7 +56,7 @@ export default function AdminLoginPage() {
           </button>
         )}
         <p className="muted small">
-          비밀번호나 인증번호를 5번 틀리면 계정이 잠기고, 다른 관리자가 풀어 줘야 합니다. 로그인·조회·처리는 모두 관리자기록에 남습니다.
+          비밀번호나 2차 인증을 5번 틀리면 계정이 잠기고, 다른 관리자가 풀어 줘야 합니다. 로그인·조회·처리는 모두 관리자기록에 남습니다.
         </p>
       </div>
     </div>
@@ -163,8 +165,36 @@ function OtpStep({ p, busy, onSubmit, onRecovery }: { p: Pending; busy: boolean;
   )
 }
 
+/** 패스키를 등록한 관리자: 6자리 대신 기기의 지문·얼굴·PIN. 가짜 사이트에서는 기기가 서명해 주지 않음 */
+function PasskeyStep({ p, busy, onSubmit, onRecovery }: { p: Pending; busy: boolean; onSubmit: () => void; onRecovery: (code: string) => void }) {
+  const [recovering, setRecovering] = useState(false)
+  if (recovering) return <RecoveryStep p={p} busy={busy} onSubmit={onRecovery} onBack={() => setRecovering(false)} back="패스키로 하기" />
+  return (
+    <form
+      onSubmit={(e: FormEvent) => {
+        e.preventDefault()
+        onSubmit()
+      }}
+    >
+      <p>
+        <b>{p.adminName}</b>님, 등록한 기기로 확인해 주세요.
+      </p>
+      <button type="submit" className="btn-block" disabled={busy} autoFocus>
+        {busy ? '기기에서 확인하는 중…' : '패스키로 로그인'}
+      </button>
+      <p className="muted small">
+        기기를 잃어버렸나요?{' '}
+        <button type="button" className="link-btn" onClick={() => setRecovering(true)}>
+          복구 코드로 들어가기
+        </button>
+        . 복구 코드도 없으면 '관리자' 권한이 있는 다른 관리자에게 인증 앱 초기화를 부탁하세요.
+      </p>
+    </form>
+  )
+}
+
 /** 복구 코드 한 번 → 예전 인증 앱은 지워지고 새로 등록 */
-function RecoveryStep({ p, busy, onSubmit, onBack }: { p: Pending; busy: boolean; onSubmit: (code: string) => void; onBack: () => void }) {
+function RecoveryStep({ p, busy, onSubmit, onBack, back = '인증 앱 번호로 하기' }: { p: Pending; busy: boolean; onSubmit: (code: string) => void; onBack: () => void; back?: string }) {
   const [code, setCode] = useState('')
   return (
     <form
@@ -183,9 +213,9 @@ function RecoveryStep({ p, busy, onSubmit, onBack }: { p: Pending; busy: boolean
       <button type="submit" className="btn-block" disabled={busy || code.replace(/[^A-Z2-7]/g, '').length !== 20}>
         {busy ? '확인하는 중…' : '확인하고 새 인증 앱 등록'}
       </button>
-      <p className="muted small">한 번 쓴 복구 코드는 다시 쓸 수 없고, 예전 인증 앱 번호도 더는 맞지 않습니다.</p>
+      <p className="muted small">한 번 쓴 복구 코드는 다시 쓸 수 없고, 예전 인증 앱과 등록한 패스키도 모두 지워집니다.</p>
       <button type="button" className="line-btn" onClick={onBack}>
-        인증 앱 번호로 하기
+        {back}
       </button>
     </form>
   )

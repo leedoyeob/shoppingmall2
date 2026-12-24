@@ -13,6 +13,7 @@ import { useAdmin } from './useAdmin'
 /** 운영 이상 종류 → 설명 · 가서 처리할 화면. info = 참고만 (고객 쪽 실패라 관리자가 할 일이 없음 → 회색, 아래로) */
 const ALERTS: Record<string, { text: string; to?: string; info?: boolean; hint?: string }> = {
   관리자낯선곳로그인: { text: '24시간 안에 관리자가 90일간 안 쓰던 IP 대역에서 로그인', to: '/admin/logs?type=%EB%A1%9C%EA%B7%B8%EC%9D%B8&q=%EB%82%AF%EC%84%A0IP' },
+  관리자기록어긋남: { text: '작업 기록이 고쳐졌거나 지워졌거나, 봉인이 밀려 있음', to: '/admin/logs' },
   결제승인응답없음: { text: '카드사 응답이 10분 넘게 없음', to: '/admin/payments?tab=recon' },
   결제실패: { text: '하루 안 결제 실패 (카드 거절 등)', info: true },
   PG알림처리실패: { text: '결제사 알림 처리 실패', to: '/admin/payments?tab=webhooks' },

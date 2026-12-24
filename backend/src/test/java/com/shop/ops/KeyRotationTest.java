@@ -43,8 +43,8 @@ class KeyRotationTest {
     @Test
     void keysDoNotReadEachOther() {
         FieldCrypto a = new FieldCrypto(K1), b = new FieldCrypto(K2);
-        assertEquals("010-1234-5678", a.decrypt(a.encrypt("010-1234-5678")));
-        assertNull(b.decrypt(a.encrypt("010-1234-5678")));
+        assertEquals("010-1234-5678", a.decrypt(a.encrypt("010-1234-5678", "x"), "x"));
+        assertNull(b.decrypt(a.encrypt("010-1234-5678", "x"), "x"));
         assertNotEquals(a.phoneHash("010-1234-5678"), b.phoneHash("010-1234-5678"));
     }
 }

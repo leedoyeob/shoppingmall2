@@ -1,12 +1,16 @@
 package com.shop.admin;
 
+import com.shop.admin.passkey.PasskeyMapper;
+import com.shop.admin.passkey.PasskeyService;
 import com.shop.common.AppException;
+import com.shop.common.CipherBinding;
 import com.shop.common.CommonPasswords;
 import com.shop.common.FieldCrypto;
 import com.shop.common.Totp;
 import com.shop.common.WindowCounter;
 import com.shop.config.ShopProperties;
 import jakarta.annotation.PostConstruct;
+import jakarta.servlet.http.HttpSession;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
@@ -25,6 +29,8 @@ import java.util.Map;
 /**
  * 관리자 로그인 (2026-12-17: 2차 인증). 재직 중인 사람 계정만.
  * ① 비밀번호 → ② 인증 앱 6자리 (처음이면 인증 앱 등록부터) → ③ 임시 비밀번호면 새 비밀번호 → 로그인.
+ *   패스키를 등록한 관리자는 ②에서 6자리 대신 패스키만 (2026-12-24). 6자리도 받으면 가짜 사이트가 비밀번호와 6자리를 받아 그대로 쓸 수 있어 뜻이 없음.
+ *   기기를 잃어버리면 복구 코드, 그것도 없으면 다른 관리자의 인증 앱 초기화 (둘 다 패스키를 모두 지움).
  * ①을 지나면 세션에 '진행 중'(Pending)만 두고, 로그인은 끝 단계에서 함. 진행 중은 5분 지나면 처음부터.
  * 비밀번호·6자리를 합쳐 연속 N번(회원과 같은 값) 틀리면 상태를 잠금으로 (풀어 주는 것은 다른 관리자가).
  * 성공·실패 모두 관리자기록에 남김.
@@ -38,6 +44,8 @@ public class AdminAuthService {
     private final PasswordEncoder passwordEncoder;
     private final ShopProperties props;
     private final FieldCrypto crypto;
+    private final PasskeyService passkeys;
+    private final PasskeyMapper passkeyRows;
     private String dummyHash;
 
     /** 로컬 개발: 인증 앱 대신 지금 6자리를 응답(devCode)에 같이 줌 (휴대폰 인증번호와 같은 방식) */
@@ -55,7 +63,7 @@ public class AdminAuthService {
     public record Success(LoginAdmin admin) implements Result {}
     public record Failure(String code, String message) implements Result {}
 
-    /** 다음 단계: OTP_SETUP(인증 앱 등록) · OTP(6자리) · PASSWORD(새 비밀번호) */
+    /** 다음 단계: OTP_SETUP(인증 앱 등록) · OTP(6자리) · PASSKEY(패스키) · PASSWORD(새 비밀번호) */
     public record Next(String step, String adminId, String adminName, String secret, String otpauthUri, String devCode) implements Result {}
 
     /** 세션에 두는 진행 상태 (로그인 전) */
@@ -103,8 +111,12 @@ public class AdminAuthService {
                 pendingOut[0] = new Pending(a.adminId(), "OTP_SETUP", secret, Instant.now());
                 return new Next("OTP_SETUP", a.adminId(), a.adminName(), secret, Totp.uri(issuer, a.adminId(), secret), dev(secret));
             }
+            if (passkeys.has(a.adminId())) {
+                pendingOut[0] = new Pending(a.adminId(), "PASSKEY", null, Instant.now());
+                return new Next("PASSKEY", a.adminId(), a.adminName(), null, null, null);
+            }
             pendingOut[0] = new Pending(a.adminId(), "OTP", null, Instant.now());
-            return new Next("OTP", a.adminId(), a.adminName(), null, null, dev(crypto.decrypt(a.otpSecretEnc())));
+            return new Next("OTP", a.adminId(), a.adminName(), null, null, dev(crypto.decrypt(a.otpSecretEnc(), CipherBinding.adminOtp(a.adminId()))));
         });
     }
 
@@ -120,22 +132,46 @@ public class AdminAuthService {
             if (!"재직".equals(a.adminStatus())) return new Failure("ADMIN_INACTIVE", a.adminStatus() + " 상태인 계정은 로그인할 수 없습니다.");
             boolean setup = p.step().equals("OTP_SETUP");
             if (setup != (a.otpEnabledAt() == null)) return EXPIRED;   // 그 사이 다른 곳에서 등록·초기화됨
-            String secret = setup ? p.setupSecret() : crypto.decrypt(a.otpSecretEnc());
+            String secret = setup ? p.setupSecret() : crypto.decrypt(a.otpSecretEnc(), CipherBinding.adminOtp(a.adminId()));
             String typed = code == null ? "" : code.replaceAll("\\s", "");
             long step = Totp.accept(secret, typed, replayGuard ? a.otpLastStep() : null, Instant.now());
             if (step < 0) return fail(a, ip, "인증번호오류", "인증 앱의 6자리 번호가 맞지 않습니다.", true);
             if (setup) {
-                admins.saveOtp(a.adminId(), crypto.encrypt(secret), step);
+                admins.saveOtp(a.adminId(), crypto.encrypt(secret, CipherBinding.adminOtp(a.adminId())), step);
                 admins.insertTargetLog(a.adminId(), "수정", "관리자", a.adminId(), "2차인증", a.adminId(), null, "등록", null, ip);
             } else {
                 admins.setOtpStep(a.adminId(), step);
             }
-            if ("Y".equals(a.passwordTempYn())) {
-                admins.setLoginFail(a.adminId(), 0);
-                pendingOut[0] = new Pending(a.adminId(), "PASSWORD", null, Instant.now());
-                return new Next("PASSWORD", a.adminId(), a.adminName(), null, null, null);
-            }
-            return finish(a, ip);
+            return afterSecond(a, ip, pendingOut);
+        });
+    }
+
+    /** 2차 인증까지 맞음 → 임시 비밀번호면 새 비밀번호 단계, 아니면 로그인 */
+    private Result afterSecond(AdminMapper.AdminLoginRow a, String ip, Pending[] pendingOut) {
+        if (!"Y".equals(a.passwordTempYn())) return finish(a, ip);
+        admins.setLoginFail(a.adminId(), 0);
+        pendingOut[0] = new Pending(a.adminId(), "PASSWORD", null, Instant.now());
+        return new Next("PASSWORD", a.adminId(), a.adminName(), null, null, null);
+    }
+
+    // ── ② 패스키 (등록한 관리자)
+
+    /** 기기에 물어볼 문제. 비밀번호를 맞힌 뒤에만 */
+    public Map<String, Object> passkeyLoginOptions(Pending p, HttpSession s) {
+        if (p == null || p.expired() || !p.step().equals("PASSKEY")) return null;
+        return passkeys.requestOptions(s, PasskeyService.Purpose.LOGIN, p.adminId());
+    }
+
+    public Result verifyPasskey(Pending p, HttpSession s, String credential, String ip, Pending[] pendingOut) {
+        if (p == null || p.expired() || !p.step().equals("PASSKEY")) return EXPIRED;
+        return actor.run("SYSTEM", ip, () -> {
+            AdminMapper.AdminLoginRow a = admins.lockForLogin(p.adminId());
+            if (a == null) return EXPIRED;
+            Failure blocked = blocked(a, ip);
+            if (blocked != null) return blocked;
+            if (!"재직".equals(a.adminStatus())) return new Failure("ADMIN_INACTIVE", a.adminStatus() + " 상태인 계정은 로그인할 수 없습니다.");
+            if (!passkeys.verify(s, PasskeyService.Purpose.LOGIN, a.adminId(), credential)) return fail(a, ip, "패스키오류", "패스키를 확인하지 못했습니다.", true);
+            return afterSecond(a, ip, pendingOut);
         });
     }
 
@@ -146,7 +182,7 @@ public class AdminAuthService {
      * 틀리면 6자리와 같은 실패 횟수 → 다 틀리면 잠금.
      */
     public Result useRecoveryCode(Pending p, String code, String ip, Pending[] pendingOut) {
-        if (p == null || p.expired() || !p.step().equals("OTP")) return EXPIRED;
+        if (p == null || p.expired() || !(p.step().equals("OTP") || p.step().equals("PASSKEY"))) return EXPIRED;
         return actor.run("SYSTEM", ip, () -> {
             AdminMapper.AdminLoginRow a = admins.lockForLogin(p.adminId());
             if (a == null || a.otpEnabledAt() == null) return EXPIRED;
@@ -157,6 +193,7 @@ public class AdminAuthService {
                     a.recoveryCodeHash().getBytes(StandardCharsets.US_ASCII), Totp.recoveryHash(code).getBytes(StandardCharsets.US_ASCII));
             if (!ok) return fail(a, ip, "복구코드오류", "복구 코드가 맞지 않습니다.", true);
             admins.useRecoveryCode(a.adminId());
+            passkeyRows.deleteAll(a.adminId());   // 잃어버린 기기로 못 들어오게
             admins.insertTargetLog(a.adminId(), "수정", "관리자", a.adminId(), "2차인증", a.adminId(), "등록", "복구 코드로 초기화", null, ip);
             String secret = Totp.newSecret();
             pendingOut[0] = new Pending(a.adminId(), "OTP_SETUP", secret, Instant.now());
@@ -295,11 +332,24 @@ public class AdminAuthService {
         return actor.run(me.adminId(), ip, () -> {
             AdminMapper.AdminLoginRow a = admins.lockForLogin(me.adminId());
             if (a == null || !"재직".equals(a.adminStatus())) return new Failure("ADMIN_INACTIVE", "쓸 수 없는 계정입니다.");
+            if (passkeys.has(a.adminId())) return new Failure("STEP_UP_PASSKEY", "패스키를 등록한 계정입니다. 패스키로 인증해 주세요.");
             if (a.otpEnabledAt() == null || a.otpSecretEnc() == null) return new Failure("STEP_UP_NO_OTP", "인증 앱이 등록되지 않았습니다. 다시 로그인해 주세요.");
             String typed = code == null ? "" : code.replaceAll("\\s", "");
-            long step = Totp.accept(crypto.decrypt(a.otpSecretEnc()), typed, replayGuard ? a.otpLastStep() : null, Instant.now());
+            long step = Totp.accept(crypto.decrypt(a.otpSecretEnc(), CipherBinding.adminOtp(a.adminId())), typed, replayGuard ? a.otpLastStep() : null, Instant.now());
             if (step < 0) return fail(a, ip, "재인증오류", "인증 앱의 6자리 번호가 맞지 않습니다.", true);
             admins.setOtpStep(a.adminId(), step);
+            if (a.loginFailCount() > 0) admins.setLoginFail(a.adminId(), 0);
+            admins.insertLog(a.adminId(), "로그인", null, "재인증", "위험 작업", null, ip);
+            return null;
+        });
+    }
+
+    /** 다시 인증을 패스키로 (등록한 관리자는 이것만) */
+    public Failure stepUpPasskey(LoginAdmin me, HttpSession s, String credential, String ip) {
+        return actor.run(me.adminId(), ip, () -> {
+            AdminMapper.AdminLoginRow a = admins.lockForLogin(me.adminId());
+            if (a == null || !"재직".equals(a.adminStatus())) return new Failure("ADMIN_INACTIVE", "쓸 수 없는 계정입니다.");
+            if (!passkeys.verify(s, PasskeyService.Purpose.STEP_UP, a.adminId(), credential)) return fail(a, ip, "재인증오류", "패스키를 확인하지 못했습니다.", true);
             if (a.loginFailCount() > 0) admins.setLoginFail(a.adminId(), 0);
             admins.insertLog(a.adminId(), "로그인", null, "재인증", "위험 작업", null, ip);
             return null;
@@ -314,7 +364,7 @@ public class AdminAuthService {
         // 같은 30초 번호를 두 번 못 쓰게 해 둔 서버(데모)는 로그인에 쓴 번호를 또 주면 틀림 → 다음 구간 번호 (받는 범위 안)
         long step = Totp.stepOf(Instant.now());
         if (replayGuard && a.otpLastStep() != null && a.otpLastStep() >= step) step = a.otpLastStep() + 1;
-        return Totp.code(crypto.decrypt(a.otpSecretEnc()), step);
+        return Totp.code(crypto.decrypt(a.otpSecretEnc(), CipherBinding.adminOtp(a.adminId())), step);
     }
 
     public void logout(String adminId, String ip) {

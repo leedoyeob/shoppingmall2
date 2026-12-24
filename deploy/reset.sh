@@ -6,6 +6,7 @@ echo "[$(date '+%F %T')] 초기화 시작"
 docker compose stop app
 docker compose rm -sf db app
 docker volume rm shop_dbdata shop_uploads
+docker volume rm -f shop_audit    # 관리자기록도 처음부터라 예전 봉인 지점은 안 맞음
 docker compose up -d --wait db
 docker compose up -d app
 echo "[$(date '+%F %T')] 초기화 끝"

@@ -20,6 +20,7 @@ import java.util.Map;
 public class AdminAccountController {
 
     private final AdminAccountService service;
+    private final com.shop.admin.audit.AuditSealer sealer;
 
     @GetMapping("/admins")
     public AdminAccountService.ListView list(@AuthenticationPrincipal LoginAdmin a) {
@@ -77,6 +78,22 @@ public class AdminAccountController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void resetOtp(@AuthenticationPrincipal LoginAdmin a, @PathVariable String id, @RequestBody ReasonBody b, HttpServletRequest http) {
         service.resetOtp(a, id, b.reason(), ClientInfo.ip(http));
+    }
+
+    /** 작업 기록이 고쳐지거나 지워지지 않았는지: 마지막 확인 결과 (서버를 막 켰으면 null) */
+    @GetMapping("/logs/integrity")
+    public Map<String, Object> integrity(@AuthenticationPrincipal LoginAdmin a) {
+        a.requireView("관리자");
+        Map<String, Object> body = new java.util.HashMap<>();
+        body.put("report", sealer.last());
+        return body;
+    }
+
+    /** 지금 처음부터 끝까지 다시 확인 */
+    @PostMapping("/logs/integrity")
+    public Map<String, Object> checkIntegrity(@AuthenticationPrincipal LoginAdmin a) {
+        a.requireView("관리자");
+        return Map.of("report", sealer.verify());
     }
 
     @GetMapping("/logs")

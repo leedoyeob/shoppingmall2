@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.shop.admin.passkey.PasskeyMapper">
+
+    <select id="list" resultType="com.shop.admin.passkey.PasskeyMapper$Item">
+        SELECT PASSKEY_ID, PASSKEY_NAME AS NAME, CREATED_AT, LAST_USED_AT FROM ADMIN_PASSKEY WHERE ADMIN_ID = #{adminId} ORDER BY PASSKEY_ID
+    </select>
+
+    <select id="credentialIds" resultType="string">
+        SELECT CREDENTIAL_ID FROM ADMIN_PASSKEY WHERE ADMIN_ID = #{adminId} ORDER BY PASSKEY_ID
+    </select>
+
+    <select id="count" resultType="int">
+        SELECT COUNT(*) FROM ADMIN_PASSKEY WHERE ADMIN_ID = #{adminId}
+    </select>
+
+    <select id="lock" resultType="com.shop.admin.passkey.PasskeyMapper$Row">
+        SELECT PASSKEY_ID, ADMIN_ID, CREDENTIAL_ID, PUBLIC_KEY_ENC, SIGN_COUNT FROM ADMIN_PASSKEY
+         WHERE ADMIN_ID = #{adminId} AND CREDENTIAL_ID = #{credentialId} FOR UPDATE
+    </select>
+
+    <insert id="insert">
+        INSERT INTO ADMIN_PASSKEY (ADMIN_ID, CREDENTIAL_ID, PUBLIC_KEY_ENC, SIGN_COUNT, PASSKEY_NAME, CREATED_BY, UPDATED_BY)
+        VALUES (#{adminId}, #{credentialId}, #{publicKeyEnc}, #{signCount}, #{name}, #{adminId}, #{adminId})
+    </insert>
+
+    <update id="used">
+        UPDATE ADMIN_PASSKEY SET SIGN_COUNT = #{signCount}, LAST_USED_AT = NOW(), UPDATED_BY = ADMIN_ID WHERE PASSKEY_ID = #{id}
+    </update>
+
+    <select id="nameOf" resultType="string">
+        SELECT PASSKEY_NAME FROM ADMIN_PASSKEY WHERE ADMIN_ID = #{adminId} AND PASSKEY_ID = #{id}
+    </select>
+
+    <delete id="delete">
+        DELETE FROM ADMIN_PASSKEY WHERE ADMIN_ID = #{adminId} AND PASSKEY_ID = #{id}
+    </delete>
+
+    <delete id="deleteAll">
+        DELETE FROM ADMIN_PASSKEY WHERE ADMIN_ID = #{adminId}
+    </delete>
+</mapper>

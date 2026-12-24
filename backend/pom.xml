@@ -61,6 +61,12 @@
 			<artifactId>mysql-connector-j</artifactId>
 			<scope>runtime</scope>
 		</dependency>
+		<!-- 관리자 패스키 (WebAuthn, 2026-12-24): 기기 서명·출처 확인. Spring Security 패스키 모듈도 안에서 쓰는 라이브러리 -->
+		<dependency>
+			<groupId>com.webauthn4j</groupId>
+			<artifactId>webauthn4j-core</artifactId>
+			<version>0.32.1.RELEASE</version>
+		</dependency>
 		<dependency>
 			<groupId>org.projectlombok</groupId>
 			<artifactId>lombok</artifactId>

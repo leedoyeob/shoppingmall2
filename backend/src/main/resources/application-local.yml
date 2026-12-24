@@ -9,6 +9,9 @@ shop:
     max-per-hour: 1000
   crypto:
     key: bG9jYWwtZGV2LW9ubHkta2V5LW5vdC1mb3ItcHJvZCE=   # 로컬 개발 전용 (운영 키 아님)
+  audit:
+    key: bG9jYWwtZGV2LWF1ZGl0LWtleS1ub3QtZm9yLXByb2Q=   # 로컬 개발 전용 (운영 키 아님)
+    anchor-file: ./audit/anchor.txt   # DB를 새로 만들면 tools/mysql_build.sh가 지움
   pg:
     webhook-secret: local-dev-webhook-secret   # 로컬 개발 전용 (tests/api/deposit_smoke.sh가 같은 값으로 서명)
   admin:

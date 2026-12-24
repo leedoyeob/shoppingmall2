@@ -2,9 +2,12 @@ import { Fragment, useEffect, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import type { Menu } from '../api/admin'
 import { changeMyPassword, fetchRecoveryCodeAt, newRecoveryCode } from '../api/admin'
+import { deletePasskey, fetchPasskeys, PasskeyCancelled, registerPasskey, type Passkey } from '../api/passkey'
 import {
+  checkLogIntegrity,
   createAccount,
   fetchAccounts,
+  fetchLogIntegrity,
   fetchLogs,
   resetOtp,
   resetPassword,
@@ -15,6 +18,7 @@ import {
   type AccountList,
   type Level,
   type LogFilter,
+  type LogIntegrity,
   type LogPage,
 } from '../api/adminSettings'
 import { when } from '../api/orders'
@@ -353,6 +357,7 @@ export function AdminLogsPage() {
     <>
       <h1 className="admin-title">작업 기록</h1>
       <p className="muted small">관리자가 로그인하고 보고 바꾼 것이 모두 남습니다 (이 화면을 본 것도). 기록은 고치거나 지울 수 없습니다.</p>
+      <LogIntegrityBar />
       <form
         className="admin-search wrap"
         onSubmit={(e) => {
@@ -495,9 +500,135 @@ export function AdminMyPasswordPage() {
         </button>
       </form>
       <RecoveryCodeBox />
+      <PasskeyBox />
     </>
   )
 }
+
+/** 내 패스키: 하나라도 등록하면 로그인·다시 인증이 6자리 대신 패스키로만 됨 */
+function PasskeyBox() {
+  const [list, setList] = useState<Passkey[] | null>(null)
+  const [name, setName] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    fetchPasskeys().then(setList, (e) => setError(msg(e)))
+  }, [])
+  async function run(work: () => Promise<void>) {
+    setBusy(true)
+    setError(null)
+    try {
+      await work()
+      setName('')
+      setList(await fetchPasskeys())
+    } catch (e) {
+      setError(e instanceof PasskeyCancelled ? e.message : msg(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <section className="form narrow">
+      <h2>패스키</h2>
+      <p className="small">
+        지문·얼굴·PIN으로 로그인합니다. 가짜 로그인 사이트에서는 동작하지 않아 속아도 안전합니다. 등록하면 그때부터 인증 앱 6자리로는 로그인할 수 없으니,
+        복구 코드를 먼저 만들어 두세요.
+      </p>
+      {list?.length === 0 && <p className="muted small">아직 등록하지 않았습니다.</p>}
+      {list && list.length > 0 && (
+        <ul className="passkey-list">
+          {list.map((p) => (
+            <li key={p.passkeyId}>
+              <span>
+                <b>{p.name}</b>
+                <span className="muted small"> · {when(p.createdAt, false)} 등록 · {p.lastUsedAt ? `${when(p.lastUsedAt, false)} 사용` : '아직 안 씀'}</span>
+              </span>
+              <button
+                type="button"
+                className="line-btn"
+                disabled={busy}
+                onClick={() =>
+                  confirm(list.length === 1 ? '마지막 패스키입니다. 지우면 다시 인증 앱 6자리로 로그인합니다. 지울까요?' : `'${p.name}'을(를) 지울까요?`) &&
+                  run(() => deletePasskey(p.passkeyId))
+                }
+              >
+                지우기
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <form
+        className="passkey-add"
+        onSubmit={(e) => {
+          e.preventDefault()
+          run(() => registerPasskey(name.trim()))
+        }}
+      >
+        <label>
+          기기 이름
+          <input value={name} onChange={(e) => setName(e.target.value)} maxLength={50} placeholder="예: 사무실 노트북" />
+        </label>
+        {error && <p className="error">{error}</p>}
+        <button type="submit" disabled={busy || !name.trim()}>
+          {busy ? '기다리는 중…' : '이 기기를 패스키로 등록'}
+        </button>
+      </form>
+    </section>
+  )
+}
+
+/** 작업 기록 봉인 확인: DB에서 직접 고치거나 지운 것까지 드러남 */
+function LogIntegrityBar() {
+  const [r, setR] = useState<LogIntegrity | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    fetchLogIntegrity().then(setR, (e) => setError(msg(e)))
+  }, [])
+  async function check() {
+    setBusy(true)
+    setError(null)
+    try {
+      setR(await checkLogIntegrity())
+    } catch (e) {
+      setError(msg(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className={r && !r.ok ? 'log-integrity bad' : 'log-integrity'} role="status">
+      <div>
+        {!r && !error && <span className="muted">아직 확인 전입니다.</span>}
+        {r?.ok && <span className="ok">✓ 기록 {n(r.sealed)}건이 처음 그대로입니다.</span>}
+        {r && r.problemCount > 0 && <b>기록이 {n(r.problemCount)}곳에서 어긋납니다. 누군가 DB에서 직접 고치거나 지웠을 수 있습니다.</b>}
+        {r && r.late > 0 && <b> 봉인되지 않은 기록 {n(r.late)}건이 밀려 있습니다.</b>}
+        {r && <span className="muted small"> · {when(r.checkedAt)} 확인</span>}
+        {r && r.problems.length > 0 && (
+          <ul className="small">
+            {r.problems.map((p, i) => (
+              <li key={i}>
+                봉인 {p.sealNo}번{p.adminLogId ? ` · 기록 ${p.adminLogId}번` : ''}: {PROBLEM[p.kind]}
+              </li>
+            ))}
+          </ul>
+        )}
+        {error && <span className="error">{error}</span>}
+      </div>
+      <button type="button" className="line-btn" onClick={check} disabled={busy}>
+        {busy ? '확인하는 중…' : '지금 확인'}
+      </button>
+    </div>
+  )
+}
+const PROBLEM = {
+  기록바뀜: '봉인한 뒤 내용이 바뀜',
+  기록지워짐: '봉인은 있는데 기록이 없음',
+  봉인지워짐: '이 번호의 봉인이 없음',
+  이어짐끊김: '앞 기록과 이어지지 않음',
+  끝잘림: '여기까지 있던 마지막 기록이 없어짐 (또는 옛 백업으로 되돌아감)',
+} as const
 
 /** 내 복구 코드: 인증 앱을 못 쓸 때 한 번. 만들 때만 보이고 서버에는 해시만 */
 function RecoveryCodeBox() {

@@ -207,7 +207,7 @@ public interface DepositMapper {
 
     record TransferRow(long paymentCancelId, String orderNo, String ordererName, long amount, LocalDateTime requestedAt,
                        LocalDateTime refundDueDate, boolean accountReady, String bankName, String accountNoEnc, String holderName,
-                       String createdBy) {
+                       String createdBy, String bankCode) {
     }
 
     List<TransferRow> findTransferQueue();

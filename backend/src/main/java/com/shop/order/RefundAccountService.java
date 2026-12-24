@@ -1,6 +1,7 @@
 package com.shop.order;
 
 import com.shop.common.AppException;
+import com.shop.common.CipherBinding;
 import com.shop.common.FieldCrypto;
 import com.shop.common.NotFoundException;
 import com.shop.config.ShopProperties;
@@ -73,7 +74,6 @@ public class RefundAccountService {
 
         String code = String.format("%04d", random.nextInt(10_000));
         String memo = "쇼핑" + code;
-        String enc = crypto.encrypt(no);
         String hash = crypto.accountHash(bankCode, no);
         String actor = owner.isGuest() ? "비회원" : "회원";
         String[] failed = new String[1];
@@ -89,7 +89,8 @@ public class RefundAccountService {
             List<Long> ids = new java.util.ArrayList<>();
             for (DepositMapper.PendingRefund p : todo) {
                 DepositMapper.NewVerify v = DepositMapper.NewVerify.builder().memberId(owner.memberId()).guestId(owner.guestId())
-                        .orderNo(orderNo).paymentCancelId(p.paymentCancelId()).bankCode(bankCode).accountNoEnc(enc).accountHash(hash)
+                        .orderNo(orderNo).paymentCancelId(p.paymentCancelId()).bankCode(bankCode)
+                        .accountNoEnc(crypto.encrypt(no, CipherBinding.accountVerification(p.paymentCancelId(), owner.memberId(), owner.guestId(), bankCode))).accountHash(hash)
                         .holderName(holder).validMinutes(VALID_MINUTES).idempotencyKey("avr-" + UUID.randomUUID()).by(owner.by()).build();
                 deposits.insertVerify(v);
                 deposits.insertVerifyHistory(v.getAccountVerifyId(), "요청", null, "요청", null, "성공", null, actor, ip, null);
@@ -162,7 +163,10 @@ public class RefundAccountService {
                 return null;
             }
             for (DepositMapper.OpenVerify v : open) {
-                deposits.insertRefundAccount(v.paymentCancelId(), v.accountVerifyId(), v.bankCode(), v.accountNoEnc(), v.accountHash(),
+                String no = open(v);
+                if (no == null) throw new AppException(HttpStatus.CONFLICT, "ACCOUNT_UNREADABLE", "계좌를 다시 확인해야 합니다. 1원 보내기부터 다시 해 주세요.");
+                String enc = crypto.encrypt(no, CipherBinding.refundAccount(v.paymentCancelId(), v.bankCode()));   // 이제부터 이 환불 건에 묶임
+                deposits.insertRefundAccount(v.paymentCancelId(), v.accountVerifyId(), v.bankCode(), enc, v.accountHash(),
                         v.verifiedHolderName(), owner.by());
             }
             return deposits.findPendingRefunds(orderNo);
@@ -192,8 +196,12 @@ public class RefundAccountService {
         return o;
     }
 
+    private String open(DepositMapper.OpenVerify o) {
+        return crypto.decrypt(o.accountNoEnc(), CipherBinding.accountVerification(o.paymentCancelId(), null, null, o.bankCode()));
+    }
+
     private Verifying view(DepositMapper.OpenVerify o) {
-        String plain = crypto.decrypt(o.accountNoEnc());
+        String plain = open(o);
         String masked = plain == null ? "(확인 불가)" : "*".repeat(Math.max(0, plain.length() - 4)) + plain.substring(Math.max(0, plain.length() - 4));
         return new Verifying(o.bankName(), masked, o.inputHolderName(), o.expiresAt());
     }

@@ -30,6 +30,7 @@ public class AdminStatsController {
 
     private final StatsMapper stats;
     private final AdminMapper admins;
+    private final com.shop.admin.audit.AuditSealer sealer;
 
     public record Overview(StatsMapper.Today today, StatsMapper.RefreshStatus refresh, List<StatsMapper.Alert> alerts,
                            List<StatsMapper.Hourly> hourly) {
@@ -42,6 +43,8 @@ public class AdminStatsController {
         var alerts = new java.util.ArrayList<>(stats.alerts());
         // 관리자 낯선 곳 로그인 (24시간): '관리자' 메뉴를 볼 수 있는 사람에게만 (누가·어디서는 작업 기록에서)
         if (a.canView("관리자")) {
+            var seal = sealer.last();
+            if (seal != null && !seal.ok()) alerts.add(new StatsMapper.Alert("관리자기록어긋남", 0, Math.max(1, seal.problemCount() + seal.late()), null));
             var np = admins.newPlaceLogins(null, 24);
             if (!np.isEmpty()) alerts.add(new StatsMapper.Alert("관리자낯선곳로그인", 0, np.size(), np.get(np.size() - 1).occurredAt()));
         }
