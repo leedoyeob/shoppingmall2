@@ -78,7 +78,7 @@ cd frontend && npm install && npm run dev
 ### 주요 기능
 | 고객 | 관리자 |
 |---|---|
-| 상품 목록·검색·상세(사이즈·후기·Q&A), 찜, 장바구니 | 대시보드·통계(매출·손익·전환), 기타비용, 관리자 계정·권한·작업 기록 (2차 인증) |
+| 상품 목록·검색·상세(사이즈·후기·Q&A), 찜, 장바구니 | 대시보드·통계(매출·손익·전환·재고 추이), 기타비용, 관리자 계정·권한·작업 기록 (2차 인증) |
 | 주문서(쿠폰·적립금·등급할인·도서산간), 카드·간편결제·가상계좌·무통장입금, 비회원 주문, 방문수령 | 주문관리(상자·운송장·발송·배송완료), 배송 문제 처리 |
 | 취소·반품·교환(사진·배송비 결제·회수지), 환불 계좌 1원 인증, 구매확정·후기 | 반품·교환 승인·검수, 무통장 입금 확인·계좌 환불 송금, PG 알림 |
 | 프로모션 표시(특가·1+1·사은품) | 상품·카테고리·CSV 일괄 등록, 재고(입고·실사·비판매), 프로모션 |
@@ -89,11 +89,11 @@ cd frontend && npm install && npm run dev
 
 | 무엇 | 명령 | 필요한 것 |
 |---|---|---|
-| DB 규칙 (스키마·샘플·매일 점검·잘못된 입력 384개) | `bash tests/mysql/run.sh` | 컨테이너 mysql84 |
+| DB 규칙 (스키마·샘플·매일 점검·잘못된 입력 384개·재고 통계 9개) | `bash tests/mysql/run.sh` | 컨테이너 mysql84 |
 | 규칙 커버리지 · 규칙을 하나씩 꺼 보기 | `node tools/coverage/rule_coverage.mjs` · `DB=shopmut bash tests/mysql/run.sh && node tools/coverage/mutation.mjs` | 컨테이너 mysql84 (시험용 DB shopmut) |
 | 백엔드 단위 시험 | `cd backend && ./mvnw test` | DB (스프링 시작 확인) |
 | 프론트 린트·빌드 | `cd frontend && npm run lint && npm run build` | |
-| API 흐름 시험 36묶음 (100명 동시 구매 `load_smoke` 포함) | `bash tests/api/run_all.sh` (하나만: `bash tests/api/promo_smoke.sh`) | 백엔드 8081 local + 상품 250개 |
+| API 흐름 시험 37묶음 (100명 동시 구매 `load_smoke`, 결제 vs 결제기한 자동취소 `timeout_race_smoke` 포함) | `bash tests/api/run_all.sh` (하나만: `bash tests/api/promo_smoke.sh`) | 백엔드 8081 local + 상품 250개 |
 | 화면 시험 (브라우저로 직접 누름) | `tests/ui/README.md` | 백엔드 + 프론트 개발 서버, Edge |
 
 GitHub에 push하면 `.github/workflows/ci.yml`이 위의 DB → 단위 → 프론트 → API 시험을 새 DB에서 차례로 돌림 (화면 시험은 빼고). 서버에 올라갈 컨테이너 이미지는 `images.yml`이 따로, 이미지가 바뀔 때와 매주 검사함.

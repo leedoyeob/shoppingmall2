@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
-  addDays, daysBetween, fetchCart, fetchInsights, fetchOverview, fetchProfit, fetchSales, refreshStats, ymd,
-  type Cart, type Insights, type Overview, type ProfitPage, type Sales,
+  addDays, daysBetween, fetchCart, fetchInsights, fetchOverview, fetchProfit, fetchSales, fetchStock, refreshStats, ymd,
+  type Cart, type Insights, type Overview, type ProfitPage, type Sales, type Stock,
 } from '../api/adminStats'
 import { when } from '../api/orders'
 import { msg, n, won, wonShort } from './adminFormat'
@@ -48,6 +48,7 @@ export default function AdminDashboardPage() {
   const [cart, setCart] = useState<Cart | null>(null)
   const [profit, setProfit] = useState<ProfitPage | null>(null)
   const [ins, setIns] = useState<Insights | null>(null)
+  const [stock, setStock] = useState<Stock | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [version, setVersion] = useState(0)
@@ -65,8 +66,9 @@ export default function AdminDashboardPage() {
       fetchCart(range.from, range.to),
       canProfit ? fetchProfit(range.from, range.to) : Promise.resolve(null),
       fetchInsights(range.from, range.to),
+      fetchStock(range.from, range.to),
     ])
-      .then(([s, c, p, i]) => { if (!stop) { setSales(s); setCart(c); setProfit(p); setIns(i); setError(null) } })
+      .then(([s, c, p, i, k]) => { if (!stop) { setSales(s); setCart(c); setProfit(p); setIns(i); setStock(k); setError(null) } })
       .catch((e) => !stop && setError(msg(e)))
     return () => { stop = true }
   }, [range, sort, canProfit, version])
@@ -128,6 +130,7 @@ export default function AdminDashboardPage() {
       {ins && <FlowSection ins={ins} />}
       {ins && <CustomerSection ins={ins} />}
 
+      {stock && <StockSection stock={stock} />}
       {cart && <CartSection cart={cart} />}
       {profit && <ProfitSection page={profit} />}
     </>
@@ -503,6 +506,73 @@ function CustomerSection({ ins }: { ins: Insights }) {
           <h3 className="dash-sub-h">등급별 회원 <Link className="dash-more" to="/admin/grades">등급 설정 →</Link></h3>
           <SegmentBar ariaLabel="등급별 회원 수 비율" format={(v) => `${n(v)}명`}
             parts={ins.grades.map((g, i) => ({ key: g.gradeName, name: g.gradeName, value: g.members, color: ORDINAL[Math.min(ORDINAL.length - 1, i * 2)] }))} />
+        </div>
+      </div>
+    </section>
+  )
+}
+
+/** 재고 (2026-12-29): 판매 가능 · 비판매 끝 재고 추이 + 일별 들어온 수 · 나간 수 + 지금 따로 둔 물건. 바뀌지 않은 날은 앞날 끝 재고 그대로 */
+function StockSection({ stock }: { stock: Stock }) {
+  const days = daysBetween(stock.period.from, stock.period.to)
+  const byDay = new Map(stock.daily.map((r) => [r.statDate, r]))
+  type Row = { day: string; r: Stock['daily'][number] | undefined; sal: number; ns: number }
+  const rows = days.reduce<Row[]>((acc, day) => {
+    const r = byDay.get(day)
+    const prev = acc.length ? acc[acc.length - 1] : { sal: stock.before.saleable, ns: stock.before.nonsale }
+    return [...acc, { day, r, sal: r ? r.saleableEnd : prev.sal, ns: r ? r.nonsaleEnd : prev.ns }]
+  }, [])
+  const sum = stock.daily.reduce(
+    (a, r) => ({
+      in: a.in + r.inQty, out: a.out + r.outQty, back: a.back + r.restoreQty, adj: a.adj + r.adjustQty,
+      toNs: a.toNs + r.nonsaleInQty,
+      gone: a.gone + r.disposeQty + r.refurbQty,
+    }),
+    { in: 0, out: 0, back: 0, adj: 0, toNs: 0, gone: 0 },
+  )
+  const last = rows[rows.length - 1]
+  const points = rows.map(({ day, r, sal: s, ns: x }) => ({
+    key: day, label: md(day), value: r?.inQty ?? 0, line: r?.outQty ?? 0,
+    tip: (
+      <>
+        <b>{day}</b>
+        <div>들어옴 {n(r?.inQty ?? 0)}개 · 나감 {n(r?.outQty ?? 0)}개</div>
+        {r && r.restoreQty > 0 && <div className="muted">취소·반품으로 되돌아옴 {n(r.restoreQty)}개</div>}
+        {r && r.adjustQty !== 0 && <div className="muted">실사·수동 조정 {r.adjustQty > 0 ? '+' : ''}{n(r.adjustQty)}개</div>}
+        {r && (r.nonsaleInQty > 0 || r.releaseQty > 0 || r.disposeQty > 0 || r.refurbQty > 0) && (
+          <div className="muted">비판매: 따로 둠 {n(r.nonsaleInQty)} · 정상으로 {n(r.releaseQty)} · 폐기·리퍼 {n(r.disposeQty + r.refurbQty)}</div>
+        )}
+        <div className="muted">그날 끝 판매 가능 {n(s)}개 · 비판매 {n(x)}개</div>
+      </>
+    ),
+  }))
+  const nsTotal = stock.nonsaleNow.reduce((a, x) => a + x.qty, 0)
+  return (
+    <section className="dash-section">
+      <div className="dash-section-head"><h2>재고 <span className="muted small">{stock.period.from} ~ {stock.period.to} · 모든 옵션 합</span></h2></div>
+      <div className="stat-grid four">
+        <Stat label="판매 가능 재고" value={`${n(last.sal)}개`} to="/admin/stock"
+          sub={`기간 시작 ${n(stock.before.saleable)}개`}
+          spark={smooth(rows.map((x) => x.sal))} />
+        <Stat label="비판매 재고" value={`${n(last.ns)}개`} sub={`기간 시작 ${n(stock.before.nonsale)}개`} to="/admin/nonsale"
+          spark={smooth(rows.map((x) => x.ns))} />
+        <Stat label="들어옴 (입고)" value={`${n(sum.in)}개`} sub={`취소·반품으로 되돌아옴 ${n(sum.back)}개`} />
+        <Stat label="나감 (주문·교환)" value={`${n(sum.out)}개`}
+          sub={`따로 둠 ${n(sum.toNs)} · 폐기·리퍼 ${n(sum.gone)}${sum.adj ? ` · 조정 ${sum.adj > 0 ? '+' : ''}${n(sum.adj)}` : ''}`} />
+      </div>
+      <div className="dash-cols wide-left">
+        <div className="dash-card">
+          <h3>일별 들어온 수 · 나간 수</h3>
+          <ColumnChart points={points} legend={['들어옴 (입고)', '나감 (주문·교환)']} format={(v) => String(v)} ariaLabel="일별 입고 수량과 주문·교환으로 나간 수량" />
+        </div>
+        <div className="dash-card">
+          <h3>지금 따로 둔 물건 <Link className="dash-more" to="/admin/nonsale">비판매재고 →</Link></h3>
+          <BarList
+            rows={stock.nonsaleNow.map((x) => ({ key: x.sourceType, name: x.sourceType, value: x.qty, note: `${n(x.batches)}묶음`, to: '/admin/nonsale' }))}
+            format={(v) => `${n(v)}개`}
+            empty="따로 둔 물건이 없습니다."
+          />
+          {nsTotal > 0 && <p className="viz-hint">지금 기준 (기간과 상관없이). 정상으로 돌리거나 폐기하면 줄어듭니다.</p>}
         </div>
       </div>
     </section>

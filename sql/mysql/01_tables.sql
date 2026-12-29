@@ -121,7 +121,7 @@ CREATE TABLE OTHER_COST_HISTORY (
 CREATE TABLE STATS_REFRESH_LOG (
     REFRESH_LOG_ID                 BIGINT         NOT NULL COMMENT '통계갱신기록ID · 통계를 다시 계산한 한 번 (실패하거나 멈췄는지 관리자가 알 수 있게)',
     JOB_NAME                       VARCHAR(100)   NOT NULL COMMENT '작업이름 · 매시간 자동 작업인지 사람이 직접 돌렸는지',
-    MVIEW_NAME                     VARCHAR(128)   NOT NULL COMMENT '대상 · 무엇을 다시 계산했는지 (지금은 통계 12개 전체를 한 번에)',
+    MVIEW_NAME                     VARCHAR(128)   NOT NULL COMMENT '대상 · 무엇을 다시 계산했는지 (지금은 통계 13개 전체를 한 번에)',
     STARTED_AT                     DATETIME       NOT NULL COMMENT '시작일시 · 시작한 때',
     ENDED_AT                       DATETIME       COMMENT '끝일시 · 끝난 때',
     RUN_STATUS                     VARCHAR(20)    NOT NULL COMMENT '실행상태 · 도는 중·성공·실패',

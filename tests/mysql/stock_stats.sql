@@ -1,0 +1,54 @@
+-- 재고 통계 시험 (2026-12-29, MV_DAILY_STOCK): 다른 시험이 끝난 DB에 재고 변동을 넣고 → 새로 고침 → 기대값
+--   옵션 104-1 (지금 재고 10, 이력은 11-01 입고 1줄). 날짜는 오늘 기준으로 3일 전·2일 전·어제 (FAKE_NOW로 돌려도 맞게)
+--     3일 전: 보관 중 파손 2개 격리 (판매 −2, 비판매 +2)
+--     2일 전: 그중 1개 정상전환 (판매 +1, 비판매 −1)
+--     어제:   남은 1개 폐기 (비판매만 −1 → 판매 재고는 2일 전 값 그대로)
+--   출력 = CHK|번호|설명|기대|결과|Y·N   (bash tests/mysql/run.sh 마지막 단계)
+SET SESSION sql_mode = CONCAT(@@SESSION.sql_mode, ',PIPES_AS_CONCAT');
+SET @d3 = CURDATE() - INTERVAL 3 DAY + INTERVAL 10 HOUR, @d2 = CURDATE() - INTERVAL 2 DAY + INTERVAL 10 HOUR, @d1 = CURDATE() - INTERVAL 1 DAY + INTERVAL 10 HOUR;
+SET @s0 = (SELECT STOCK_QTY FROM PRODUCT_OPTION WHERE PRODUCT_ID = 104 AND OPTION_SEQ = 1);
+
+START TRANSACTION;
+INSERT INTO PRODUCT_HISTORY (PRODUCT_ID, OPTION_SEQ, HISTORY_TYPE, CHANGE_TYPE, CHANGE_QTY, STOCK_AFTER, ACTOR, ADMIN_ID, REASON, OCCURRED_AT, CREATED_BY, UPDATED_BY)
+VALUES (104, 1, '재고', '비판매격리', -2, @s0 - 2, '관리자', 'admin01', '창고 선반에서 떨어져 오염', @d3, 'admin01', 'admin01');
+SET @ph1 = LAST_INSERT_ID();
+INSERT INTO NONSALE_STOCK (PRODUCT_ID, OPTION_SEQ, SOURCE_TYPE, REASON, QUARANTINED_AT, ADMIN_ID, CREATED_BY, UPDATED_BY)
+VALUES (104, 1, '보관중파손', '창고 선반에서 떨어져 오염', @d3, 'admin01', 'admin01', 'admin01');
+SET @ns = LAST_INSERT_ID();
+INSERT INTO NONSALE_STOCK_HISTORY (NONSALE_STOCK_ID, CHANGE_TYPE, CHANGE_QTY, REMAIN_AFTER, PRODUCT_HISTORY_ID, REASON, ADMIN_ID, OCCURRED_AT, CREATED_BY, UPDATED_BY)
+VALUES (@ns, '격리', 2, 2, @ph1, '창고 선반에서 떨어져 오염', 'admin01', @d3, 'admin01', 'admin01');
+COMMIT;
+
+START TRANSACTION;
+INSERT INTO PRODUCT_HISTORY (PRODUCT_ID, OPTION_SEQ, HISTORY_TYPE, CHANGE_TYPE, CHANGE_QTY, STOCK_AFTER, ACTOR, ADMIN_ID, REASON, OCCURRED_AT, CREATED_BY, UPDATED_BY)
+VALUES (104, 1, '재고', '비판매정상전환', 1, @s0 - 1, '관리자', 'admin01', '세탁 뒤 이상 없음', @d2, 'admin01', 'admin01');
+SET @ph2 = LAST_INSERT_ID();
+INSERT INTO NONSALE_STOCK_HISTORY (NONSALE_STOCK_ID, CHANGE_TYPE, CHANGE_QTY, REMAIN_AFTER, PRODUCT_HISTORY_ID, REASON, ADMIN_ID, OCCURRED_AT, CREATED_BY, UPDATED_BY)
+VALUES (@ns, '정상전환', -1, 1, @ph2, '세탁 뒤 이상 없음', 'admin01', @d2, 'admin01', 'admin01');
+COMMIT;
+
+INSERT INTO NONSALE_STOCK_HISTORY (NONSALE_STOCK_ID, CHANGE_TYPE, CHANGE_QTY, REMAIN_AFTER, PRODUCT_HISTORY_ID, REASON, ADMIN_ID, OCCURRED_AT, CREATED_BY, UPDATED_BY)
+VALUES (@ns, '폐기', -1, 0, NULL, '얼룩이 안 빠짐', 'admin01', @d1, 'admin01', 'admin01');
+
+CALL PR_REFRESH_STATS('시험');
+
+SELECT 'CHK|' || id || '|' || d || '|' || e || '|' || IFNULL(g, '(null)') || '|' || IF(IFNULL(g, '(null)') = e, 'Y', 'N') FROM (
+  SELECT 'K1' id, '3일 전: 판매→비판매 2 · 비판매 격리 2 · 끝 재고 (판매/비판매)' d, '2/2/' || (@s0 - 2) || '/2' e,
+         (SELECT TO_NONSALE_QTY || '/' || NONSALE_IN_QTY || '/' || SALEABLE_END || '/' || NONSALE_END FROM MV_DAILY_STOCK WHERE PRODUCT_ID = 104 AND OPTION_SEQ = 1 AND STAT_DATE = DATE(@d3)) g
+  UNION ALL SELECT 'K2', '2일 전: 정상전환 (판매 +1 / 비판매 −1) · 끝 재고', '1/1/' || (@s0 - 1) || '/1',
+         (SELECT FROM_NONSALE_QTY || '/' || RELEASE_QTY || '/' || SALEABLE_END || '/' || NONSALE_END FROM MV_DAILY_STOCK WHERE PRODUCT_ID = 104 AND OPTION_SEQ = 1 AND STAT_DATE = DATE(@d2))
+  UNION ALL SELECT 'K3', '어제: 비판매만 폐기 1 → 판매 재고는 그대로, 앞 행 대비 0 / −1', '1/' || (@s0 - 1) || '/0/0/-1',
+         (SELECT DISPOSE_QTY || '/' || SALEABLE_END || '/' || NONSALE_END || '/' || SALEABLE_DELTA || '/' || NONSALE_DELTA FROM MV_DAILY_STOCK WHERE PRODUCT_ID = 104 AND OPTION_SEQ = 1 AND STAT_DATE = DATE(@d1))
+  UNION ALL SELECT 'K4', '11-01 첫 행: 입고 = 끝 재고 = 앞 행 대비 (처음이라 0에서)', (@s0 || '/' || @s0 || '/' || @s0),
+         (SELECT IN_QTY || '/' || SALEABLE_END || '/' || SALEABLE_DELTA FROM MV_DAILY_STOCK WHERE PRODUCT_ID = 104 AND OPTION_SEQ = 1 AND STAT_DATE = DATE '2026-11-01')
+  UNION ALL SELECT 'K5', '옵션 104-1 행 수 (바뀐 날만)', '4', (SELECT COUNT(*) FROM MV_DAILY_STOCK WHERE PRODUCT_ID = 104 AND OPTION_SEQ = 1)
+  UNION ALL SELECT 'K6', '모든 옵션: 앞 행 대비 합 = 지금 판매 재고 합 (이력 있는 옵션)', CAST((SELECT SUM(p.STOCK_QTY) FROM PRODUCT_OPTION p WHERE EXISTS (SELECT 1 FROM PRODUCT_HISTORY h WHERE h.PRODUCT_ID = p.PRODUCT_ID AND h.OPTION_SEQ = p.OPTION_SEQ AND h.HISTORY_TYPE = '재고')) AS CHAR),
+         (SELECT CAST(SUM(SALEABLE_DELTA) AS CHAR) FROM MV_DAILY_STOCK)
+  UNION ALL SELECT 'K7', '모든 옵션: 비판매 앞 행 대비 합 = 지금 비판매재고 남은수량 합', CAST((SELECT IFNULL(SUM(REMAIN_QTY), 0) FROM NONSALE_STOCK) AS CHAR),
+         (SELECT CAST(IFNULL(SUM(NONSALE_DELTA), 0) AS CHAR) FROM MV_DAILY_STOCK)
+  UNION ALL SELECT 'K8', '하루 움직임 = 끝 재고 차이 (판매: 입고 − 나감 + 되돌림 + 조정 − 격리 + 정상전환, 어긋난 행 수)', '0',
+         (SELECT CAST(COUNT(*) AS CHAR) FROM MV_DAILY_STOCK WHERE SALEABLE_DELTA <> IN_QTY - OUT_QTY + RESTORE_QTY + ADJUST_QTY - TO_NONSALE_QTY + FROM_NONSALE_QTY
+                                               OR NONSALE_DELTA <> NONSALE_IN_QTY - RELEASE_QTY - REFURB_QTY - DISPOSE_QTY + NONSALE_FIX_QTY)
+  UNION ALL SELECT 'K9', '요약 표 = 원본 뷰 (다른 행 수)', '0',
+         (SELECT CAST(COUNT(*) AS CHAR) FROM (SELECT * FROM MV_DAILY_STOCK EXCEPT SELECT * FROM MV_DAILY_STOCK__SRC) AS x)
+) AS t;

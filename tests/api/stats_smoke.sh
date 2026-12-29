@@ -103,6 +103,19 @@ same "운영통계: 발송 합 = 요약 표" "$(SQL "SELECT IFNULL(SUM(SHIP_COUN
 same "운영통계 조회 기록" 1 "$(SQL "SELECT CASE WHEN COUNT(*) > 0 THEN 1 ELSE 0 END FROM ADMIN_LOG WHERE ADMIN_ID = 'admin01' AND TARGET_TYPE = '운영통계' AND OCCURRED_AT >= NOW() - INTERVAL 5 MINUTE")"
 same "손익 조회 기록 메뉴" 1 "$(SQL "SELECT CASE WHEN COUNT(*) > 0 THEN 1 ELSE 0 END FROM ADMIN_LOG WHERE ADMIN_ID = 'admin02' AND MENU = '손익통계' AND OCCURRED_AT >= NOW() - INTERVAL 5 MINUTE")"
 
+# 재고 (2026-12-29): MV_DAILY_STOCK. 위에서 결제한 101-1 한 개가 새로 고침 뒤 오늘 '나간 수'에 들어 있어야 함
+check "재고통계 권한 없음(admin03)" 403 "'통계' 메뉴를 볼 권한" "$(call "$J3" GET /api/admin/stats/stock)"
+R=$(call "$J1" GET "/api/admin/stats/stock?from=2026-11-01&to=$TODAY")
+same "재고통계: 시작 전날(10-31) 끝 재고 = 요약 표 (상품 250개를 넣었으면 그 입고)" "$(SQL "SELECT IFNULL(SUM(SALEABLE_DELTA), 0) FROM MV_DAILY_STOCK WHERE STAT_DATE < '2026-11-01'")" "$(val "$R" saleable)"
+check "재고통계: 11-01 입고" 200 '"daily":\[{"statDate":"2026-11-01","inQty":' "$R"
+same "재고통계: 마지막 끝 재고 = 요약 표 앞 행 대비 합" "$(SQL "SELECT SUM(SALEABLE_DELTA) FROM MV_DAILY_STOCK WHERE STAT_DATE <= '$TODAY'")" \
+  "$(printf '%s' "$R" | grep -o '"saleableEnd":-\?[0-9]*' | tail -1 | cut -d: -f2)"
+same "재고통계: 오늘 나간 수 = 요약 표 (시험 주문 포함)" "$(SQL "SELECT SUM(OUT_QTY) FROM MV_DAILY_STOCK WHERE STAT_DATE = '$TODAY' HAVING SUM(OUT_QTY) >= 1")" \
+  "$(printf '%s' "$R" | grep -o '{"statDate":"'$TODAY'"[^}]*' | grep -o '"outQty":[0-9]*' | cut -d: -f2)"
+R=$(call "$J1" GET "/api/admin/stats/stock?from=2026-11-02&to=2026-11-02")
+same "재고통계: 시작 전날 끝 재고 = 11-01 입고 합" "$(SQL "SELECT SUM(SALEABLE_DELTA) FROM MV_DAILY_STOCK WHERE STAT_DATE < '2026-11-02'")" "$(val "$R" saleable)"
+same "재고통계 조회 기록" 1 "$(SQL "SELECT CASE WHEN COUNT(*) > 0 THEN 1 ELSE 0 END FROM ADMIN_LOG WHERE ADMIN_ID = 'admin01' AND TARGET_TYPE = '재고통계' AND OCCURRED_AT >= NOW() - INTERVAL 5 MINUTE")"
+
 echo "통과 $OK / 실패 $NG"
 rm -f "$A" "$A.body" "$J1" "$J1.body" "$J2" "$J2.body" "$J3" "$J3.body"
 [ $NG -eq 0 ]

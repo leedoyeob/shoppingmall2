@@ -23,7 +23,7 @@ my %en = (
   '배송문제'=>'DELIVERY_PROBLEM','배송이력'=>'SHIPMENT_HISTORY','기타비용'=>'OTHER_COST','기타비용이력'=>'OTHER_COST_HISTORY','통계갱신이력'=>'STATS_REFRESH_LOG',
   '알림템플릿'=>'NOTIFICATION_TEMPLATE','알림발송'=>'NOTIFICATION');
 # 통계·화면 뷰는 테이블이 아님 (sql/mysql 통계 파일이 만듦)
-my %view = map { $_ => 1 } qw(일별매출 결제수단별매출 일별상품판매 상품판매 일별장바구니담기 일별회원활동 일별배송 일별배송문제 오늘현황
+my %view = map { $_ => 1 } qw(일별매출 결제수단별매출 일별상품판매 상품판매 일별재고 일별장바구니담기 일별회원활동 일별배송 일별배송문제 오늘현황
   주문조회 시간대별결제 장바구니상품 미해결배송문제 반품교환진행 일별비용 일별이익 시간대별구매 일별회원구매 일별비회원주문 월별회원분석 회원구매 장바구니전환 장바구니전환율 통계갱신현황 계좌인증관리 운영이상현황);
 sub mytype { my $t = shift;   # mmd 타입 = MySQL 타입 그대로 (쓸 수 있는 것만 받음)
   return $t if $t =~ /^(?:VARCHAR\(\d+\)|CHAR\(\d+\)|INT|BIGINT|DECIMAL\(\d+,\d+\)|DATETIME|MEDIUMTEXT)$/;

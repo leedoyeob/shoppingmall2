@@ -123,6 +123,21 @@ public class AdminStatsController {
         return r;
     }
 
+    public record Stock(Period period, StatsMapper.StockLevel before, List<StatsMapper.DailyStock> daily,
+                        List<StatsMapper.NonsaleReason> nonsaleNow) {
+    }
+
+    /** 재고 추이 (2026-12-29): 시작 전날 끝 재고 + 바뀐 날의 들어온·나간 수와 끝 재고 + 지금 따로 둔 물건 (이유별) */
+    @GetMapping("/stock")
+    public Stock stock(@AuthenticationPrincipal LoginAdmin a, @RequestParam(required = false) LocalDate from,
+                       @RequestParam(required = false) LocalDate to, HttpServletRequest http) {
+        a.requireView(MENU);
+        Period p = period(from, to);
+        var r = new Stock(p, stats.stockBefore(p.from()), stats.dailyStock(p.from(), p.to()), stats.nonsaleNow());
+        admins.insertLog(a.adminId(), "조회", MENU, "재고통계", p.from() + "~" + p.to(), r.daily().size(), ClientInfo.ip(http));
+        return r;
+    }
+
     /** 요약 표 지금 새로 고침 (보통은 1시간마다 DB가 함). 실패해도 이전 결과는 그대로 남음 */
     @PostMapping("/refresh")
     public StatsMapper.RefreshStatus refresh(@AuthenticationPrincipal LoginAdmin a, HttpServletRequest http) {

@@ -125,5 +125,27 @@ public interface StatsMapper {
     /** 지금 등급별 회원 수 (정상·휴면) */
     List<GradeCount> grades();
 
+    // ── 재고 (2026-12-29): 판매 가능 · 비판매 추이 (MV_DAILY_STOCK)
+
+    /** 재고가 바뀐 날만 1행 (모든 옵션 합). 나간 수는 양수. 끝 재고 = 그날 끝 전체 합 → 바뀌지 않은 날은 화면이 앞날 값으로 채움 */
+    record DailyStock(LocalDate statDate, long inQty, long outQty, long restoreQty, long adjustQty, long toNonsaleQty,
+                      long fromNonsaleQty, long nonsaleInQty, long releaseQty, long refurbQty, long disposeQty, long nonsaleFixQty,
+                      long saleableEnd, long nonsaleEnd) {
+    }
+
+    List<DailyStock> dailyStock(@Param("from") LocalDate from, @Param("to") LocalDate to);
+
+    record StockLevel(long saleable, long nonsale) {
+    }
+
+    /** from 전날 끝 재고 (기간 시작 값) */
+    StockLevel stockBefore(@Param("from") LocalDate from);
+
+    record NonsaleReason(String sourceType, long qty, long batches) {
+    }
+
+    /** 지금 따로 둔 물건: 생긴 이유별 남은 수 (원본 비판매재고, 지금 기준) */
+    List<NonsaleReason> nonsaleNow();
+
     void refresh(@Param("jobName") String jobName);
 }

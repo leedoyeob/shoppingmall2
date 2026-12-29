@@ -35,7 +35,7 @@ if [ -z "${NO_APP:-}" ]; then
 fi
 PW=$(openssl rand -hex 24)
 finish() {
-  root <<< "ALTER USER 'migrator'@'localhost' IDENTIFIED BY RANDOM PASSWORD ACCOUNT LOCK;" > /dev/null || echo "migrator 계정을 못 잠금: 직접 잠가 주세요"
+  root <<< "REVOKE IF EXISTS SYSTEM_USER ON *.* FROM 'migrator'@'localhost'; ALTER USER 'migrator'@'localhost' IDENTIFIED BY RANDOM PASSWORD ACCOUNT LOCK;" > /dev/null || echo "migrator 계정을 못 잠금: 직접 잠그고 SYSTEM_USER를 거둬 주세요"
   if [ -n "$app" ]; then docker compose start app; fi
 }
 trap finish EXIT
@@ -43,6 +43,9 @@ if [ -n "$app" ]; then docker compose stop app; fi
 root <<SQL
 CREATE USER IF NOT EXISTS 'migrator'@'localhost' ACCOUNT LOCK;
 GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, DROP, INDEX, REFERENCES, TRIGGER, CREATE VIEW, SHOW VIEW, CREATE ROUTINE, ALTER ROUTINE, EXECUTE, EVENT, LOCK TABLES ON \`$DB\`.* TO 'migrator'@'localhost';
+-- 도는 동안만 (끝나면 finish가 거둠): root가 만든 트리거·프로시저·EVENT를 바꾸려면 필요 (MySQL 8: 정의자가 SYSTEM_USER면 같은 권한이 있어야 지움, 2026-12-29 004에서 발견).
+--   계정·서버 설정 권한(CREATE USER 등)은 여전히 없음 → shop DB 밖은 못 건드림
+GRANT SYSTEM_USER ON *.* TO 'migrator'@'localhost';
 ALTER USER 'migrator'@'localhost' IDENTIFIED BY '$PW' ACCOUNT UNLOCK;
 SQL
 for v in "${todo[@]}"; do

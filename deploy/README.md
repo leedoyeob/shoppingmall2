@@ -105,6 +105,8 @@ bash migrate.sh --list     # 할 것 보기
 bash migrate.sh            # 백업 → 앱 멈춤 → 잠긴 계정 migrator를 잠깐 풀어 적용 → 다시 잠금 → 앱 켬
 ```
 
+migrator는 도는 동안만 `SYSTEM_USER`도 받습니다 (root가 만든 트리거·프로시저·EVENT를 바꾸려면 MySQL 8이 요구함, 2026-12-29 `004`에서 발견). 계정을 만들거나 바꾸는 권한은 여전히 없고, 끝나면 거둬 다시 잠급니다.
+
 MySQL은 구조 변경을 되돌릴 수 없어, 중간에 실패하면 거기서 멈춥니다. 새 변경은 `sql/migrations/NNN_이름.sql`로 만들고 원본(`mmd/`·`sql/mysql/`)도 같이 고칩니다.
 
 ## 7. 백업·복구 (2026-12-22, 보안 기준서 10.4)

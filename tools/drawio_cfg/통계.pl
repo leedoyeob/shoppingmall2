@@ -13,6 +13,7 @@ use utf8;
   '일별이익'       => ['V_DAILY_PROFIT', 40, 1],
   '일별상품판매'   => ['MV_DAILY_PRODUCT_SALES', 760, 2],
   '상품판매'       => ['V_PRODUCT_SALES', 760, 2],
+  '일별재고'       => ['MV_DAILY_STOCK', 760, 2],
   '일별장바구니담기' => ['MV_DAILY_CART_ADD', 760, 2],
   '장바구니상품'   => ['V_CART_PRODUCT', 760, 2],
   '장바구니전환'   => ['MV_DAILY_CART_CONVERSION', 760, 2],

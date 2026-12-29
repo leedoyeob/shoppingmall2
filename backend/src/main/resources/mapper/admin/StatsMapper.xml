@@ -108,6 +108,33 @@
          GROUP BY COST_TYPE ORDER BY SUM(AMOUNT) DESC
     </select>
 
+    <!-- ── 재고 (2026-12-29): MV_DAILY_STOCK. 끝 재고 = 처음부터 그날까지 앞 행 대비(DELTA) 합 → 바뀌지 않은 옵션도 셈 ── -->
+
+    <select id="dailyStock" resultType="com.shop.admin.stats.StatsMapper$DailyStock">
+        SELECT STAT_DATE, IN_QTY, OUT_QTY, RESTORE_QTY, ADJUST_QTY, TO_NONSALE_QTY, FROM_NONSALE_QTY,
+               NONSALE_IN_QTY, RELEASE_QTY, REFURB_QTY, DISPOSE_QTY, NONSALE_FIX_QTY, SALEABLE_END, NONSALE_END
+          FROM (SELECT STAT_DATE, SUM(IN_QTY) IN_QTY, SUM(OUT_QTY) OUT_QTY, SUM(RESTORE_QTY) RESTORE_QTY, SUM(ADJUST_QTY) ADJUST_QTY,
+                       SUM(TO_NONSALE_QTY) TO_NONSALE_QTY, SUM(FROM_NONSALE_QTY) FROM_NONSALE_QTY, SUM(NONSALE_IN_QTY) NONSALE_IN_QTY,
+                       SUM(RELEASE_QTY) RELEASE_QTY, SUM(REFURB_QTY) REFURB_QTY, SUM(DISPOSE_QTY) DISPOSE_QTY, SUM(NONSALE_FIX_QTY) NONSALE_FIX_QTY,
+                       SUM(SUM(SALEABLE_DELTA)) OVER (ORDER BY STAT_DATE) SALEABLE_END, SUM(SUM(NONSALE_DELTA)) OVER (ORDER BY STAT_DATE) NONSALE_END
+                  FROM MV_DAILY_STOCK
+                 WHERE STAT_DATE &lt;= #{to}
+                 GROUP BY STAT_DATE) D
+         WHERE STAT_DATE &gt;= #{from}
+         ORDER BY STAT_DATE
+    </select>
+
+    <select id="stockBefore" resultType="com.shop.admin.stats.StatsMapper$StockLevel">
+        SELECT IFNULL(SUM(SALEABLE_DELTA), 0), IFNULL(SUM(NONSALE_DELTA), 0) FROM MV_DAILY_STOCK WHERE STAT_DATE &lt; #{from}
+    </select>
+
+    <select id="nonsaleNow" resultType="com.shop.admin.stats.StatsMapper$NonsaleReason">
+        SELECT SOURCE_TYPE, SUM(REMAIN_QTY), COUNT(*)
+          FROM NONSALE_STOCK
+         WHERE REMAIN_QTY &gt; 0
+         GROUP BY SOURCE_TYPE ORDER BY SUM(REMAIN_QTY) DESC
+    </select>
+
     <update id="refresh">
         CALL PR_REFRESH_STATS(#{jobName})
     </update>

@@ -28,6 +28,7 @@ use utf8;
   '미해결배송문제' => ['V_OPEN_DELIVERY_PROBLEM', 4020, 6],
   '일별배송문제' => ['MV_DAILY_DELIVERY_PROBLEM', 4020, 6],
   '일별상품판매' => ['MV_DAILY_PRODUCT_SALES', 2580, 4],
+  '일별재고' => ['MV_DAILY_STOCK', 2580, 4],
   '일별배송' => ['MV_DAILY_DELIVERY', 4020, 6],
   '일별장바구니담기' => ['MV_DAILY_CART_ADD', 2580, 4],
   '통계갱신현황' => ['V_STATS_REFRESH_STATUS', 4020, 6],

@@ -83,6 +83,30 @@ export type Insights = {
   grades: { gradeName: string; members: number }[]
 }
 
+/** 재고가 바뀐 날만 (모든 옵션 합). 나간 수는 양수, 끝 재고 = 그날 끝 전체 */
+export type DailyStock = {
+  statDate: string
+  inQty: number
+  outQty: number
+  restoreQty: number
+  adjustQty: number
+  toNonsaleQty: number
+  fromNonsaleQty: number
+  nonsaleInQty: number
+  releaseQty: number
+  refurbQty: number
+  disposeQty: number
+  nonsaleFixQty: number
+  saleableEnd: number
+  nonsaleEnd: number
+}
+export type Stock = {
+  period: Period
+  before: { saleable: number; nonsale: number }
+  daily: DailyStock[]
+  nonsaleNow: { sourceType: string; qty: number; batches: number }[]
+}
+
 const range = (from: string, to: string, extra = '') => `?from=${from}&to=${to}${extra}`
 
 export const fetchOverview = () => api<Overview>('/admin/stats/overview')
@@ -90,6 +114,7 @@ export const fetchSales = (from: string, to: string, sort: 'amount' | 'qty') => 
 export const fetchCart = (from: string, to: string) => api<Cart>('/admin/stats/cart' + range(from, to))
 export const fetchProfit = (from: string, to: string) => api<ProfitPage>('/admin/stats/profit' + range(from, to))
 export const fetchInsights = (from: string, to: string) => api<Insights>('/admin/stats/insights' + range(from, to))
+export const fetchStock = (from: string, to: string) => api<Stock>('/admin/stats/stock' + range(from, to))
 export const refreshStats = () => api<RefreshStatus>('/admin/stats/refresh', { method: 'POST' })
 
 /** 브라우저 기준 날짜 (YYYY-MM-DD, 로컬 시각) */
