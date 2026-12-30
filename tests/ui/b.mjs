@@ -49,7 +49,7 @@ export async function open(port = 9334, width = 1400) {
       let ok = 'none'
       for (let t = 0; t < 4000 && ok === 'none'; t += 200) {
         if (t) await sleep(200)
-        ok = await js(`(()=>{let e=null;try{e=document.querySelector(${JSON.stringify(sel)})}catch{}if(!e){const l=[...document.querySelectorAll('label')].find(l=>l.innerText.trim().startsWith(${JSON.stringify(sel)}));e=l&&l.querySelector('input,select,textarea')}if(!e)return 'none';const p=e.tagName==='SELECT'?HTMLSelectElement.prototype:e.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;Object.getOwnPropertyDescriptor(p,'value').set.call(e,${JSON.stringify(String(value))});e.dispatchEvent(new Event(e.tagName==='SELECT'?'change':'input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));return 'ok'})()`)
+        ok = await js(`(()=>{let e=null;try{e=document.querySelector(${JSON.stringify(sel)})}catch{}if(!e){const l=[...document.querySelectorAll('label')].find(l=>l.innerText.trim().startsWith(${JSON.stringify(sel)}));e=l&&(l.control??l.querySelector('input,select,textarea'))}if(!e)return 'none';const p=e.tagName==='SELECT'?HTMLSelectElement.prototype:e.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;Object.getOwnPropertyDescriptor(p,'value').set.call(e,${JSON.stringify(String(value))});e.dispatchEvent(new Event(e.tagName==='SELECT'?'change':'input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));return 'ok'})()`)
       }
       if (ok !== 'ok') throw new Error(`입력 실패 ${sel}: ${ok}`)
       await sleep(250)
