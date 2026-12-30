@@ -44,6 +44,18 @@ check "시작일 > 끝날" 400 '시작일이 끝날보다' "$(call "$J1" GET "/a
 check "1년 넘는 기간" 400 '1년(366일)' "$(call "$J1" GET "/api/admin/stats/sales?from=2025-01-01&to=2026-12-01")"
 check "날짜 모양 틀림" 400 '' "$(call "$J1" GET "/api/admin/stats/sales?from=2026-13-01")"
 
+# ── 하루 현황판 (2026-12-30)
+D=$(SQL "SELECT DATE(MAX(PAID_AT)) FROM PAYMENT")
+R=$(call "$J1" GET "/api/admin/stats/board?date=$D")
+check "현황판" 200 "\"date\":\"$D\"" "$R"
+same "현황판 결제 주문 수 = 원본" "$(SQL "SELECT COUNT(*) FROM PAYMENT WHERE DATE(PAID_AT) = '$D'")" "$(val "$R" payCount)"
+same "시간대별 금액 합 = 결제 금액" "$(val "$R" payAmount | tr -d "{")" "$(echo "$R" | sed '$d' | grep -o '"hours":\[[^]]*\]' | grep -o '"amount":[0-9]*' | cut -d: -f2 | total)"
+check "현황판: 내일은 못 봄" 400 "오늘까지만" "$(call "$J1" GET "/api/admin/stats/board?date=2099-01-01")"
+check "현황판: 통계 권한 없으면 막음" 403 "통계" "$(call "$J3" GET /api/admin/stats/board)"
+LOGS="SELECT COUNT(*) FROM ADMIN_LOG WHERE TARGET_TYPE = '현황판'"
+N1=$(SQL "$LOGS"); call "$J1" GET "/api/admin/stats/board?date=$D" > /dev/null
+same "현황판을 자동으로 다시 불러도 기록이 늘지 않음 (10분에 1건)" "$N1" "$(SQL "$LOGS")"
+
 # ── 숫자가 요약 표와 같은지 (샘플 기간 11-26~12-01)
 R=$(call "$J1" GET "/api/admin/stats/sales?from=2026-11-26&to=2026-12-01")
 check "샘플 기간 매출" 200 '"daily":\[{"salesDate":"2026-11-26"' "$R"

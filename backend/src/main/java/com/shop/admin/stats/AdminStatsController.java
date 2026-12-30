@@ -11,6 +11,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 
@@ -31,6 +32,8 @@ public class AdminStatsController {
     private final StatsMapper stats;
     private final AdminMapper admins;
     private final com.shop.admin.audit.AuditSealer sealer;
+    /** 현황판 조회를 마지막으로 기록한 시각 (관리자+날짜) */
+    private final java.util.Map<String, LocalDateTime> boardLogged = new java.util.concurrent.ConcurrentHashMap<>();
 
     public record Overview(StatsMapper.Today today, StatsMapper.RefreshStatus refresh, List<StatsMapper.Alert> alerts,
                            List<StatsMapper.Hourly> hourly) {
@@ -51,6 +54,33 @@ public class AdminStatsController {
         var o = new Overview(stats.today(), stats.refreshStatus(), alerts, stats.hourly());
         admins.insertLog(a.adminId(), "조회", MENU, "대시보드", String.valueOf(o.today().baseDate()), 1, ClientInfo.ip(http));
         return o;
+    }
+
+    public record Board(LocalDate date, LocalDate lastPaidDate, LocalDateTime asOf, StatsMapper.DaySum now, StatsMapper.DaySum prev,
+                        List<StatsMapper.DayHour> hours, List<StatsMapper.DayHour> prevHours, List<StatsMapper.StatusCount> statuses,
+                        List<StatsMapper.DayShare> categories, List<StatsMapper.DayProduct> products, List<StatsMapper.Activity> activity) {
+    }
+
+    /** 하루 현황판. 화면이 30초마다 다시 부름 → 관리자기록은 같은 날짜를 10분에 한 번만 남김. 활동(주문번호)은 '주문' 메뉴를 볼 수 있는 사람만 */
+    @GetMapping("/board")
+    public Board board(@AuthenticationPrincipal LoginAdmin a, @RequestParam(required = false) LocalDate date, HttpServletRequest http) {
+        a.requireView(MENU);
+        LocalDateTime now = LocalDateTime.now();
+        LocalDate d = date != null ? date : now.toLocalDate();
+        if (d.isAfter(now.toLocalDate())) throw new AppException(HttpStatus.BAD_REQUEST, "VALIDATION", "오늘까지만 볼 수 있습니다.");
+        LocalDateTime from = d.atStartOfDay(), to = from.plusDays(1);
+        // 오늘은 아직 안 끝났으니 어제 같은 시각까지와 비교
+        LocalDateTime prevTo = d.equals(now.toLocalDate()) ? now.minusDays(1) : from;
+        var r = new Board(d, stats.lastPaidDate(), now, stats.daySum(from, to), stats.daySum(from.minusDays(1), prevTo),
+                stats.dayHours(from, to), stats.dayHours(from.minusDays(1), from), stats.orderStatus(d, d),
+                stats.dayCategories(from, to), stats.dayProducts(from, to, 5), a.canView("주문") ? stats.dayActivity(from, to, 30) : List.of());
+        LocalDateTime logged = boardLogged.get(a.adminId() + d);
+        if (logged == null || logged.isBefore(now.minusMinutes(10))) {
+            boardLogged.values().removeIf(t -> t.isBefore(now.minusMinutes(10)));
+            boardLogged.put(a.adminId() + d, now);
+            admins.insertLog(a.adminId(), "조회", MENU, "현황판", String.valueOf(d), r.hours().size(), ClientInfo.ip(http));
+        }
+        return r;
     }
 
     public record Period(LocalDate from, LocalDate to, int days) {

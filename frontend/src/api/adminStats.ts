@@ -83,9 +83,19 @@ export type Insights = {
   grades: { gradeName: string; members: number }[]
 }
 
+export type BoardSum = { payAmount: number; payCount: number; refundAmount: number }
+export type BoardHour = { hour: number; amount: number; count: number; logins: number }
+export type Board = {
+  date: string; lastPaidDate: string | null; asOf: string; now: BoardSum; prev: BoardSum; hours: BoardHour[]; prevHours: BoardHour[]
+  statuses: StatusCount[]; categories: { name: string; amount: number }[]
+  products: { productId: number; productName: string; mainImage: string | null; qty: number; amount: number }[]
+  activity: { id: number; at: string; kind: string; claimType: string | null; actor: string; status: string; orderNo: string; amount: number }[]
+}
+
 const range = (from: string, to: string, extra = '') => `?from=${from}&to=${to}${extra}`
 
 export const fetchOverview = () => api<Overview>('/admin/stats/overview')
+export const fetchBoard = (date: string) => api<Board>(`/admin/stats/board?date=${date}`)
 export const fetchSales = (from: string, to: string, sort: 'amount' | 'qty') => api<Sales>('/admin/stats/sales' + range(from, to, `&sort=${sort}`))
 export const fetchCart = (from: string, to: string) => api<Cart>('/admin/stats/cart' + range(from, to))
 export const fetchProfit = (from: string, to: string) => api<ProfitPage>('/admin/stats/profit' + range(from, to))

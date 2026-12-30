@@ -1,6 +1,7 @@
 import { fmtAxis, n } from './adminFormat'
 import { SERIES } from './chartColors'
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useWidth } from './useWidth'
+import { useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 
 /**
@@ -20,19 +21,6 @@ function ticks(min: number, max: number, want = 4) {
   for (let v = Math.floor(lo / step) * step; v <= hi + step * 0.001; v += step) t.push(Math.round(v * 1e6) / 1e6)
   if (t[t.length - 1] < hi) t.push(t[t.length - 1] + step)
   return t
-}
-
-function useWidth<T extends HTMLElement>(min = 280) {
-  const ref = useRef<T>(null)
-  const [w, setW] = useState(min > 100 ? 600 : 120)
-  useLayoutEffect(() => {
-    const el = ref.current
-    if (!el) return
-    const ro = new ResizeObserver(([e]) => setW(Math.max(min, Math.floor(e.contentRect.width))))
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [min])
-  return [ref, w] as const
 }
 
 /** 막대 한 개 (값 끝 4px 둥글게, 기준선 쪽 각지게). 음수면 아래로 */
@@ -207,8 +195,9 @@ export function Delta({ now, prev, upIsGood = true, label = '지난 기간 대�
 }
 
 /** 숫자 칸 아래 작은 추세선 (축 없음, 끝점만 점) — 값은 칸 숫자·표가 말함 */
-export function Sparkline({ values, height = 28 }: { values: number[]; height?: number }) {
+export function Sparkline({ values, height = 28, color = C.s1 }: { values: number[]; height?: number; color?: string }) {
   const [ref, w] = useWidth<HTMLDivElement>(40)
+  if (values.length < 2) return null
   const lo = Math.min(...values), hi = Math.max(...values)
   const x = (i: number) => 2 + (i / (values.length - 1)) * (w - 4)
   const y = (v: number) => 2 + (height - 4) * (1 - (v - lo) / (hi - lo || 1))
@@ -216,9 +205,9 @@ export function Sparkline({ values, height = 28 }: { values: number[]; height?: 
   return (
     <div className="stat-spark" ref={ref} aria-hidden>
       <svg width={w} height={height}>
-        <polygon points={`${x(0)},${height} ${pts} ${x(values.length - 1)},${height}`} fill={C.s1} opacity={0.08} />
-        <polyline points={pts} fill="none" stroke={C.s1} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
-        <circle cx={x(values.length - 1)} cy={y(values[values.length - 1])} r={3} fill={C.s1} stroke="#fff" strokeWidth={1.5} />
+        <polygon points={`${x(0)},${height} ${pts} ${x(values.length - 1)},${height}`} fill={color} opacity={0.12} />
+        <polyline points={pts} className="lb-draw" pathLength={1} fill="none" stroke={color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
+        <circle cx={x(values.length - 1)} cy={y(values[values.length - 1])} r={3} fill={color} stroke="#fff" strokeWidth={1.5} />
       </svg>
     </div>
   )

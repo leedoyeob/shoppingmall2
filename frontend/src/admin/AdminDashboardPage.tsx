@@ -8,6 +8,7 @@ import { when } from '../api/orders'
 import { msg, n, rate, won, wonShort } from './adminFormat'
 import { ORDINAL, OUTSIDE, SERIES } from './chartColors'
 import { BarList, ColumnChart, SegmentBar, StackedColumns as Stacked, Stat } from './statsCharts'
+import LiveBoard from './LiveBoard'
 import { useAdmin } from './useAdmin'
 
 /** 운영 이상 종류 → 설명 · 가서 처리할 화면. info = 참고만 (고객 쪽 실패라 관리자가 할 일이 없음 → 회색, 아래로) */
@@ -104,6 +105,8 @@ export default function AdminDashboardPage() {
         </p>
       )}
 
+      <LiveBoard today={today} version={version} />
+
       {ov && <TodaySection ov={ov} />}
 
       <section className="dash-section">
@@ -140,28 +143,15 @@ function TodaySection({ ov }: { ov: Overview }) {
   const alerts = ov.alerts.filter((a) => a.alertCount > 0)
     .sort((a, b) => Number(!!ALERTS[a.alertType]?.info) - Number(!!ALERTS[b.alertType]?.info) || a.sortNo - b.sortNo)
   const todo = alerts.filter((a) => !ALERTS[a.alertType]?.info).length
-  const hourly = ov.hourly.map((h) => ({
-    key: String(h.hourOfDay),
-    label: `${h.hourOfDay}시`,
-    value: h.todayCount,
-    line: h.avg7days,
-    tip: (
-      <>
-        <b>{h.hourOfDay}시</b>
-        <div>오늘 {n(h.todayCount)}건</div>
-        <div className="muted">지난 7일 평균 {h.avg7days.toFixed(1)}건</div>
-      </>
-    ),
-  }))
   return (
     <section className="dash-section">
       <div className="dash-section-head">
-        <h2>오늘 <span className="muted small">{t.baseDate}</span></h2>
+        <h2>오늘 처리할 일 <span className="muted small">{t.baseDate}</span></h2>
       </div>
       <div className="dash-today">
-        <Stat hero label="오늘 순매출" value={won(t.netSales)} sub={`결제 ${won(t.payAmount)} − 환불 ${won(t.refundAmount)}`}
-          to={ordersLink('전체', t.baseDate, t.baseDate, 'paid')} />
         <div className="stat-grid">
+        <Stat label="오늘 순매출" value={won(t.netSales)} sub={`결제 ${won(t.payAmount)} − 환불 ${won(t.refundAmount)}`}
+          to={ordersLink('전체', t.baseDate, t.baseDate, 'paid')} />
           <Stat label="결제 주문" value={`${n(t.payCount)}건`} to={ordersLink('전체', t.baseDate, t.baseDate, 'paid')} />
           <Stat label="취소 신청" value={`${n(t.cancelRequests)}건`} sub="신청 수 기준" to={ordersLink('전체', t.baseDate, t.baseDate, 'cancel')} />
           <Stat label="반품 · 교환 신청" value={`${n(t.returnRequests)} · ${n(t.exchangeRequests)}건`} sub="신청 수 기준" to={ordersLink('전체', t.baseDate, t.baseDate, 'claim')} />
@@ -170,7 +160,7 @@ function TodaySection({ ov }: { ov: Overview }) {
             sub={t.overdueProblems > 0 ? `처리 기한 지남 ${n(t.overdueProblems)}건` : undefined} warn={t.overdueProblems > 0} />
         </div>
       </div>
-      <div className="dash-cols">
+      <div className="dash-ops">
         <div className="dash-card">
           <h3>운영 확인 {todo > 0 && <span className="admin-status hot">{todo}</span>}</h3>
           {alerts.length === 0 ? (
@@ -193,11 +183,6 @@ function TodaySection({ ov }: { ov: Overview }) {
               })}
             </ul>
           )}
-        </div>
-        <div className="dash-card">
-          <h3>시간대별 결제</h3>
-          <ColumnChart points={hourly} height={180} legend={['오늘', '지난 7일 평균']} format={(v) => String(v)}
-            ariaLabel="오늘 시간대별 결제 건수와 지난 7일 평균" linkOf={(p) => (p.value > 0 ? ordersLink('전체', t.baseDate, t.baseDate, 'paid') : null)} />
         </div>
       </div>
     </section>

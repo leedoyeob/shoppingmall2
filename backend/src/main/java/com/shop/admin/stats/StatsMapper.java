@@ -125,5 +125,38 @@ public interface StatsMapper {
     /** 지금 등급별 회원 수 (정상·휴면) */
     List<GradeCount> grades();
 
+    // ── 하루 현황판 (2026-12-30): 원본에서 바로. from 이상 to 미만
+
+    record DaySum(long payAmount, long payCount, long refundAmount) {
+    }
+
+    DaySum daySum(@Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
+
+    /** 시간대별 결제 금액·건수·로그인 회원 (자료가 있는 시간만) */
+    record DayHour(int hour, long amount, long count, long logins) {
+    }
+
+    List<DayHour> dayHours(@Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
+
+    record DayShare(String name, long amount) {
+    }
+
+    /** 그 시간에 결제한 주문의 상품값 (취소 전), 대분류별 */
+    List<DayShare> dayCategories(@Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
+
+    record DayProduct(long productId, String productName, String mainImage, long qty, long amount) {
+    }
+
+    List<DayProduct> dayProducts(@Param("from") LocalDateTime from, @Param("to") LocalDateTime to, @Param("limit") int limit);
+
+    /** 주문·취소교환반품 상태가 바뀐 것만 (주소·메모가 든 기록은 내보내지 않음) */
+    record Activity(long id, LocalDateTime at, String kind, String claimType, String actor, String status, String orderNo, long amount) {
+    }
+
+    List<Activity> dayActivity(@Param("from") LocalDateTime from, @Param("to") LocalDateTime to, @Param("limit") int limit);
+
+    /** 마지막으로 결제가 있던 날 (한 번도 없으면 null) */
+    LocalDate lastPaidDate();
+
     void refresh(@Param("jobName") String jobName);
 }

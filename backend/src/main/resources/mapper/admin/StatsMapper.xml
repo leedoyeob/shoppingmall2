@@ -153,4 +153,65 @@
          GROUP BY G.GRADE_ID, G.GRADE_NAME, G.GRADE_LEVEL ORDER BY G.GRADE_LEVEL
     </select>
 
+
+    <!-- ── 하루 현황판 (원본에서 바로, from 이상 to 미만) ── -->
+
+    <select id="daySum" resultType="com.shop.admin.stats.StatsMapper$DaySum">
+        SELECT (SELECT IFNULL(SUM(PAY_AMOUNT), 0) FROM PAYMENT_DETAIL
+                 WHERE APPROVAL_STATUS = '승인' AND PAY_PURPOSE = '주문결제' AND APPROVED_AT &gt;= #{from} AND APPROVED_AT &lt; #{to}),
+               (SELECT COUNT(*) FROM PAYMENT WHERE PAID_AT &gt;= #{from} AND PAID_AT &lt; #{to}),
+               (SELECT IFNULL(SUM(C.CANCEL_AMOUNT), 0) FROM PAYMENT_CANCEL C JOIN PAYMENT_DETAIL D ON D.PAYMENT_DETAIL_ID = C.PAYMENT_DETAIL_ID
+                 WHERE C.CANCEL_STATUS = '완료' AND C.CANCEL_TYPE = '주문취소' AND D.PAY_PURPOSE = '주문결제'
+                   AND C.CANCELED_AT &gt;= #{from} AND C.CANCELED_AT &lt; #{to})
+    </select>
+
+    <select id="dayHours" resultType="com.shop.admin.stats.StatsMapper$DayHour">
+        SELECT H, SUM(AMT), SUM(CNT), SUM(LOGINS)
+          FROM (SELECT HOUR(APPROVED_AT) AS H, SUM(PAY_AMOUNT) AS AMT, 0 AS CNT, 0 AS LOGINS FROM PAYMENT_DETAIL
+                 WHERE APPROVAL_STATUS = '승인' AND PAY_PURPOSE = '주문결제' AND APPROVED_AT &gt;= #{from} AND APPROVED_AT &lt; #{to}
+                 GROUP BY HOUR(APPROVED_AT)
+                UNION ALL
+                SELECT HOUR(PAID_AT), 0, COUNT(*), 0 FROM PAYMENT WHERE PAID_AT &gt;= #{from} AND PAID_AT &lt; #{to} GROUP BY HOUR(PAID_AT)
+                UNION ALL
+                SELECT HOUR(LOGIN_AT), 0, 0, COUNT(DISTINCT MEMBER_ID) FROM LOGIN_HISTORY
+                 WHERE LOGIN_SUCCESS_YN = 'Y' AND LOGIN_AT &gt;= #{from} AND LOGIN_AT &lt; #{to} GROUP BY HOUR(LOGIN_AT)) X
+         GROUP BY H ORDER BY H
+    </select>
+
+    <select id="dayCategories" resultType="com.shop.admin.stats.StatsMapper$DayShare">
+        SELECT IFNULL(T.CATEGORY_NAME, C.CATEGORY_NAME), SUM(D.ITEM_PAY_AMOUNT)
+          FROM PAYMENT P
+          JOIN ORDER_DETAIL D ON D.ORDER_NO = P.ORDER_NO
+          JOIN PRODUCT PR ON PR.PRODUCT_ID = D.PRODUCT_ID
+          JOIN CATEGORY C ON C.CATEGORY_ID = PR.CATEGORY_ID
+          LEFT JOIN CATEGORY T ON T.CATEGORY_ID = C.PARENT_CATEGORY_ID
+         WHERE P.PAID_AT &gt;= #{from} AND P.PAID_AT &lt; #{to}
+         GROUP BY IFNULL(T.CATEGORY_NAME, C.CATEGORY_NAME) HAVING SUM(D.ITEM_PAY_AMOUNT) &gt; 0
+         ORDER BY SUM(D.ITEM_PAY_AMOUNT) DESC
+    </select>
+
+    <select id="dayProducts" resultType="com.shop.admin.stats.StatsMapper$DayProduct">
+        SELECT D.PRODUCT_ID, MAX(PR.PRODUCT_NAME),
+               (SELECT I.IMAGE_URL FROM PRODUCT_IMAGE I WHERE I.PRODUCT_ID = D.PRODUCT_ID AND I.IMAGE_TYPE = '대표' LIMIT 1),
+               SUM(D.QUANTITY), SUM(D.ITEM_PAY_AMOUNT)
+          FROM PAYMENT P
+          JOIN ORDER_DETAIL D ON D.ORDER_NO = P.ORDER_NO
+          JOIN PRODUCT PR ON PR.PRODUCT_ID = D.PRODUCT_ID
+         WHERE P.PAID_AT &gt;= #{from} AND P.PAID_AT &lt; #{to}
+         GROUP BY D.PRODUCT_ID HAVING SUM(D.ITEM_PAY_AMOUNT) &gt; 0
+         ORDER BY SUM(D.ITEM_PAY_AMOUNT) DESC, D.PRODUCT_ID LIMIT #{limit}
+    </select>
+
+    <select id="dayActivity" resultType="com.shop.admin.stats.StatsMapper$Activity">
+        SELECT H.ORDER_HISTORY_ID, H.OCCURRED_AT, H.HISTORY_TYPE, C.CLAIM_TYPE, H.ACTOR, H.AFTER_VALUE, H.ORDER_NO, IFNULL(O.FINAL_AMOUNT, 0)
+          FROM ORDER_HISTORY H
+          JOIN ORDERS O ON O.ORDER_NO = H.ORDER_NO
+          LEFT JOIN CLAIM C ON C.CLAIM_ID = H.CLAIM_ID
+         WHERE H.HISTORY_TYPE IN ('주문상태', '취소교환반품상태') AND H.OCCURRED_AT &gt;= #{from} AND H.OCCURRED_AT &lt; #{to}
+         ORDER BY H.OCCURRED_AT DESC, H.ORDER_HISTORY_ID DESC LIMIT #{limit}
+    </select>
+
+    <select id="lastPaidDate" resultType="java.time.LocalDate">
+        SELECT DATE(MAX(PAID_AT)) FROM PAYMENT
+    </select>
 </mapper>

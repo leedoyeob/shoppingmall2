@@ -38,6 +38,7 @@ export default function AdminPromosPage() {
   const [params, setParams] = useSearchParams()
   const state = params.get('state') ?? ''
   const [rows, setRows] = useState<PromoRow[] | null>(null)
+  const [loadedAt, setLoadedAt] = useState(0)
   const [gifts, setGifts] = useState<GiftOption[]>([])
   const [error, setError] = useState<string | null>(null)
   const [done, setDone] = useState<string | null>(null)
@@ -51,10 +52,17 @@ export default function AdminPromosPage() {
     fetchPromos(state)
       .then((r) => {
         setRows(r.rows)
+        setLoadedAt(Date.now())
         setGifts(r.giftOptions)
       })
       .catch((e) => setError(msg(e)))
   }, [state, version])
+
+  // 전체 탭에서는 끝난 행사를 접어 둠. 주문에 쓰인 행사라 지우지 않고, 누르면 다시 보임
+  const showEnded = state !== '' || params.get('ended') === '1'
+  const live = (rows ?? []).filter((r) => new Date(r.endAt).getTime() > loadedAt)
+  const shown = showEnded ? (rows ?? []) : live
+  const endedCount = (rows ?? []).length - live.length
 
   async function run(work: () => Promise<unknown>, message: string) {
     setBusy(true)
@@ -197,9 +205,17 @@ export default function AdminPromosPage() {
           </button>
         ))}
       </nav>
+      {state === '' && endedCount > 0 && (
+        <p className="muted small">
+          {showEnded ? `끝난 행사 ${n(endedCount)}개까지 보는 중` : `끝난 행사 ${n(endedCount)}개는 숨겼습니다`}{' '}
+          <button type="button" className="text-btn" onClick={() => setParams(showEnded ? {} : { ended: '1' })}>
+            {showEnded ? '숨기기' : '모두 보기'}
+          </button>
+        </p>
+      )}
       {!rows ? (
         !error && <p className="muted">불러오는 중…</p>
-      ) : rows.length === 0 ? (
+      ) : shown.length === 0 ? (
         <p className="muted">행사가 없습니다.</p>
       ) : (
         <table className="admin-table">
@@ -214,7 +230,7 @@ export default function AdminPromosPage() {
             </tr>
           </thead>
           <tbody>
-            {rows.map((r) => (
+            {shown.map((r) => (
               <tr key={r.promotionId} className={r.state === '끝남' || r.state === '멈춤' ? 'is-off' : ''}>
                 <td>
                   <span className="tag promo-tag">{r.type}</span> <b>{r.name}</b>

@@ -4,4 +4,6 @@
  */
 export const SERIES = { s1: '#1f78a8', s2: '#c86a3a', grid: '#efebe6', axis: '#b1aca5' }
 export const ORDINAL = ['#86b8d6', '#5a9fc8', '#2c82b3', '#1d6590', '#154a6b']
+/** 대분류는 이름마다 색을 정해 둠 (순위가 바뀌어도 같은 색). 색 구분 검사 통과. 없는 이름은 회색 */
+export const CATEGORY_COLORS: Record<string, string> = { 아우터: '#1f78a8', 상의: '#c86a3a', 하의: '#5b63b8', 신발: '#b88a1e', 잡화: '#a8508a' }
 export const OUTSIDE = '#c9c2b9'
