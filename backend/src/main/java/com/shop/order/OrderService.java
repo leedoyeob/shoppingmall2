@@ -1,6 +1,5 @@
 package com.shop.order;
 
-import com.shop.common.StockNotice;
 import com.shop.auth.PhoneVerification;
 import com.shop.cart.CartOwner;
 import com.shop.cart.CartService;
@@ -9,6 +8,7 @@ import com.shop.common.CipherBinding;
 import com.shop.common.FieldCrypto;
 import com.shop.common.NotFoundException;
 import com.shop.common.Phones;
+import com.shop.common.StockNotice;
 import com.shop.config.ShopProperties;
 import com.shop.product.ProductDetail;
 import com.shop.product.ProductMapper;
@@ -19,6 +19,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.List;
+
+import static com.shop.common.Texts.trimToNull;
 
 /**
  * 주문서와 주문 저장 (회원·비회원). 비회원은 등급 할인·적립·쿠폰·적립금 없이, 휴대폰 인증을 마친 번호로 주문마다 비회원 1행. 금액은 OrderPricing 한 곳에서 계산하고, 저장할 때 다시 계산해서 화면 금액과 다르면 막음.
@@ -31,6 +33,7 @@ public class OrderService {
     private static final int MAX_LINES = 50;
 
     private final OrderMapper orders;
+    private final VirtualAccounts virtualAccounts;
     private final ProductMapper products;
     private final PaymentService payments;
     private final DepositMapper deposits;
@@ -182,7 +185,7 @@ public class OrderService {
         }
         String name = o.name() == null ? "" : o.name().trim();
         if (name.isEmpty() || name.length() > 50) throw new AppException(HttpStatus.BAD_REQUEST, "VALIDATION", "주문하시는 분 이름을 확인해 주세요.");
-        String email = blankToNull(o.email());
+        String email = trimToNull(o.email());
         if (email != null && (email.length() > 100 || !email.matches("[^@\\s]+@[^@\\s]+\\.[^@\\s]+"))) {
             throw new AppException(HttpStatus.BAD_REQUEST, "VALIDATION", "이메일 주소를 확인해 주세요.");
         }
@@ -256,9 +259,9 @@ public class OrderService {
                 .remoteAreaFee(pr.remoteAreaFee()).finalAmount(pr.finalAmount()).expectedPoint(pr.expectedPoint())
                 .receiverName(r.name().trim()).receiverPhone(phone).receiptMethod(r.pickup() ? "방문수령" : "택배")
                 .zipcode(r.pickup() ? null : r.zipcode()).roadAddress(r.pickup() ? null : r.roadAddress().trim())
-                .addressDetail(r.pickup() ? null : blankToNull(r.addressDetail())).deliveryMessage(blankToNull(r.message()))
+                .addressDetail(r.pickup() ? null : trimToNull(r.addressDetail())).deliveryMessage(trimToNull(r.message()))
                 .paymentDueHours(props.order().paymentDueHours()).termsId(notice.termsId())
-                .minorYn(buyer.minor() ? "Y" : "N").orderMemo(blankToNull(req.orderMemo()))
+                .minorYn(buyer.minor() ? "Y" : "N").orderMemo(trimToNull(req.orderMemo()))
                 .build());
         for (int i = 0; i < picked.size(); i++) {
             OrderMapper.OptionRow o = picked.get(i).row();
@@ -318,7 +321,7 @@ public class OrderService {
         if (s.pendingCount() > 0) {
             throw new AppException(HttpStatus.CONFLICT, "PAY_PENDING", "결제를 확인하고 있습니다. 잠시 뒤 다시 시도해 주세요.");
         }
-        deposits.failWaiting(s.paymentId(), "결제 전 주문 취소");   // 입금 대기 중이던 가상계좌·무통장도 접음
+        virtualAccounts.close(s.paymentId(), "결제 전 주문 취소");   // 입금 대기 중이던 가상계좌·무통장도 접음
         orders.cancelOrder(orderNo, "고객취소");
         orders.insertOrderHistory(orderNo, "주문접수", "주문취소", "고객", "결제 전 고객 취소", ip);
     }
@@ -341,12 +344,14 @@ public class OrderService {
                             /** 입금 대기면 입금할 곳 (가상계좌·무통장입금), 아니면 null */
                             DepositMapper.DepositInfo deposit,
                             /** 계좌로 돌려줄 환불이 있으면 (환불 계좌 1원 인증), 아니면 null */
-                            RefundAccountService.Info refund) {
+                            RefundAccountService.Info refund,
+                            /** 결제사 결과를 확인하는 중 (새 결제·취소를 막고 기다리게 함) */
+                            boolean payChecking) {
 
         /** 비회원 조회용 (보안 기준서 6.8): 휴대폰 인증을 했어도 화면이 남에게 보일 수 있어 개인정보는 일부만. 금액·배송 상태는 그대로 */
         OrderView masked() {
             return new OrderView(head.masked(), lines, cancelable, claims.stream().map(ClaimMapper.ClaimView::masked).toList(), boxes, returns, confirm,
-                    deposit, refund);
+                    deposit, refund, payChecking);
         }
     }
 
@@ -356,7 +361,8 @@ public class OrderService {
         return new OrderView(head, orders.findOrderLines(orderNo), cancels.cancelable(orderNo, head.orderStatus(), head.payStatus()),
                 claims.findClaims(orderNo), dispatches.customerBoxes(orderNo),
                 returns.info(orderNo, head.orderStatus(), head.payStatus()), confirms.info(orderNo),
-                "주문접수".equals(head.orderStatus()) ? deposits.findDepositInfo(orderNo) : null, refundAccounts.info(orderNo));
+                "주문접수".equals(head.orderStatus()) ? deposits.findDepositInfo(orderNo) : null, refundAccounts.info(orderNo),
+                orders.isPayChecking(orderNo));
     }
 
     // ── 안쪽
@@ -553,9 +559,5 @@ public class OrderService {
                     c.discountValue(), c.maxDiscountAmount(), c.minOrderAmount(), productAmount >= c.minOrderAmount(), keys, est));
         }
         return out;
-    }
-
-    private static String blankToNull(String s) {
-        return s == null || s.isBlank() ? null : s.trim();
     }
 }

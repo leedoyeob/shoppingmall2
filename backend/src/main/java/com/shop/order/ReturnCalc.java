@@ -1,6 +1,6 @@
 package com.shop.order;
 
-import java.util.List;
+import static com.shop.common.Texts.oneOf;
 
 /**
  * 반품·교환 한 건(상품 줄 하나)의 돈 계산 (한 곳). 신청 때 예상값을 저장하고, 관리자가 완료할 때 (검수로 귀책이 바뀔 수 있어) 다시 계산.
@@ -81,7 +81,7 @@ public final class ReturnCalc {
         String method = fees == 0 ? null
                 : exchange ? ("별도결제".equals(feeMethod) ? "별도결제" : "동봉")
                 : (feeMethod == null ? "환불금차감" : feeMethod);
-        if (fees > 0 && !List.of("환불금차감", "동봉", "별도결제").contains(method)) throw new Invalid("반품 배송비 내는 방법을 골라 주세요.");
+        if (fees > 0 && !oneOf(method, "환불금차감", "동봉", "별도결제")) throw new Invalid("반품 배송비 내는 방법을 골라 주세요.");
         long amount = refund + shipRefund - deduction - ("환불금차감".equals(method) ? fees : 0);
         if (amount < 0) throw new Invalid("반품 배송비가 환불 금액보다 커서 환불금에서 뺄 수 없습니다. 상자에 동봉하거나 따로 결제해 주세요.");
         return new Result(refund, point, fee, remote, shipRefund, deduction, amount, method);

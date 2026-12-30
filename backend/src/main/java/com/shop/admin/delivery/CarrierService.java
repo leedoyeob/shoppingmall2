@@ -3,10 +3,8 @@ package com.shop.admin.delivery;
 import com.shop.admin.AdminActor;
 import com.shop.admin.AdminMapper;
 import com.shop.admin.LoginAdmin;
-import com.shop.common.AppException;
 import com.shop.common.NotFoundException;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
@@ -14,6 +12,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.stream.Collectors;
+
+import static com.shop.common.AppException.bad;
+import static com.shop.common.Texts.oneOf;
 
 /**
  * 택배사 · 택배계약 (메뉴 '배송', 2026-12-21).
@@ -64,7 +65,7 @@ public class CarrierService {
         String code = f.getCarrierCode() == null ? "" : f.getCarrierCode().strip().toUpperCase();
         if (!code.matches("[0-9A-Z]{1,10}")) throw bad("CARRIER_CODE", "택배사코드는 영문 대문자·숫자 10자까지입니다 (배송조회 서비스의 번호, 예 04).");
         f.setCarrierCode(code);
-        if (!List.of("택배", "퀵").contains(f.getCarrierType())) throw bad("CARRIER_TYPE", "종류는 택배·퀵 중 하나입니다.");
+        if (!oneOf(f.getCarrierType(), "택배", "퀵")) throw bad("CARRIER_TYPE", "종류는 택배·퀵 중 하나입니다.");
         cleanCarrier(f);
         return actor.run(a.adminId(), ip, () -> {
             if (mapper.lockCarrier(code) != null) throw bad("CARRIER_DUP", "이미 있는 택배사코드입니다: " + code);
@@ -225,7 +226,7 @@ public class CarrierService {
         }
         f.setTrackingUrlTemplate(url);
         if (f.getUseYn() == null) f.setUseYn("Y");
-        if (!List.of("Y", "N").contains(f.getUseYn())) throw bad("USE_YN", "사용여부는 Y·N 중 하나입니다.");
+        if (!oneOf(f.getUseYn(), "Y", "N")) throw bad("USE_YN", "사용여부는 Y·N 중 하나입니다.");
     }
 
     private static void cleanContract(CarrierMapper.ContractForm f) {
@@ -240,7 +241,7 @@ public class CarrierService {
         if (!cut.matches("([01][0-9]|2[0-3]):[0-5][0-9]")) throw bad("CONTRACT_CUTOFF", "집하 마감 시각은 16:00처럼 적어 주세요.");
         f.setPickupCutoff(cut);
         if (f.getPickupVisitDays() == null || f.getPickupVisitDays() < 1 || f.getPickupVisitDays() > 30) throw bad("CONTRACT_VISIT", "회수 방문 일수는 1~30일입니다.");
-        if (!List.of("월말", "보름").contains(f.getSettleCycle())) throw bad("CONTRACT_SETTLE", "정산 주기는 월말·보름 중 하나입니다.");
+        if (!oneOf(f.getSettleCycle(), "월말", "보름")) throw bad("CONTRACT_SETTLE", "정산 주기는 월말·보름 중 하나입니다.");
         f.setManagerName(text(f.getManagerName(), "담당자 이름", 50, true));
         f.setManagerPhone(phone(f.getManagerPhone(), "담당자 연락처", true));
         f.setMemo(text(f.getMemo(), "계약 메모", 500, false));
@@ -267,9 +268,5 @@ public class CarrierService {
 
     private static String cut(String s) {
         return s.length() <= 100 ? s : s.substring(0, 100);
-    }
-
-    private static AppException bad(String code, String message) {
-        return new AppException(HttpStatus.BAD_REQUEST, code, message);
     }
 }

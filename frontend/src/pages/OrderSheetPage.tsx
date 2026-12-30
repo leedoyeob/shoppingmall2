@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { ApiFailure } from '../api/client'
 import AddressSearch from '../components/AddressSearch'
 import {
@@ -11,6 +11,8 @@ import {
   fetchSheet,
   GUEST,
   loadPick,
+  loadPlaced,
+  savePlaced,
   loadCheckout,
   MEMBER,
   sendGuestPhoneCode,
@@ -39,7 +41,10 @@ export default function OrderSheetPage() {
   // 장바구니의 비회원 주문 버튼으로 오면 바로 비회원 주문서
   const location = useLocation()
   const [guest, setGuest] = useState(() => (location.state as { guest?: boolean } | null)?.guest === true)
+  const [placed] = useState(loadPlaced)
   if (!ready) return <p className="center muted">불러오는 중…</p>
+  // 주문을 만든 뒤 새로고침함 → 새 주문서 대신 만든 주문으로 (같은 물건을 두 번 주문하지 않게)
+  if (placed) return <Navigate to={placed} replace />
   if (!pick || (!pick.cartIds?.length && !pick.items?.length)) {
     return (
       <div className="empty">
@@ -160,7 +165,10 @@ function SheetForm({ pick, guest }: { pick: NonNullable<ReturnType<typeof loadPi
         ? await createGuestOrder({ ...common, orderer: { ...orderer, name: orderer.name.trim(), email: orderer.email.trim() } })
         : await createOrder({ ...common, ...coupons, usePoint })
       if (c.paid) done(c.orderNo)
-      else setPaying({ orderNo: c.orderNo, amount: c.finalAmount })
+      else {
+        savePlaced(detailPath(guest ? GUEST : MEMBER, c.orderNo))
+        setPaying({ orderNo: c.orderNo, amount: c.finalAmount })
+      }
     } catch (err) {
       setError(msg(err))
     } finally {
@@ -169,7 +177,7 @@ function SheetForm({ pick, guest }: { pick: NonNullable<ReturnType<typeof loadPi
   }
 
   function done(orderNo: string) {
-    sessionStorage.removeItem('orderPick')
+    savePlaced(null)
     refresh()
     navigate(`${detailPath(guest ? GUEST : MEMBER, orderNo)}?done=1`, { replace: true })
   }
@@ -516,7 +524,7 @@ function SheetForm({ pick, guest }: { pick: NonNullable<ReturnType<typeof loadPi
           depositorName={guest ? orderer.name.trim() : (sheet.buyer.name ?? '')}
           onPaid={() => done(paying.orderNo)}
           onClose={() => {
-            sessionStorage.removeItem('orderPick')
+            savePlaced(null)
             navigate(detailPath(guest ? GUEST : MEMBER, paying.orderNo), { replace: true })
           }}
         />

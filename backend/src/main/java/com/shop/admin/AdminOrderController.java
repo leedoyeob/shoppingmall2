@@ -5,6 +5,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -38,7 +39,7 @@ public class AdminOrderController {
     public record PickBody(@Min(1) int orderCode, @Min(1) int qty) {
     }
 
-    public record BoxBody(@NotEmpty(message = "상자에 담을 상품을 골라 주세요.") @Valid List<PickBody> lines) {
+    public record BoxBody(@NotEmpty(message = "상자에 담을 상품을 골라 주세요.") List<@NotNull(message = "빈 항목이 있습니다.") @Valid PickBody> lines) {
     }
 
     @PostMapping("/orders/{orderNo}/boxes")

@@ -10,6 +10,8 @@ import jakarta.validation.constraints.Size;
 
 import java.time.LocalDate;
 
+import static com.shop.common.Texts.trimToNull;
+
 /** 내 정보 고치기 (휴대폰·비밀번호는 따로). 비운 칸은 지움 */
 public record ProfileForm(
         @NotBlank(message = "이름을 입력해 주세요.") @Size(max = 50, message = "이름은 50자까지입니다.")
@@ -38,10 +40,6 @@ public record ProfileForm(
 
     /** 빈 글은 null로, 앞뒤 공백 없앰 */
     ProfileForm clean() {
-        return new ProfileForm(memberName.trim(), blank(memberEmail), birthDate, blank(gender), blank(nickname), height, weight, shoeSize);
-    }
-
-    private static String blank(String s) {
-        return s == null || s.isBlank() ? null : s.trim();
+        return new ProfileForm(memberName.trim(), trimToNull(memberEmail), birthDate, trimToNull(gender), trimToNull(nickname), height, weight, shoeSize);
     }
 }

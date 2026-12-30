@@ -3,15 +3,16 @@ package com.shop.admin.setting;
 import com.shop.admin.AdminActor;
 import com.shop.admin.AdminMapper;
 import com.shop.admin.LoginAdmin;
-import com.shop.common.AppException;
 import com.shop.common.NotFoundException;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+
+import static com.shop.common.AppException.bad;
+import static com.shop.common.Texts.oneOf;
 
 /**
  * 배송비 정책 (메뉴 '배송', 2026-12-17). 기존 행은 고치지 않고 바꿀 때마다 새 행 (적용시작일시가 지난 것 중 최신을 씀 —
@@ -71,7 +72,7 @@ public class ShippingPolicyService {
     /** 제주·도서산간 구간 추가·변경·멈춤(0원). 같은 (종류, 시작 우편번호)면 그 구간의 새 버전 */
     public long saveArea(LoginAdmin a, SettingMapper.PolicyForm f, String ip) {
         a.requireDo(MENU);
-        if (!List.of("제주", "도서산간").contains(f.getPolicyType())) throw bad("AREA_TYPE", "지역 종류는 제주·도서산간 중 하나입니다.");
+        if (!oneOf(f.getPolicyType(), "제주", "도서산간")) throw bad("AREA_TYPE", "지역 종류는 제주·도서산간 중 하나입니다.");
         String from = f.getZipcodeFrom() == null ? "" : f.getZipcodeFrom().trim();
         String to = f.getZipcodeTo() == null ? "" : f.getZipcodeTo().trim();
         if (!from.matches("\\d{5}") || !to.matches("\\d{5}")) throw bad("ZIPCODE", "우편번호 구간은 숫자 5자리로 적어 주세요.");
@@ -167,9 +168,5 @@ public class ShippingPolicyService {
         if (required && t.isEmpty()) throw bad("REQUIRED", what + "을(를) 적어 주세요.");
         if (t.length() > max) throw bad("TOO_LONG", what + "은(는) " + max + "자까지입니다.");
         return t.isEmpty() ? null : t;
-    }
-
-    private static AppException bad(String code, String message) {
-        return new AppException(HttpStatus.BAD_REQUEST, code, message);
     }
 }

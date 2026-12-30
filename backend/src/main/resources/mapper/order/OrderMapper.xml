@@ -189,6 +189,11 @@
            FOR UPDATE
     </select>
 
+    <select id="isPayChecking" resultType="boolean">
+        SELECT EXISTS (SELECT 1 FROM PAYMENT_DETAIL D JOIN PAYMENT P ON P.PAYMENT_ID = D.PAYMENT_ID
+                        WHERE P.ORDER_NO = #{orderNo} AND D.PAY_PURPOSE = '주문결제' AND D.APPROVAL_STATUS = '승인요청')
+    </select>
+
     <select id="findDetailByKey" resultType="com.shop.order.OrderMapper$PayDetail">
         SELECT PAYMENT_DETAIL_ID, PAYMENT_ID, APPROVAL_STATUS FROM PAYMENT_DETAIL WHERE IDEMPOTENCY_KEY = #{idempotencyKey}
     </select>

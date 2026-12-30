@@ -10,6 +10,9 @@ import org.springframework.stereotype.Service;
 
 import java.util.List;
 
+import static com.shop.common.AppException.bad;
+import static com.shop.common.AppException.conflict;
+
 /**
  * 카테고리 관리 (2026-12-12). 대분류(단계 1) 아래 소분류(단계 2), 상품은 소분류에만 (DB TRG_PRODUCT 단계 확인).
  * 지우기 없음 → 숨김(사용여부 N, DB -20419). 코드는 주소(URL)라 만든 뒤 못 바꿈 (DB -20418).
@@ -74,13 +77,5 @@ public class CategoryService {
             categories.update(id, name, sort, use, adminId);
             admins.insertLog(adminId, "수정", MENU, "카테고리", c.categoryCode(), 1, ip);
         });
-    }
-
-    private static AppException bad(String code, String msg) {
-        return new AppException(HttpStatus.BAD_REQUEST, code, msg);
-    }
-
-    private static AppException conflict(String code, String msg) {
-        return new AppException(HttpStatus.CONFLICT, code, msg);
     }
 }

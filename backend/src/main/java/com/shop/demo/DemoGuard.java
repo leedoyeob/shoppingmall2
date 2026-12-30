@@ -34,7 +34,7 @@ public class DemoGuard implements HandlerInterceptor, WebMvcConfigurer {
     private static final String MESSAGE = "데모에서 같이 쓰는 계정이라 바꿀 수 없습니다. 직접 가입한 계정이나 새로 만든 관리자로 해 보세요.";
     private static final List<String> MEMBER_BLOCKED = List.of("PUT /api/mypage/password", "POST /api/mypage/phone", "POST /api/mypage/withdraw");
     private static final Pattern ADMIN_TARGET = Pattern.compile("^/api/admin/admins/([^/]+)(/.*)?$");
-    private static final Pattern MEMBER_SUSPEND = Pattern.compile("^/api/admin/members/(\\d+)/suspend$");
+    private static final Pattern MEMBER_SUSPEND = Pattern.compile("^/api/admin/members/(\\d{1,18})/suspend$");
 
     private final JdbcTemplate jdbc;
 

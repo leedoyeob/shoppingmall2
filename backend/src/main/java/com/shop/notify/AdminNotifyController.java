@@ -2,17 +2,19 @@ package com.shop.notify;
 
 import com.shop.admin.AdminMapper;
 import com.shop.admin.LoginAdmin;
-import com.shop.common.AppException;
 import com.shop.common.ClientInfo;
 import com.shop.common.NotFoundException;
+import com.shop.common.Page;
+import com.shop.common.Paging;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+
+import static com.shop.common.AppException.conflict;
 
 /** 관리자 알림 (메뉴 '알림'): 발송 내역·상태별 숫자·재입고 대기·틀 목록, 실패 알림 다시 보내기 */
 @RestController
@@ -28,17 +30,14 @@ public class AdminNotifyController {
     private final NotifyService service;
     private final AdminMapper admins;
 
-    public record Page(List<NotifyMapper.AdminRow> rows, int total, int page, int size) {
-    }
-
     @GetMapping
-    public Page list(@AuthenticationPrincipal LoginAdmin a, @RequestParam(defaultValue = "") String status,
+    public Page<NotifyMapper.AdminRow> list(@AuthenticationPrincipal LoginAdmin a, @RequestParam(defaultValue = "") String status,
                      @RequestParam(defaultValue = "") String event, @RequestParam(defaultValue = "") String q,
                      @RequestParam(defaultValue = "1") int page) {
         a.requireView(MENU);
         var f = new NotifyMapper.Filter(STATUSES.contains(status) ? status : null, event.isBlank() ? null : event, q.isBlank() ? null : q.trim());
-        int p = Math.max(1, page);
-        return new Page(mapper.findForAdmin(f, (p - 1) * PAGE_SIZE, PAGE_SIZE), mapper.countForAdmin(f), p, PAGE_SIZE);
+        int p = Paging.no(page);
+        return new Page<>(mapper.findForAdmin(f, (p - 1) * PAGE_SIZE, PAGE_SIZE), mapper.countForAdmin(f), p, PAGE_SIZE);
     }
 
     public record Summary(List<NotifyMapper.StatusCount> counts, List<NotifyMapper.RestockWaiting> restock) {
@@ -75,9 +74,5 @@ public class AdminNotifyController {
         if (key == null) throw conflict("NOTI_RETRIED", "이미 다시 보낸 알림입니다.");
         admins.insertLog(a.adminId(), "등록", MENU, "알림발송ID", String.valueOf(id), 1, ClientInfo.ip(http));
         return new Resent(key);
-    }
-
-    private static AppException conflict(String code, String msg) {
-        return new AppException(HttpStatus.CONFLICT, code, msg);
     }
 }

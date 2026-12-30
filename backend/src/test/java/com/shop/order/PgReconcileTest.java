@@ -6,6 +6,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -28,17 +29,25 @@ class PgReconcileTest {
             return "FAKEPG";
         }
 
-        public Approval approve(String o, long a, String c, int m, boolean d) {
+        public Approval approve(ApproveRequest r) {
             throw new UnsupportedOperationException();
         }
 
-        public String cancel(String tid, long amount, String reason) {
+        public String cancel(CancelRequest r) {
             if (failCancel) throw new IllegalStateException("결제사 응답 없음");
-            canceled.add(tid + ":" + amount);
-            return "C-" + tid;
+            canceled.add(r.pgTid() + ":" + r.amount());
+            return "C-" + r.pgTid();
         }
 
-        public VirtualAccount issueVirtualAccount(String o, long a, String b) {
+        public Optional<Approval> findApproval(String key) {
+            return Optional.empty();
+        }
+
+        public Optional<String> findCancel(String key) {
+            return Optional.empty();
+        }
+
+        public VirtualAccount issueVirtualAccount(String k, String o, long a, String b) {
             throw new UnsupportedOperationException();
         }
 
@@ -98,10 +107,11 @@ class PgReconcileTest {
 
     final Pg pg = new Pg();
     final Db db = new Db();
-    final PgReconcileService service = new PgReconcileService(pg, db, 10);
+    final PgRecoveryMapper pending = org.mockito.Mockito.mock(PgRecoveryMapper.class);
+    final PgReconcileService service = new PgReconcileService(pg, db, pending, 10);
 
     static PgClient.PgTx approval(String tid, long amount, int minutesAgo) {
-        return new PgClient.PgTx("승인", tid, null, "12345678", "ORD-" + tid, amount, NOW.minusMinutes(minutesAgo));
+        return new PgClient.PgTx("승인", tid, null, "12345678", "ORD-" + tid, amount, NOW.minusMinutes(minutesAgo), "K-" + tid);
     }
 
     @Test
@@ -123,6 +133,18 @@ class PgReconcileTest {
     }
 
     @Test
+    void 결과를_확인하는_중인_결제는_대사가_취소하지_않음() {
+        pg.txs.add(approval("P1", 45000, 15));
+        org.mockito.Mockito.when(pending.countPending("K-P1")).thenReturn(1);
+
+        var s = service.run("SYSTEM");
+
+        assertThat(s.waiting()).isEqualTo(1);
+        assertThat(pg.canceled).isEmpty();
+        assertThat(db.rows).isEmpty();
+    }
+
+    @Test
     void approvalOnlyAtPg_isCanceledAfterGrace_notBefore() {
         pg.txs.add(approval("OLD", 45000, 15));   // 승인 뒤 15분: 우리 서버가 기록 못 한 것
         pg.txs.add(approval("NEW", 12000, 1));    // 방금: 아직 기록 중일 수 있음
@@ -140,7 +162,7 @@ class PgReconcileTest {
     @Test
     void failedAfterApprovalAndAlreadyCanceled_isNormal_noDoubleCancel() {
         pg.txs.add(approval("LOSER", 20000, 30));
-        pg.txs.add(new PgClient.PgTx("취소", "C-LOSER", "LOSER", null, null, 20000, NOW.minusMinutes(30)));
+        pg.txs.add(new PgClient.PgTx("취소", "C-LOSER", "LOSER", null, null, 20000, NOW.minusMinutes(30), null));
         db.details.put("LOSER", new ReconMapper.DetailRef(3, "실패", 20000, "O3"));   // 품절로 진 결제
 
         var s = service.run("SYSTEM");

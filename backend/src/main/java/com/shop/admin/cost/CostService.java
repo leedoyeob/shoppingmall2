@@ -12,6 +12,9 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Objects;
 
+import static com.shop.common.AppException.bad;
+import static com.shop.common.AppException.conflict;
+
 /**
  * 관리자 메뉴 '비용관리': 택배운임·포장재·광고비·인건비·임대료·기타 비용을 날짜별로 넣음 → 대시보드 손익(이익 = 순매출 - 상품원가 - 기타비용).
  * 지우지 않음: 고치기·취소는 이유를 받고, 바뀌기 전·후를 기타비용이력에 남김 (DB 프로시저 PR_COST_*, 관리자기록도 DB가 남김).
@@ -125,13 +128,5 @@ public class CostService {
 
     private static AppException notFound() {
         return new AppException(HttpStatus.NOT_FOUND, "NOT_FOUND", "비용을 찾을 수 없습니다.");
-    }
-
-    private static AppException bad(String m) {
-        return new AppException(HttpStatus.BAD_REQUEST, "VALIDATION", m);
-    }
-
-    private static AppException conflict(String code, String m) {
-        return new AppException(HttpStatus.CONFLICT, code, m);
     }
 }

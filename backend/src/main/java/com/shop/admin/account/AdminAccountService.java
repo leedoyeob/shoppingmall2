@@ -4,11 +4,10 @@ import com.shop.admin.AdminActor;
 import com.shop.admin.AdminAuthService;
 import com.shop.admin.AdminMapper;
 import com.shop.admin.LoginAdmin;
-import com.shop.common.AppException;
 import com.shop.common.NotFoundException;
+import com.shop.common.Paging;
 import com.shop.common.Phones;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
@@ -17,6 +16,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+
+import static com.shop.common.AppException.bad;
+import static com.shop.common.Texts.oneOf;
+import static com.shop.common.Texts.trimToNull;
 
 /**
  * 관리자 계정·권한 (메뉴 '관리자', 2026-12-17). 보기 = 조회, 바꾸기 = 처리.
@@ -99,7 +102,7 @@ public class AdminAccountService {
     public void setMenus(LoginAdmin a, String id, Map<String, String> wanted, String reason, String ip) {
         a.requireDo(MENU);
         if (id.equals(a.adminId())) throw bad("ADMIN_SELF", "자기 권한은 바꿀 수 없습니다. 다른 관리자에게 요청해 주세요.");
-        if (blankToNull(reason) == null) throw bad("REASON_REQUIRED", "권한을 바꾸는 이유를 적어 주세요.");
+        if (trimToNull(reason) == null) throw bad("REASON_REQUIRED", "권한을 바꾸는 이유를 적어 주세요.");
         Map<String, String> next = menus(wanted);
         actor.run(a.adminId(), ip, () -> {
             AdminAccountMapper.Row r = target(id);
@@ -108,7 +111,7 @@ public class AdminAccountService {
             if ("처리".equals(now.get(MENU)) && !"처리".equals(next.get(MENU)) && mapper.countOtherManagers(id) == 0) {
                 throw bad("ADMIN_LAST_MANAGER", "계정·권한을 관리할 수 있는 마지막 관리자라 '관리자' 처리 권한을 뺄 수 없습니다.");
             }
-            admins.setReason(blankToNull(reason));
+            admins.setReason(trimToNull(reason));
             for (String m : MENUS) {
                 String before = now.get(m), after = next.get(m);
                 if (before == null && after != null) mapper.insertMenu(id, m, after);
@@ -122,8 +125,8 @@ public class AdminAccountService {
     public void setStatus(LoginAdmin a, String id, String status, String reason, String ip) {
         a.requireDo(MENU);
         if (id.equals(a.adminId())) throw bad("ADMIN_SELF", "자기 계정 상태는 바꿀 수 없습니다.");
-        if (!List.of("재직", "휴직", "잠금", "퇴사").contains(status)) throw bad("ADMIN_STATUS", "상태는 재직·휴직·잠금·퇴사 중 하나입니다.");
-        String why = blankToNull(reason);
+        if (!oneOf(status, "재직", "휴직", "잠금", "퇴사")) throw bad("ADMIN_STATUS", "상태는 재직·휴직·잠금·퇴사 중 하나입니다.");
+        String why = trimToNull(reason);
         if (!status.equals("재직") && why == null) throw bad("REASON_REQUIRED", status + "(으)로 바꾸는 이유를 적어 주세요.");
         actor.run(a.adminId(), ip, () -> {
             AdminAccountMapper.Row r = target(id);
@@ -173,9 +176,9 @@ public class AdminAccountService {
 
     public LogPage logs(LoginAdmin a, AdminAccountMapper.LogFilter f, int page, String ip) {
         a.requireView(MENU);
-        int size = 50, p = Math.max(1, page);
-        AdminAccountMapper.LogFilter clean = new AdminAccountMapper.LogFilter(blankToNull(f.adminId()), blankToNull(f.targetAdminId()),
-                blankToNull(f.type()), blankToNull(f.menu()), f.from(), f.to(), blankToNull(f.q()));
+        int size = 50, p = Paging.no(page);
+        AdminAccountMapper.LogFilter clean = new AdminAccountMapper.LogFilter(trimToNull(f.adminId()), trimToNull(f.targetAdminId()),
+                trimToNull(f.type()), trimToNull(f.menu()), f.from(), f.to(), trimToNull(f.q()));
         if (clean.from() != null && clean.to() != null && clean.from().isAfter(clean.to())) throw bad("DATE_RANGE", "시작일이 끝일보다 늦습니다.");
         int total = mapper.countLogs(clean);
         List<AdminAccountMapper.LogRow> rows = mapper.logs(clean, (p - 1) * size, size);
@@ -200,7 +203,7 @@ public class AdminAccountService {
             raw.forEach((m, lv) -> {
                 if (lv == null || lv.isBlank()) return;
                 if (!MENUS.contains(m)) throw bad("MENU_UNKNOWN", "없는 메뉴입니다: " + m);
-                if (!LEVELS.contains(lv)) throw bad("MENU_LEVEL", "권한은 조회·처리 중 하나입니다.");
+                if (lv == null || !LEVELS.contains(lv)) throw bad("MENU_LEVEL", "권한은 조회·처리 중 하나입니다.");
                 out.put(m, lv);
             });
         }
@@ -216,13 +219,5 @@ public class AdminAccountService {
         if (t.isEmpty()) throw bad("REQUIRED", what + "을(를) 입력해 주세요.");
         if (t.length() > max) throw bad("TOO_LONG", what + "은(는) " + max + "자까지입니다.");
         return t;
-    }
-
-    private static String blankToNull(String s) {
-        return s == null || s.isBlank() ? null : s.trim();
-    }
-
-    private static AppException bad(String code, String message) {
-        return new AppException(HttpStatus.BAD_REQUEST, code, message);
     }
 }

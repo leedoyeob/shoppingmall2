@@ -1,16 +1,16 @@
 package com.shop.admin;
 
-import com.shop.common.DbRuleError;
 import com.shop.common.AppException;
 import com.shop.common.CipherBinding;
 import com.shop.common.FieldCrypto;
 import com.shop.common.NotFoundException;
+import com.shop.common.Paging;
 import com.shop.common.Phones;
 import com.shop.order.CancelService;
 import com.shop.order.ClaimMapper;
 import com.shop.order.DispatchMapper;
 import com.shop.order.OrderMapper;
-import com.shop.order.PgClient;
+import com.shop.order.RefundRunner;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
@@ -22,6 +22,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+
+import static com.shop.common.AppException.conflict;
+import static com.shop.common.Texts.trimToNull;
 
 /**
  * 관리자 주문관리. 메뉴 권한: 보기 = 주문(조회), 발송 상자 = 배송(처리), 환불 다시 = 결제(처리), 관리자 메모 = 주문(처리).
@@ -44,7 +47,7 @@ public class AdminOrderService {
     private final CancelService cancels;
     private final AdminReturnService returnAdmin;
     private final com.shop.order.ReturnMapper returns;
-    private final PgClient pg;
+    private final RefundRunner refunds;
     private final FieldCrypto crypto;
     private final TransactionTemplate tx;
 
@@ -66,7 +69,7 @@ public class AdminOrderService {
         if (query != null && query.replaceAll("[^0-9]", "").matches("01[016789]\\d{7,8}") && query.matches("[0-9 -]+")) {
             phoneHash = crypto.phoneHash(Phones.normalize(query));
         }
-        int p = Math.max(1, page);
+        int p = Paging.no(page);
         var f = new AdminOrderMapper.Filter(view, query, phoneHash, from, to, dateBy, (p - 1) * PAGE_SIZE, PAGE_SIZE);
         List<AdminOrderMapper.OrderRow> rows = mapper.findOrders(f);
         long total = mapper.countOrders(f);
@@ -127,21 +130,21 @@ public class AdminOrderService {
             OrderMapper.PayState pay = orders.lockPayment(orderNo);
             if (pay == null) throw new NotFoundException("주문을 찾을 수 없습니다.");
             if (!shippable(pay.orderStatus(), pay.payStatus())) {
-                throw bad("BOX_ORDER_STATUS", "결제가 끝난 상품준비중·배송중 주문만 보낼 수 있습니다 (지금 " + pay.orderStatus() + ").");
+                throw conflict("BOX_ORDER_STATUS", "결제가 끝난 상품준비중·배송중 주문만 보낼 수 있습니다 (지금 " + pay.orderStatus() + ").");
             }
             Map<Integer, ClaimMapper.CancelLine> lines = new LinkedHashMap<>();
             claims.findCancelLines(orderNo, true).forEach(l -> lines.put(l.orderCode(), l));
-            if (picks.isEmpty()) throw bad("BOX_EMPTY", "상자에 담을 상품을 골라 주세요.");
+            if (picks.isEmpty()) throw conflict("BOX_EMPTY", "상자에 담을 상품을 골라 주세요.");
             for (Pick p : picks) {
                 ClaimMapper.CancelLine l = lines.get(p.orderCode());
-                if (l == null) throw bad("BOX_LINE", "주문에 없는 상품입니다 (" + p.orderCode() + "번 줄).");
+                if (l == null) throw conflict("BOX_LINE", "주문에 없는 상품입니다 (" + p.orderCode() + "번 줄).");
                 if (p.qty() > l.cancelable()) {
-                    throw bad("BOX_QTY", l.productName() + "은(는) " + l.cancelable() + "개까지 담을 수 있습니다 (취소·이미 담은 수량 제외).");
+                    throw conflict("BOX_QTY", l.productName() + "은(는) " + l.cancelable() + "개까지 담을 수 있습니다 (취소·이미 담은 수량 제외).");
                 }
             }
             List<Pick> all = withBonus(picks, lines);
             AdminOrderMapper.Orderer o = mapper.findOrderer(orderNo);
-            if (o.shipmentId() == null) throw bad("BOX_NO_SHIPMENT", "배송 정보가 없는 주문입니다.");
+            if (o.shipmentId() == null) throw conflict("BOX_NO_SHIPMENT", "배송 정보가 없는 주문입니다.");
             boolean pickup = "방문수령".equals(o.receiptMethod());
             var box = AdminOrderMapper.NewBox.builder().shipmentId(o.shipmentId())
                     .deliveryMethod(pickup ? "방문수령" : "계약택배").by(a.adminId()).build();
@@ -172,18 +175,18 @@ public class AdminOrderService {
     public void setTracking(LoginAdmin a, long dispatchId, String carrierCode, String trackingNo, String ip) {
         a.requireDo("배송");
         String no = trackingNo == null ? "" : trackingNo.replaceAll("[\\s-]", "").toUpperCase();
-        if (!no.matches("[0-9A-Z]{8,30}")) throw bad("TRACKING_FORMAT", "운송장번호는 숫자·영문 8~30자입니다.");
-        if (carrierCode == null || carrierCode.isBlank()) throw bad("CARRIER_REQUIRED", "택배사를 골라 주세요.");
+        if (!no.matches("[0-9A-Z]{8,30}")) throw conflict("TRACKING_FORMAT", "운송장번호는 숫자·영문 8~30자입니다.");
+        if (carrierCode == null || carrierCode.isBlank()) throw conflict("CARRIER_REQUIRED", "택배사를 골라 주세요.");
         actor.run(a.adminId(), ip, () -> {
             AdminOrderMapper.BoxLock b = box(dispatchId);
-            if ("방문수령".equals(b.deliveryMethod())) throw bad("BOX_PICKUP", "방문수령 상자에는 운송장이 없습니다.");
+            if ("방문수령".equals(b.deliveryMethod())) throw conflict("BOX_PICKUP", "방문수령 상자에는 운송장이 없습니다.");
             if (!List.of("배송준비중", "배송대기").contains(b.shipmentStatus())) {
-                throw bad("BOX_STATUS", b.shipmentStatus() + " 상자의 운송장은 바꿀 수 없습니다.");
+                throw conflict("BOX_STATUS", b.shipmentStatus() + " 상자의 운송장은 바꿀 수 없습니다.");
             }
             try {
                 mapper.setTracking(dispatchId, carrierCode, no, a.adminId());
             } catch (org.springframework.dao.DuplicateKeyException e) {
-                throw bad("TRACKING_DUPLICATE", "이 택배사에 이미 쓴 운송장번호입니다 (" + no + ").");
+                throw conflict("TRACKING_DUPLICATE", "이 택배사에 이미 쓴 운송장번호입니다 (" + no + ").");
             }
             admins.insertLog(a.adminId(), "수정", "배송", "발송상자", String.valueOf(dispatchId), null, ip);
         });
@@ -205,7 +208,7 @@ public class AdminOrderService {
             AdminOrderMapper.BoxLock b = box(dispatchId);
             boolean pickup = "방문수령".equals(b.deliveryMethod());
             int n = pickup ? mapper.handOver(dispatchId, a.adminId()) : mapper.markDelivered(dispatchId, a.adminId());
-            if (n == 0) throw bad("BOX_STATUS", pickup ? "준비중인 방문수령 상자만 건넬 수 있습니다." : "배송중인 상자만 배송완료로 바꿀 수 있습니다.");
+            if (n == 0) throw conflict("BOX_STATUS", pickup ? "준비중인 방문수령 상자만 건넬 수 있습니다." : "배송중인 상자만 배송완료로 바꿀 수 있습니다.");
             if (!"출고".equals(b.shipmentType())) returnAdmin.onDelivered(a.adminId(), b.shipmentType(), dispatchId, claimIds(b), b.orderNo(), ip);
             admins.insertLog(a.adminId(), "수정", "배송", "발송상자", String.valueOf(dispatchId), null, ip);
         });
@@ -216,7 +219,7 @@ public class AdminOrderService {
         a.requireDo("배송");
         actor.run(a.adminId(), ip, () -> {
             box(dispatchId);
-            if (mapper.cancelBox(dispatchId, a.adminId()) == 0) throw bad("BOX_STATUS", "이미 보낸 상자는 취소할 수 없습니다.");
+            if (mapper.cancelBox(dispatchId, a.adminId()) == 0) throw conflict("BOX_STATUS", "이미 보낸 상자는 취소할 수 없습니다.");
             admins.insertLog(a.adminId(), "취소", "배송", "발송상자", String.valueOf(dispatchId), null, ip);
         });
     }
@@ -226,7 +229,7 @@ public class AdminOrderService {
         a.requireDo("배송");
         actor.run(a.adminId(), ip, () -> {
             AdminOrderMapper.BoxLock b = box(dispatchId);
-            if (!need.equals(b.shipmentStatus()) || work.applyAsInt(b) == 0) throw bad("BOX_STATUS", message);
+            if (!need.equals(b.shipmentStatus()) || work.applyAsInt(b) == 0) throw conflict("BOX_STATUS", message);
             admins.insertLog(a.adminId(), "수정", "배송", "발송상자", String.valueOf(dispatchId), null, ip);
         });
     }
@@ -256,39 +259,23 @@ public class AdminOrderService {
         }
         Req req = actor.run(a.adminId(), ip, () -> {
             AdminOrderMapper.RetryRow r = mapper.lockRetryable(paymentCancelId);
-            if (r == null) throw bad("REFUND_NOT_RETRYABLE", "다시 할 수 없는 환불입니다 (실패가 아니거나 이미 다시 했음).");
+            if (r == null) throw conflict("REFUND_NOT_RETRYABLE", "다시 할 수 없는 환불입니다 (실패가 아니거나 이미 다시 했음).");
             mapper.insertRetry(r, "retry-" + UUID.randomUUID(), a.adminId());
             long id = mapper.lastInsertId();
             admins.insertLog(a.adminId(), "등록", "결제", "결제취소", String.valueOf(id), null, ip);
             return new Req(id, r.pgTid(), r.amount(), r.orderNo());
         });
-        boolean ok;
-        try {
-            String cancelTid = pg.cancel(req.pgTid(), req.amount(), "관리자 환불 다시");
-            tx.executeWithoutResult(st -> claims.refundDone(req.id(), cancelTid));
-            ok = true;
-        } catch (RuntimeException e) {
-            log.error("PG 승인취소 다시 실패 cancelId={}", req.id(), e);
-            tx.executeWithoutResult(st -> claims.refundFailed(req.id(), "PG 승인취소 실패: " + DbRuleError.reason(e)));
-            ok = false;
-        }
+        RefundRunner.Outcome out = refunds.pgCancel(req.id(), req.pgTid(), req.amount(), "관리자 환불 다시");
         tx.executeWithoutResult(st -> cancels.syncPayStatus(req.orderNo()));
-        return new RetryResult(ok, ok ? "카드 승인취소가 완료되었습니다." : "이번에도 실패했습니다. 결제사 상태를 확인해 주세요.");
+        return new RetryResult(out == RefundRunner.Outcome.DONE, out == RefundRunner.Outcome.DONE ? "카드 승인취소가 완료되었습니다."
+                : out == RefundRunner.Outcome.CHECKING ? "결제사 응답이 끊겨 결과를 확인하고 있습니다. 몇 분 안에 자동으로 정리되니 다시 누르지 마세요." : "이번에도 실패했습니다. 결제사 상태를 확인해 주세요.");
     }
 
     public void updateMemo(LoginAdmin a, String orderNo, String memo, String ip) {
         a.requireDo("주문");
         actor.run(a.adminId(), ip, () -> {
-            if (mapper.updateAdminMemo(orderNo, blankToNull(memo), a.adminId()) == 0) throw new NotFoundException("주문을 찾을 수 없습니다.");
+            if (mapper.updateAdminMemo(orderNo, trimToNull(memo), a.adminId()) == 0) throw new NotFoundException("주문을 찾을 수 없습니다.");
             admins.insertLog(a.adminId(), "수정", "주문", "주문번호", orderNo, null, ip);
         });
-    }
-
-    private static String blankToNull(String s) {
-        return s == null || s.isBlank() ? null : s.trim();
-    }
-
-    private static AppException bad(String code, String message) {
-        return new AppException(HttpStatus.CONFLICT, code, message);
     }
 }

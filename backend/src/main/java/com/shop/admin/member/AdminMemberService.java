@@ -1,12 +1,10 @@
 package com.shop.admin.member;
 
 import com.shop.admin.AdminActor;
-import com.shop.common.AppException;
 import com.shop.common.NotFoundException;
 import com.shop.config.ShopProperties;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DuplicateKeyException;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
@@ -15,6 +13,9 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+
+import static com.shop.common.AppException.bad;
+import static com.shop.common.AppException.conflict;
 
 /**
  * 관리자 회원·쿠폰 처리. 모두 AdminActor 안에서 (DB 연결에 처리자를 붙여 회원이력·쿠폰이력·고친사람이 관리자로 남음).
@@ -237,13 +238,5 @@ public class AdminMemberService {
         if (r.length() < 2) throw bad("이유를 써 주세요.");
         if (r.length() > 500) throw bad("이유는 500자까지입니다.");
         return r;
-    }
-
-    private static AppException bad(String msg) {
-        return new AppException(HttpStatus.BAD_REQUEST, "VALIDATION", msg);
-    }
-
-    private static AppException conflict(String code, String msg) {
-        return new AppException(HttpStatus.CONFLICT, code, msg);
     }
 }

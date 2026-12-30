@@ -2,20 +2,22 @@ package com.shop.admin.product;
 
 import com.shop.admin.AdminActor;
 import com.shop.admin.AdminMapper;
+import com.shop.common.AfterCommit;
 import com.shop.common.AppException;
 import com.shop.common.ImageStore;
 import com.shop.common.NotFoundException;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.time.LocalDateTime;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+
+import static com.shop.common.AppException.bad;
+import static com.shop.common.AppException.conflict;
+import static com.shop.common.Texts.trimToNull;
 
 /**
  * 관리자 상품 (메뉴 '상품'): 등록·고치기·판매상태·옵션·사진.
@@ -108,12 +110,12 @@ public class AdminProductService {
     }
 
     public void setStatus(long id, String status, String reason, String adminId, String ip) {
-        if (!PRODUCT_STATUS.contains(status)) throw bad("VALIDATION", "판매상태는 판매중·품절·판매중지 중 하나입니다.");
+        if (status == null || !PRODUCT_STATUS.contains(status)) throw bad("VALIDATION", "판매상태는 판매중·품절·판매중지 중 하나입니다.");
         actor.run(adminId, ip, () -> {
             AdminProductMapper.Locked old = lock(id);
             if (old.productStatus().equals(status)) return;
             products.setProductStatus(id, status, adminId);
-            products.insertStatusHistory(id, null, old.productStatus(), status, blank(reason), adminId);
+            products.insertStatusHistory(id, null, old.productStatus(), status, trimToNull(reason), adminId);
             admins.insertLog(adminId, "수정", MENU, "상품", old.productCode() + ":" + status, 1, ip);
         });
     }
@@ -138,12 +140,12 @@ public class AdminProductService {
     }
 
     public void updateOption(long id, int seq, OptionUpdate u, String adminId, String ip) {
-        if (u == null || !OPTION_STATUS.contains(u.optionStatus())) throw bad("VALIDATION", "옵션 판매상태는 판매중·품절·숨김 중 하나입니다.");
+        if (u == null || u.optionStatus() == null || !OPTION_STATUS.contains(u.optionStatus())) throw bad("VALIDATION", "옵션 판매상태는 판매중·품절·숨김 중 하나입니다.");
         if (u.sortOrder() == null || u.addPrice() == null || u.purchaseCost() == null || u.safetyStock() == null
                 || u.sortOrder() < 0 || u.addPrice() < 0 || u.purchaseCost() < 0 || u.safetyStock() < 0) {
             throw bad("VALIDATION", "표시순서·추가금·원가·안전재고는 0 이상으로 넣어 주세요.");
         }
-        String notice = blank(u.delayNotice());
+        String notice = trimToNull(u.delayNotice());
         if (notice != null && notice.length() > 300) throw bad("VALIDATION", "지연 안내는 300자까지입니다.");
         actor.run(adminId, ip, () -> {
             AdminProductMapper.Locked p = lock(id);
@@ -153,7 +155,7 @@ public class AdminProductService {
                     .addPrice(u.addPrice()).purchaseCost(u.purchaseCost()).safetyStock(u.safetyStock())
                     .expectedShipDate(u.expectedShipDate()).delayNotice(notice).build(), adminId);
             if (!old.optionStatus().equals(u.optionStatus())) {
-                products.insertStatusHistory(id, seq, old.optionStatus(), u.optionStatus(), blank(u.reason()), adminId);
+                products.insertStatusHistory(id, seq, old.optionStatus(), u.optionStatus(), trimToNull(u.reason()), adminId);
             }
             admins.insertLog(adminId, "수정", MENU, "상품옵션", p.productCode() + ":" + seq, 1, ip);
         });
@@ -161,10 +163,10 @@ public class AdminProductService {
 
     /** 사진 올리기: 대표면 있던 대표의 파일을 바꿈(없으면 새로), 나머지는 새 행 */
     public void uploadImage(long id, String type, String color, String alt, MultipartFile file, String adminId, String ip) {
-        if (!IMAGE_TYPES.contains(type)) throw bad("VALIDATION", "사진 종류는 대표·추가·컬러·상세 중 하나입니다.");
-        String c = blank(color);
+        if (type == null || !IMAGE_TYPES.contains(type)) throw bad("VALIDATION", "사진 종류는 대표·추가·컬러·상세 중 하나입니다.");
+        String c = trimToNull(color);
         if ("컬러".equals(type) && c == null) throw bad("VALIDATION", "컬러 사진은 색상을 골라 주세요.");
-        String a = blank(alt);
+        String a = trimToNull(alt);
         if (a != null && a.length() > 200) throw bad("VALIDATION", "사진 설명은 200자까지입니다.");
         ImageStore store = photos.store();
         String url = ProductPhotos.URL_PREFIX + store.save(file);
@@ -174,7 +176,7 @@ public class AdminProductService {
                 AdminProductMapper.Image main = "대표".equals(type) ? products.findMainImage(id) : null;
                 if (main != null) {
                     products.updateImageUrl(id, main.imageSeq(), url, adminId);
-                    afterCommit(() -> store.remove(main.imageUrl()));
+                    AfterCommit.run(() -> store.remove(main.imageUrl()));
                 } else {
                     products.insertImage(id, products.nextImageSeq(id), type, c, url, a, adminId);
                 }
@@ -195,10 +197,10 @@ public class AdminProductService {
             AdminProductMapper.Locked p = lock(id);
             AdminProductMapper.Image img = products.findImage(id, seq);
             if (img == null) throw new NotFoundException("사진을 찾을 수 없습니다.");
-            String color = blank(u.colorName());
+            String color = trimToNull(u.colorName());
             if ("컬러".equals(img.imageType()) && color == null) throw bad("VALIDATION", "컬러 사진은 색상을 골라 주세요.");
             if ("대표".equals(img.imageType()) && !u.display()) throw bad("VALIDATION", "대표 사진은 숨길 수 없습니다.");
-            products.updateImage(id, seq, color, blank(u.altText()), u.sortOrder(), u.display() ? "Y" : "N", adminId);
+            products.updateImage(id, seq, color, trimToNull(u.altText()), u.sortOrder(), u.display() ? "Y" : "N", adminId);
             admins.insertLog(adminId, "수정", MENU, "상품사진", p.productCode() + ":" + seq, 1, ip);
         });
     }
@@ -210,7 +212,7 @@ public class AdminProductService {
             AdminProductMapper.Image img = products.findImage(id, seq);
             if (img == null) throw new NotFoundException("사진을 찾을 수 없습니다.");
             products.deleteImage(id, seq);   // 판매중 상품의 대표면 DB가 막음 (-20421)
-            afterCommit(() -> store.remove(img.imageUrl()));
+            AfterCommit.run(() -> store.remove(img.imageUrl()));
             admins.insertLog(adminId, "수정", MENU, "상품사진", p.productCode() + ":" + seq + ":삭제", 1, ip);
         });
     }
@@ -224,26 +226,4 @@ public class AdminProductService {
     private static void checkPrice(ProductForm f) {
         if (f.salePrice() > f.originalPrice()) throw bad("PRICE", "판매가는 정가보다 클 수 없습니다.");
     }
-
-    private static void afterCommit(Runnable r) {
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override
-            public void afterCommit() {
-                r.run();
-            }
-        });
-    }
-
-    static String blank(String s) {
-        return s == null || s.isBlank() ? null : s.trim();
-    }
-
-    static AppException bad(String code, String msg) {
-        return new AppException(HttpStatus.BAD_REQUEST, code, msg);
-    }
-
-    static AppException conflict(String code, String msg) {
-        return new AppException(HttpStatus.CONFLICT, code, msg);
-    }
-
 }

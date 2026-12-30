@@ -68,7 +68,7 @@ public class ProductImportService {
             if (!g.sameProduct(c)) problems.add(new Problem(line, code + ": 같은 상품코드인데 상품 칸(상품명·가격 등)이 첫 줄(" + g.line + "줄)과 다릅니다."));
             try {
                 g.options.add(new ProductForm.OptionForm(nz(c.get("옵션코드")), nz(c.get("색상")), nz(c.get("사이즈")),
-                        c.num("옵션추가금", 0), c.num("원가", 0), (int) c.num("안전재고", 0)));
+                        c.num("옵션추가금", 0), c.num("원가", 0), c.count("안전재고")));
             } catch (IllegalArgumentException e) {
                 problems.add(new Problem(line, e.getMessage()));
             }
@@ -189,6 +189,13 @@ public class ProductImportService {
         long num(String name, long dflt) {
             Long v = num(name, (Long) dflt);
             return v == null ? dflt : v;
+        }
+
+        /** 0~10억 개. (int)로 바로 바꾸면 큰 수가 엉뚱한 값(음수 등)으로 바뀌어 들어감 */
+        int count(String name) {
+            long v = num(name, 0);
+            if (v < 0 || v > 1_000_000_000) throw new IllegalArgumentException(name + " 칸의 수가 너무 크거나 작습니다 (" + v + ").");
+            return (int) v;
         }
     }
 

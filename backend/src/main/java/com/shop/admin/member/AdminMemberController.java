@@ -1,10 +1,12 @@
 package com.shop.admin.member;
 
-import com.shop.admin.StepUp;
 import com.shop.admin.AdminMapper;
 import com.shop.admin.LoginAdmin;
+import com.shop.admin.StepUp;
 import com.shop.common.ClientInfo;
 import com.shop.common.NotFoundException;
+import com.shop.common.Page;
+import com.shop.common.Paging;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -30,9 +32,6 @@ public class AdminMemberController {
     private final AdminMemberService service;
     private final AdminMapper admins;
 
-    public record Page<T>(List<T> rows, int total, int page, int size) {
-    }
-
     // ── 회원 ──
 
     @GetMapping("/members")
@@ -42,7 +41,7 @@ public class AdminMemberController {
         a.requireView(MENU);
         var f = new AdminMemberMapper.Filter(q.isBlank() ? null : q.trim(),
                 List.of("정상", "휴면", "정지", "탈퇴", "잠김").contains(status) ? status : null, gradeId);
-        int p = Math.max(1, page);
+        int p = Paging.no(page);
         var rows = mapper.findMembers(f, (p - 1) * PAGE_SIZE, PAGE_SIZE);
         admins.insertLog(a.adminId(), "조회", MENU, "회원목록", q.isBlank() ? (status.isBlank() ? "전체" : status) : "찾기", rows.size(), ClientInfo.ip(http));
         return new Page<>(rows, mapper.countMembers(f), p, PAGE_SIZE);
@@ -115,7 +114,7 @@ public class AdminMemberController {
                                                      @RequestParam(defaultValue = "1") int page) {
         a.requireView(MENU);
         String s = List.of("준비중", "발급중", "발급중지", "종료").contains(status) ? status : null;
-        int p = Math.max(1, page);
+        int p = Paging.no(page);
         return new Page<>(mapper.findCoupons(s, (p - 1) * PAGE_SIZE, PAGE_SIZE), mapper.countCoupons(s), p, PAGE_SIZE);
     }
 

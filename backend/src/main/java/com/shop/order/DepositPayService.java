@@ -2,6 +2,8 @@ package com.shop.order;
 
 import com.shop.common.AppException;
 import com.shop.common.NotFoundException;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -10,8 +12,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.ObjectMapper;
 
-import javax.crypto.Mac;
-import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.LocalDateTime;
@@ -19,6 +19,9 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+
+import static com.shop.common.AppException.bad;
+import static com.shop.common.Texts.trimToNull;
 
 /**
  * 입금으로 내는 결제: 가상계좌 · 무통장입금.
@@ -36,12 +39,16 @@ import java.util.UUID;
 public class DepositPayService {
 
     public static final Set<String> METHODS = Set.of("가상계좌", "무통장입금");
+    /** 더 많이 입금된 알림의 실패 이유 앞부분 (DepositMapper.xml의 overpaid 조건과 같은 글자) */
+    static final String OVER = "입금 초과";
     public static final String VBANK_DEPOSIT = "VBANK_DEPOSIT";
 
     private final OrderMapper orders;
     private final DepositMapper deposits;
     private final PaymentService payments;
     private final PgClient pg;
+    private final VirtualAccounts virtualAccounts;
+    private final com.shop.inquiry.InquiryMapper inquiries;
     private final TransactionTemplate tx;
     private final ObjectMapper json;
 
@@ -72,7 +79,7 @@ public class DepositPayService {
         }
         String depositor = req.depositorName() == null ? "" : req.depositorName().trim();
         if (depositor.isEmpty() || depositor.length() > 50) throw bad("입금자 이름을 50자 안으로 적어 주세요.");
-        String receiptType = blankToNull(req.receiptType());
+        String receiptType = trimToNull(req.receiptType());
         String receiptNo = req.receiptNo() == null ? "" : req.receiptNo().replaceAll("\\D", "");
         if (receiptType != null) {
             if (!Set.of("소득공제", "지출증빙").contains(receiptType)) throw bad("현금영수증 종류를 확인해 주세요.");
@@ -102,7 +109,7 @@ public class DepositPayService {
                     .idempotencyKey(req.idempotencyKey()).payMethod(req.method()).amount(s.finalAmount()).ip(ip).depositorName(depositor);
             if ("가상계좌".equals(req.method())) {
                 // 가짜 PG라 트랜잭션 안에서 부름. 실제 PG면 발급만 되고 저장이 실패해도 그 계좌는 기한이 지나면 없어짐
-                PgClient.VirtualAccount va = pg.issueVirtualAccount(orderNo, s.finalAmount(), req.bankCode());
+                PgClient.VirtualAccount va = pg.issueVirtualAccount(req.idempotencyKey(), orderNo, s.finalAmount(), req.bankCode());
                 d.pgProvider(pg.provider()).pgTid(va.pgTid()).depositBankCode(req.bankCode()).depositAccountNo(va.accountNo());
             } else {
                 DepositMapper.ShopAccount acct = deposits.findShopAccount();
@@ -122,7 +129,7 @@ public class DepositPayService {
     public void changeMethod(Owner owner, String orderNo) {
         tx.executeWithoutResult(st -> {
             OrderMapper.PayState s = ownedLocked(owner, orderNo);
-            if (deposits.failWaiting(s.paymentId(), "결제수단 변경") == 0) {
+            if (virtualAccounts.close(s.paymentId(), "결제수단 변경") == 0) {
                 throw new AppException(HttpStatus.CONFLICT, "PAY_NOT_WAITING", "입금을 기다리는 결제가 없습니다.");
             }
         });
@@ -147,7 +154,7 @@ public class DepositPayService {
         } catch (RuntimeException e) {
             throw bad("알림 형식이 맞지 않습니다.");
         }
-        if (ev.eventId() == null || ev.eventId().isBlank() || ev.type() == null || ev.type().isBlank()) throw bad("알림번호·종류가 없습니다.");
+        if (ev == null || ev.eventId() == null || ev.eventId().isBlank() || ev.type() == null || ev.type().isBlank()) throw bad("알림번호·종류가 없습니다.");
         boolean valid = !webhookSecret.isBlank() && signature != null && MessageDigest.isEqual(sign(body).getBytes(StandardCharsets.UTF_8), signature.trim().getBytes(StandardCharsets.UTF_8));
 
         // ① 받은 그대로 남김 (서명이 틀리면 바로 '무시')
@@ -161,6 +168,8 @@ public class DepositPayService {
         // ② 처리 (같은 알림이 다시 오면: 끝난 것은 그대로, 실패한 것은 다시)
         String[] error = new String[1];
         Long[] detailId = new Long[1];
+        String[] overNote = new String[1];   // 더 많이 입금됨 → 관리자에게 보낼 문의 내용
+        OrderMapper.PayState[] overOrder = new OrderMapper.PayState[1];
         Handled h;
         try {
             h = tx.execute(st -> {
@@ -191,6 +200,13 @@ public class DepositPayService {
                     error[0] = "입금액(" + amount + ")이 결제금액(" + d.amount() + ")보다 적음";
                     return null;
                 }
+                if (amount > d.amount()) {   // 금액이 같을 때만 결제완료. 많으면 사람이 확인하고 돌려줌
+                    error[0] = OVER + ": 입금액(" + amount + ")이 결제금액(" + d.amount() + ")보다 많음 — 들어온 돈은 관리자가 돌려줘야 함";
+                    overNote[0] = String.format("[자동 접수] 가상계좌에 결제 금액보다 많이 입금되었습니다. 결제 금액 %,d원 / 입금액 %,d원 / 차액 %,d원. "
+                            + "결제완료로 처리하지 않았으니 확인 후 고객에게 안내해 주세요.", d.amount(), amount, amount - d.amount());
+                    overOrder[0] = s;
+                    return null;
+                }
                 deposits.approveVbank(d.paymentDetailId(), amount);
                 payments.complete(s);
                 deposits.webhookDone(w.webhookEventId(), d.paymentDetailId(), "처리완료");
@@ -206,6 +222,12 @@ public class DepositPayService {
         tx.executeWithoutResult(st -> {
             DepositMapper.Webhook w = deposits.findWebhook(provider, ev.eventId());
             deposits.webhookFailed(w.webhookEventId(), detailId[0], error[0]);
+            if (overNote[0] != null && Boolean.TRUE.equals(fresh)) {   // 같은 알림이 다시 와도 문의는 한 번만
+                OrderMapper.PayState o = overOrder[0];
+                var row = new com.shop.inquiry.InquiryMapper.NewRow("주문", o.orderNo(), null, "Y", overNote[0]);
+                if (o.memberId() != null) inquiries.insert(o.memberId(), row, "SYSTEM");
+                else inquiries.insertGuest(o.guestId(), row);
+            }
         });
         log.warn("PG 웹훅 실패로 남김 event={} fresh={} reason={}", ev.eventId(), fresh, error[0]);
         return new Handled(WebhookResult.FAILED, error[0]);
@@ -213,6 +235,7 @@ public class DepositPayService {
 
     /** 가짜 PG: 고객이 가상계좌로 입금한 것처럼 PG 웹훅을 만들어 보냄 (실제 돈 없음) */
     public Handled fakeDeposit(Owner owner, String orderNo) {
+        if (!pg.test()) throw new NotFoundException("없는 기능입니다.");   // 진짜 결제사면 돈 없이 결제완료가 되므로 막음
         DepositMapper.Waiting w = tx.execute(st -> {
             OrderMapper.PayState s = ownedLocked(owner, orderNo);
             DepositMapper.Waiting x = deposits.findWaiting(s.paymentId());
@@ -250,13 +273,5 @@ public class DepositPayService {
         OrderMapper.PayState s = orders.lockPayment(orderNo);
         if (s == null || !owner.owns(s.memberId(), s.guestId())) throw new NotFoundException("주문을 찾을 수 없습니다.");
         return s;
-    }
-
-    private static AppException bad(String message) {
-        return new AppException(HttpStatus.BAD_REQUEST, "VALIDATION", message);
-    }
-
-    private static String blankToNull(String s) {
-        return s == null || s.isBlank() ? null : s.trim();
     }
 }

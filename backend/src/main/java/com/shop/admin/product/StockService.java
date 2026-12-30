@@ -5,6 +5,7 @@ import com.shop.admin.AdminMapper;
 import com.shop.common.NotFoundException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
@@ -15,9 +16,9 @@ import java.util.List;
 import java.util.Set;
 import java.util.function.Function;
 
-import static com.shop.admin.product.AdminProductService.bad;
-import static com.shop.admin.product.AdminProductService.blank;
-import static com.shop.admin.product.AdminProductService.conflict;
+import static com.shop.common.AppException.bad;
+import static com.shop.common.AppException.conflict;
+import static com.shop.common.Texts.trimToNull;
 
 /**
  * 관리자 재고 (메뉴 '상품'). 판매 재고는 상품이력 재고 행으로만 바뀌고 DB가 옵션 재고를 맞춤.
@@ -55,9 +56,9 @@ public class StockService {
     }
 
     public long createReceipt(ReceiptReq req, String adminId, String ip) {
-        String supplier = req == null ? null : blank(req.supplierName());
+        String supplier = req == null ? null : trimToNull(req.supplierName());
         if (supplier == null || supplier.length() > 100) throw bad("VALIDATION", "공급처를 100자까지 입력해 주세요.");
-        String memo = blank(req.memo());
+        String memo = trimToNull(req.memo());
         if (memo != null && memo.length() > 500) throw bad("VALIDATION", "메모는 500자까지입니다.");
         List<ReceiptLineReq> lines = req.lines() == null ? List.of() : req.lines();
         if (lines.isEmpty()) throw bad("VALIDATION", "들어올 옵션을 하나 이상 넣어 주세요.");
@@ -102,8 +103,8 @@ public class StockService {
         int arrived = req.arrivedQty();
         int defective = req.defectiveQty() == null ? 0 : req.defectiveQty();
         if (defective < 0 || defective > arrived) throw bad("VALIDATION", "불량 수량은 0부터 도착 수량까지입니다.");
-        String memo = blank(req.memo());
-        String defectReason = blank(req.defectReason());
+        String memo = trimToNull(req.memo());
+        String defectReason = trimToNull(req.defectReason());
         if (defective > 0 && defectReason == null) throw bad("DEFECT_REASON", "불량 내용을 적어 주세요 (비판매재고에 남음).");
         if ((memo != null && memo.length() > 500) || (defectReason != null && defectReason.length() > 500)) throw bad("VALIDATION", "메모·불량 내용은 500자까지입니다.");
         actor.run(adminId, ip, () -> {
@@ -229,7 +230,7 @@ public class StockService {
     }
 
     public long createStocktake(String memo, String adminId, String ip) {
-        String m = blank(memo);
+        String m = trimToNull(memo);
         if (m != null && m.length() > 500) throw bad("VALIDATION", "메모는 500자까지입니다.");
         return withNewNo("stocktake", "S-", no -> actor.run(adminId, ip, () -> {
             StockMapper.NewStocktake s = StockMapper.NewStocktake.builder().stocktakeNo(no).memo(m).by(adminId).build();
@@ -327,13 +328,13 @@ public class StockService {
     }
 
     private static String reason(String s) {
-        String r = blank(s);
+        String r = trimToNull(s);
         if (r == null) throw bad("REASON", "이유를 적어 주세요.");
         if (r.length() > 500) throw bad("VALIDATION", "이유는 500자까지입니다.");
         return r;
     }
 
-    /** 번호 = 접두어 + 날짜 + 일련 (R-20261208-001). 동시에 같은 번호가 나오면 한 번 더 */
+    /** 번호 = 접두어 + 날짜 + 일련 (R-20261208-001). 동시에 같은 번호가 나오거나 부딪히면 다시 (4번까지) */
     private <T> T withNewNo(String table, String prefix, Function<String, T> work) {
         String p = prefix + LocalDate.now().format(DAY) + "-";
         for (int attempt = 0; ; attempt++) {
@@ -341,8 +342,8 @@ public class StockService {
             int n = last == null ? 1 : Integer.parseInt(last.substring(p.length())) + 1;
             try {
                 return work.apply(p + String.format("%03d", n));
-            } catch (DuplicateKeyException e) {
-                if (attempt >= 2) throw e;
+            } catch (DuplicateKeyException | PessimisticLockingFailureException e) {   // 교착도 롤백됐으니 다시
+                if (attempt >= 4) throw e;
             }
         }
     }

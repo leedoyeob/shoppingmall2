@@ -5,6 +5,8 @@ import com.shop.admin.LoginAdmin;
 import com.shop.common.ClientInfo;
 import com.shop.common.ImageStore;
 import com.shop.common.NotFoundException;
+import com.shop.common.Page;
+import com.shop.common.Paging;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -21,6 +23,8 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 
+import static com.shop.common.Texts.trimToNull;
+
 /** 관리자 상품·재고 (메뉴 '상품': 목록·상세는 조회, 바꾸는 일은 처리 권한) */
 @RestController
 @RequiredArgsConstructor
@@ -36,15 +40,8 @@ public class AdminProductController {
     private final AdminMapper admins;
     private final ProductPhotos photos;
 
-    public record Page<T>(List<T> rows, int total, int page, int size) {
-    }
-
-    private static String q(String s) {
-        return s == null || s.isBlank() ? null : s.trim();
-    }
-
     private static int off(int page) {
-        return (Math.max(1, page) - 1) * PAGE;
+        return Paging.offset(page, PAGE);
     }
 
     // ── 상품 ──
@@ -55,10 +52,10 @@ public class AdminProductController {
                                                     @RequestParam(defaultValue = "") String saleType, @RequestParam(defaultValue = "false") boolean low,
                                                     @RequestParam(defaultValue = "1") int page, HttpServletRequest http) {
         a.requireView(MENU);
-        var f = new AdminProductMapper.Filter(q(q), categoryId, q(status), q(saleType), low);
+        var f = new AdminProductMapper.Filter(trimToNull(q), categoryId, trimToNull(status), trimToNull(saleType), low);
         var rows = products.findProducts(f, off(page), PAGE);
         admins.insertLog(a.adminId(), "조회", MENU, "상품목록", status.isBlank() ? "전체" : status, rows.size(), ClientInfo.ip(http));
-        return new Page<>(rows, products.countProducts(f), Math.max(1, page), PAGE);
+        return new Page<>(rows, products.countProducts(f), Paging.no(page), PAGE);
     }
 
     @GetMapping("/api/admin/categories")
@@ -151,7 +148,7 @@ public class AdminProductController {
     public Page<StockMapper.StockRow> stockList(@AuthenticationPrincipal LoginAdmin a, @RequestParam(defaultValue = "") String q,
                                                 @RequestParam(defaultValue = "false") boolean low, @RequestParam(defaultValue = "1") int page) {
         a.requireView(MENU);
-        return new Page<>(stock.findStock(q(q), low, off(page), PAGE), stock.countStock(q(q), low), Math.max(1, page), PAGE);
+        return new Page<>(stock.findStock(trimToNull(q), low, off(page), PAGE), stock.countStock(trimToNull(q), low), Paging.no(page), PAGE);
     }
 
     public record Moves(StockMapper.StockRow option, Page<StockMapper.Move> moves) {
@@ -162,7 +159,7 @@ public class AdminProductController {
         a.requireView(MENU);
         StockMapper.StockRow o = stock.findStockOne(id, seq);
         if (o == null) throw new NotFoundException("옵션을 찾을 수 없습니다.");
-        return new Moves(o, new Page<>(stock.findMoves(id, seq, off(page), PAGE), stock.countMoves(id, seq), Math.max(1, page), PAGE));
+        return new Moves(o, new Page<>(stock.findMoves(id, seq, off(page), PAGE), stock.countMoves(id, seq), Paging.no(page), PAGE));
     }
 
     // ── 입고 ──
@@ -171,7 +168,7 @@ public class AdminProductController {
     public Page<StockMapper.ReceiptRow> receipts(@AuthenticationPrincipal LoginAdmin a, @RequestParam(defaultValue = "") String status,
                                                  @RequestParam(defaultValue = "1") int page) {
         a.requireView(MENU);
-        return new Page<>(stock.findReceipts(q(status), off(page), PAGE), stock.countReceipts(q(status)), Math.max(1, page), PAGE);
+        return new Page<>(stock.findReceipts(trimToNull(status), off(page), PAGE), stock.countReceipts(trimToNull(status)), Paging.no(page), PAGE);
     }
 
     @GetMapping("/api/admin/receipts/{id}")
@@ -222,7 +219,7 @@ public class AdminProductController {
     public Page<StockMapper.NonsaleRow> nonsale(@AuthenticationPrincipal LoginAdmin a, @RequestParam(defaultValue = "true") boolean open,
                                                 @RequestParam(defaultValue = "") String q, @RequestParam(defaultValue = "1") int page) {
         a.requireView(MENU);
-        return new Page<>(stock.findNonsale(open, q(q), off(page), PAGE), stock.countNonsale(open, q(q)), Math.max(1, page), PAGE);
+        return new Page<>(stock.findNonsale(open, trimToNull(q), off(page), PAGE), stock.countNonsale(open, trimToNull(q)), Paging.no(page), PAGE);
     }
 
     @GetMapping("/api/admin/nonsale/{id}/history")
@@ -250,7 +247,7 @@ public class AdminProductController {
     @GetMapping("/api/admin/stocktakes")
     public Page<StockMapper.StocktakeRow> stocktakes(@AuthenticationPrincipal LoginAdmin a, @RequestParam(defaultValue = "1") int page) {
         a.requireView(MENU);
-        return new Page<>(stock.findStocktakes(off(page), PAGE), stock.countStocktakes(), Math.max(1, page), PAGE);
+        return new Page<>(stock.findStocktakes(off(page), PAGE), stock.countStocktakes(), Paging.no(page), PAGE);
     }
 
     @GetMapping("/api/admin/stocktakes/{id}")

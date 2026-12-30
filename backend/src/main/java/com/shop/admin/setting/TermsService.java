@@ -3,10 +3,8 @@ package com.shop.admin.setting;
 import com.shop.admin.AdminActor;
 import com.shop.admin.AdminMapper;
 import com.shop.admin.LoginAdmin;
-import com.shop.common.AppException;
 import com.shop.common.NotFoundException;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -15,6 +13,8 @@ import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+
+import static com.shop.common.AppException.bad;
 
 /**
  * 약관 (메뉴 '회원', 2026-12-17). 고칠 때마다 새 버전: 작성중 → 시행예정(시행일 전, 고객에게 미리 보임) → 시행중 → 종료.
@@ -185,9 +185,5 @@ public class TermsService {
         if (d.isBefore(LocalDate.now())) throw bad("TERMS_DATE", "시행일은 오늘 이후로 골라 주세요.");
         if (d.isAfter(LocalDate.now().plusYears(1))) throw bad("TERMS_DATE", "시행일은 1년 안으로 골라 주세요.");
         return d.atStartOfDay();
-    }
-
-    private static AppException bad(String code, String message) {
-        return new AppException(HttpStatus.BAD_REQUEST, code, message);
     }
 }

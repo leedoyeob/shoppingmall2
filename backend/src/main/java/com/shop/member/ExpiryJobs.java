@@ -1,8 +1,8 @@
 package com.shop.member;
 
 import com.shop.admin.AdminMapper;
+import com.shop.common.ScheduledJob;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -14,10 +14,9 @@ import org.springframework.transaction.support.TransactionTemplate;
  * 3) 정지 해제 — 정지 끝일시가 지남 → 정상 (회원기록 '상태변경', 이유 '정지 기간 끝')
  * 조회 화면은 원래도 날짜로 거르지만, 상태 칸과 이력이 실제와 맞도록 바꿔 둠. 한 단계가 실패해도 다음 단계는 함.
  */
-@Slf4j
 @Component
 @RequiredArgsConstructor
-public class ExpiryJobs {
+public class ExpiryJobs extends ScheduledJob {
 
     private final ExpiryJobMapper mapper;
     private final AdminMapper admins;
@@ -35,23 +34,17 @@ public class ExpiryJobs {
     }
 
     public Run runOnce() {
-        int coupons = step("쿠폰 만료", mapper::expireMemberCoupons);
-        int issues = step("쿠폰 발급 종료", mapper::endCouponIssue);
-        int suspensions = step("정지 해제", mapper::releaseSuspensions);
+        int coupons = inTx("쿠폰 만료", mapper::expireMemberCoupons);
+        int issues = inTx("쿠폰 발급 종료", mapper::endCouponIssue);
+        int suspensions = inTx("정지 해제", mapper::releaseSuspensions);
         return new Run(coupons, issues, suspensions);
     }
 
     /** 한 트랜잭션: 처리자 칸(@admin_id)을 비워 이력의 '누가'가 시스템이 되게 */
-    private int step(String name, java.util.function.IntSupplier work) {
-        try {
-            Integer n = tx.execute(s -> {
-                admins.clearActor();
-                return work.getAsInt();
-            });
-            return n == null ? 0 : n;
-        } catch (RuntimeException e) {
-            log.error("기한 정리 실패: {}", name, e);
-            return 0;
-        }
+    private int inTx(String name, java.util.function.IntSupplier work) {
+        return count("기한 정리: " + name, () -> tx.execute(s -> {
+            admins.clearActor();
+            return work.getAsInt();
+        }));
     }
 }

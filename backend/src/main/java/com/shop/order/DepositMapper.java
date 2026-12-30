@@ -80,8 +80,12 @@ public interface DepositMapper {
 
     /** 주문 상세 화면: 입금할 곳 (입금 대기일 때만 행이 있음) */
     record DepositInfo(String payMethod, String bankName, String accountNo, String holder, String depositorName, long amount,
-                       LocalDateTime dueAt) {
+                       LocalDateTime dueAt,
+                       /** 결제 금액보다 많이 입금돼 관리자가 확인하는 중 (또 입금하거나 다른 수단으로 결제하지 않게) */
+                       boolean overpaid) {
     }
+
+    boolean isOverpaid(@Param("paymentId") long paymentId);
 
     DepositInfo findDepositInfo(@Param("orderNo") String orderNo);
 

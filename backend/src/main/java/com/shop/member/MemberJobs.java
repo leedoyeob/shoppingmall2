@@ -1,7 +1,7 @@
 package com.shop.member;
 
+import com.shop.common.ScheduledJob;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -16,10 +16,9 @@ import org.springframework.transaction.support.TransactionTemplate;
  *    비회원(파기예정일) · 끝난 주문(5년, 주문마다) · 택배 기사 연락처(90일) · 주문 없는 알림(12개월).
  * 한 단계가 실패해도 다음 단계는 함.
  */
-@Slf4j
 @Component
 @RequiredArgsConstructor
-public class MemberJobs {
+public class MemberJobs extends ScheduledJob {
 
     private final MemberJobMapper mapper;
     private final TransactionTemplate tx;
@@ -44,12 +43,12 @@ public class MemberJobs {
     }
 
     public Run runOnce() {
-        int dormant = step("휴면 전환", () -> tx.execute(s -> {
+        int dormant = count("회원 작업: 휴면 전환", () -> tx.execute(s -> {
             int n = mapper.countDormantTargets();
             if (n > 0) mapper.callDormant();
             return n;
         }));
-        int members = step("탈퇴 회원 파기", () -> {
+        int members = count("회원 작업: 탈퇴 회원 파기", () -> {
             int n = 0;
             for (long id : mapper.memberPurgeTargets(500)) {
                 Integer done = tx.execute(s -> {
@@ -61,7 +60,7 @@ public class MemberJobs {
             }
             return n;
         });
-        int points = step("적립금 소멸", () -> {
+        int points = count("회원 작업: 적립금 소멸", () -> {
             int n = 0;
             for (long id : mapper.expiredPointMembers(500)) {
                 Integer done = tx.execute(s -> expirePoints(id));
@@ -69,8 +68,8 @@ public class MemberJobs {
             }
             return n;
         });
-        int guests = step("비회원 파기", () -> tx.execute(s -> mapper.purgeGuests()));
-        int orders = step("주문 파기", () -> {
+        int guests = count("회원 작업: 비회원 파기", () -> tx.execute(s -> mapper.purgeGuests()));
+        int orders = count("회원 작업: 주문 파기", () -> {
             int n = 0;
             for (String no : mapper.orderPurgeTargets(orderPrivacyYears, 500)) {
                 Integer done = tx.execute(s -> {
@@ -82,13 +81,12 @@ public class MemberJobs {
             }
             return n;
         });
-        step("기사 연락처·알림 파기", () -> tx.execute(s -> {
+        step("회원 작업: 기사 연락처·알림 파기", () -> tx.executeWithoutResult(s -> {
             mapper.purgeCourier(courierPurgeDays);
             mapper.purgeNotifications(notificationKeepMonths);
-            return 0;
         }));
         // 등급 갱신 (2026-12-17): 최근 N개월 구매확정 금액 기준 (V_MEMBER_GRADE_BASIS), 바뀐 회원은 회원기록에 등급변경
-        int graded = step("등급 갱신", grades::applyChanges);
+        int graded = count("회원 작업: 등급 갱신", grades::applyChanges);
         return new Run(dormant, members, guests, orders, points, graded);
     }
 
@@ -111,15 +109,5 @@ public class MemberJobs {
             left -= take;
         }
         return 1;
-    }
-
-    private int step(String name, java.util.function.Supplier<Integer> work) {
-        try {
-            Integer n = work.get();
-            return n == null ? 0 : n;
-        } catch (RuntimeException e) {
-            log.error("회원 작업 실패: {}", name, e);
-            return 0;
-        }
     }
 }

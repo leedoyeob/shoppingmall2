@@ -99,6 +99,9 @@ public interface ClaimMapper {
 
     int insertRefund(NewRefund r);
 
+    /** 중복환불방지키 (결제사에 보내는 번호) */
+    String findCancelKey(@Param("id") long paymentCancelId);
+
     int refundDone(@Param("id") long paymentCancelId, @Param("pgCancelTid") String pgCancelTid);
 
     int refundFailed(@Param("id") long paymentCancelId, @Param("reason") String reason);

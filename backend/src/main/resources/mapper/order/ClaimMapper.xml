@@ -115,6 +115,10 @@
                 IF((SELECT X.PAY_METHOD FROM PAYMENT_DETAIL X WHERE X.PAYMENT_DETAIL_ID = #{paymentDetailId}) = '무통장입금', '계좌환불', 'PG취소'), '고객', #{amount}, '요청', #{createdBy}, #{createdBy})
     </insert>
 
+    <select id="findCancelKey" resultType="string">
+        SELECT CANCEL_REQUEST_KEY FROM PAYMENT_CANCEL WHERE PAYMENT_CANCEL_ID = #{id}
+    </select>
+
     <update id="refundDone">
         UPDATE PAYMENT_CANCEL SET CANCEL_STATUS = '완료', CANCELED_AT = NOW(), PG_CANCEL_TID = #{pgCancelTid}, UPDATED_BY = 'SYSTEM'
          WHERE PAYMENT_CANCEL_ID = #{id} AND CANCEL_STATUS IN ('요청', '처리중')

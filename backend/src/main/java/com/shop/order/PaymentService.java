@@ -31,12 +31,13 @@ public class PaymentService {
 
     private final OrderMapper orders;
     private final PgClient pg;
+    private final PgApprovals approvals;
     private final TransactionTemplate tx;
     private final ShopProperties props;
     private final DepositMapper deposits;
 
     public record PayRequest(String cardCompanyCode, int installmentMonths, String idempotencyKey, boolean simulateDecline,
-                             String easyPayProvider) {
+                             String easyPayProvider, String windowToken) {
         boolean easy() {
             return easyPayProvider != null && !easyPayProvider.isBlank();
         }
@@ -45,7 +46,8 @@ public class PaymentService {
     /** 받는 간편결제 (시험 결제: 가짜 PG가 승인) */
     public static final java.util.Set<String> EASY_PAYS = java.util.Set.of("네이버페이", "카카오페이", "토스페이");
 
-    public record PayResult(String orderNo, boolean paid, String message) {
+    /** checking: 결제사 결과를 확인하는 중 (새로 결제하지 말고 기다림) */
+    public record PayResult(String orderNo, boolean paid, boolean checking, String message) {
     }
 
     /** 결제완료 처리 중 재고·적립금이 모자람 (전체 롤백 대상) */
@@ -79,7 +81,7 @@ public class PaymentService {
             if ("결제완료".equals(s.payStatus())) return 0L;
             if ("주문취소".equals(s.orderStatus())) throw new AppException(HttpStatus.CONFLICT, "ORDER_CANCELED", "취소된 주문입니다.");
             if (s.expired()) throw new AppException(HttpStatus.CONFLICT, "PAY_EXPIRED", "결제기한이 지났습니다. 다시 주문해 주세요.");
-            if (s.pendingCount() > 0) throw new AppException(HttpStatus.CONFLICT, "PAY_PENDING", "결제를 확인하고 있습니다. 잠시 뒤 주문내역을 확인해 주세요.");
+            if (s.pendingCount() > 0) throw new AppException(HttpStatus.CONFLICT, PgApprovals.CHECKING, PgApprovals.CHECKING_MESSAGE);
             if (deposits.countWaiting(s.paymentId()) > 0) {
                 throw new AppException(HttpStatus.CONFLICT, "PAY_WAITING", "입금을 기다리는 결제(가상계좌·무통장)가 있습니다. 카드로 내려면 먼저 '결제수단 바꾸기'를 눌러 주세요.");
             }
@@ -93,28 +95,29 @@ public class PaymentService {
             return d.getPaymentDetailId();
         });
         if (detailId == null || detailId <= 0) {
-            return result(owner, orderNo);
+            return result(owner, orderNo, req.idempotencyKey());
         }
 
         // ②
         long amount = tx.execute(st -> orders.lockPayment(orderNo).finalAmount());
-        PgClient.Approval ok;
-        try {
-            ok = pg.approve(orderNo, amount, req.easy() ? null : req.cardCompanyCode(), req.installmentMonths(), req.simulateDecline());
-        } catch (PgClient.Declined e) {
-            tx.executeWithoutResult(st -> orders.failDetail(detailId, e.failType(), e.getMessage(), e.pgTid(), e.resultCode()));
-            throw new AppException(HttpStatus.CONFLICT, "PAY_DECLINED", e.getMessage());
-        } catch (RuntimeException e) {
-            log.error("PG 승인 오류 order={}", orderNo, e);
-            tx.executeWithoutResult(st -> orders.failDetail(detailId, "PG오류", "결제대행사 응답 오류", null, null));
-            throw new AppException(HttpStatus.BAD_GATEWAY, "PAY_PG_ERROR", "결제대행사와 연결하지 못했습니다. 잠시 뒤 다시 시도해 주세요.");
-        }
+        PgClient.Approval ok = approvals.approve(detailId, new PgClient.ApproveRequest(req.idempotencyKey(), orderNo, amount,
+                req.easy() ? null : req.cardCompanyCode(), req.installmentMonths(), req.simulateDecline(), req.windowToken()));
+        finish(orderNo, detailId, req.idempotencyKey(), ok);
+        return result(owner, orderNo, req.idempotencyKey());
+    }
 
-        // ③
+    /**
+     * ③ 승인된 결제를 기록하고 결제완료까지. 안 되면 ④ 돌려주고 AppException. PgRecovery(늦게 확인한 승인)도 부름.
+     * 둘이 겹쳐도 한 번만: 이미 승인으로 적혔으면 그대로 둠, 이미 실패로 적혔으면 돌려줌
+     */
+    void finish(String orderNo, long detailId, String key, PgClient.Approval ok) {
         try {
             tx.executeWithoutResult(st -> {
                 OrderMapper.PayState s = orders.lockPayment(orderNo);
-                orders.approveDetail(detailId, ok.approvalNo(), ok.pgTid(), ok.maskedCardNo(), ok.cardType(), ok.receiptUrl(), ok.resultCode());
+                if (orders.approveDetail(detailId, ok.approvalNo(), ok.pgTid(), ok.maskedCardNo(), ok.cardType(), ok.receiptUrl(), ok.resultCode()) == 0) {
+                    if ("승인".equals(orders.findDetailByKey(key).approvalStatus())) return;   // 다른 쪽이 먼저 마침
+                    throw new IllegalStateException("이미 실패로 끝난 결제 " + detailId);
+                }
                 complete(s);
             });
         } catch (RuntimeException e) {
@@ -122,19 +125,22 @@ public class PaymentService {
             boolean stock = e instanceof Shortage sh && sh.stock;
             String reason = e instanceof Shortage ? e.getMessage() : "결제완료 처리 오류";
             log.warn("결제완료 처리 실패 → 승인취소 order={} reason={}", orderNo, reason, e instanceof Shortage ? null : e);
-            tx.executeWithoutResult(st -> {
+            boolean paid = Boolean.TRUE.equals(tx.execute(st -> {
                 orders.lockPayment(orderNo);
+                // 저장은 됐는데 저장 응답만 끊긴 경우: 이미 결제완료이므로 돌려주면 안 됨
+                if ("승인".equals(orders.findDetailByKey(key).approvalStatus())) return true;
                 orders.failDetail(detailId, "시스템오류", "승인 후 처리 실패로 승인취소: " + reason, ok.pgTid(), ok.resultCode());
                 if (stock) {
                     orders.cancelOrder(orderNo, "품절취소");
                     orders.insertOrderHistory(orderNo, "주문접수", "주문취소", "시스템", "결제 중 품절 (" + reason + ")", null);
                 }
-            });
-            pg.cancel(ok.pgTid(), amount, reason);
+                return false;
+            }));
+            if (paid) return;
+            approvals.undo(key, ok, reason);
             throw new AppException(HttpStatus.CONFLICT, stock ? "PAY_SOLD_OUT" : "PAY_FAILED",
                     stock ? reason + " 결제를 취소했고 주문도 취소되었습니다." : "결제를 마치지 못해 승인을 취소했습니다. 다시 시도해 주세요.");
         }
-        return result(owner, orderNo);
     }
 
     /**
@@ -215,9 +221,11 @@ public class PaymentService {
         }
     }
 
-    private PayResult result(Owner owner, String orderNo) {
+    private PayResult result(Owner owner, String orderNo, String key) {
         OrderMapper.OrderHead h = orders.findOrderHead(orderNo, owner.memberId(), owner.guestId());
-        boolean paid = h != null && "결제완료".equals(h.payStatus());
-        return new PayResult(orderNo, paid, paid ? "결제가 완료되었습니다." : "결제가 끝나지 않았습니다.");
+        if (h != null && "결제완료".equals(h.payStatus())) return new PayResult(orderNo, true, false, "결제가 완료되었습니다.");
+        OrderMapper.PayDetail d = orders.findDetailByKey(key);
+        boolean checking = d != null && "승인요청".equals(d.approvalStatus());
+        return new PayResult(orderNo, false, checking, checking ? PgApprovals.CHECKING_MESSAGE : "결제되지 않았습니다. 다시 결제해 주세요.");
     }
 }

@@ -15,6 +15,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import static com.shop.common.AppException.bad;
+import static com.shop.common.AppException.conflict;
+
 /**
  * 관리자 메뉴 '배송' → 배송 문제: 분실·파손·수취인 부재 같은 문제 한 건을 접수해 끝까지 따라감.
  *
@@ -192,13 +195,5 @@ public class DeliveryProblemService {
         String t = s.trim();
         if (t.length() > max) throw bad(label + "은(는) " + max + "자까지 적을 수 있어요.");
         return t;
-    }
-
-    private static AppException bad(String m) {
-        return new AppException(HttpStatus.BAD_REQUEST, "VALIDATION", m);
-    }
-
-    private static AppException conflict(String code, String m) {
-        return new AppException(HttpStatus.CONFLICT, code, m);
     }
 }

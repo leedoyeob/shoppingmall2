@@ -34,12 +34,14 @@ public class PgReconcileService {
 
     private final PgClient pg;
     private final ReconMapper recon;
+    private final PgRecoveryMapper pending;
     private final int graceMinutes;
     private volatile Summary last;
 
-    public PgReconcileService(PgClient pg, ReconMapper recon, @Value("${shop.pg.reconcile-grace-minutes:10}") int graceMinutes) {
+    public PgReconcileService(PgClient pg, ReconMapper recon, PgRecoveryMapper pending, @Value("${shop.pg.reconcile-grace-minutes:10}") int graceMinutes) {
         this.pg = pg;
         this.recon = recon;
+        this.pending = pending;
         this.graceMinutes = Math.max(0, graceMinutes);
     }
 
@@ -117,10 +119,14 @@ public class PgReconcileService {
             c[5]++;
             return;
         }
+        if (t.key() != null && pending.countPending(t.key()) > 0) {   // 결과 확인 중인 결제: PgRecovery가 결제완료로 마저 처리함 (여기서 취소하면 안 됨)
+            c[5]++;
+            return;
+        }
         String what = d == null ? "우리 결제 기록 없음" : "우리 결제상세 " + d.paymentDetailId() + "은 " + d.approvalStatus() + "인데 승인이 살아 있음";
         String order = t.orderNo() == null ? "" : "주문 " + t.orderNo() + " ";
         try {
-            String cancelTid = pg.cancel(t.tid(), left, "대사: 우리 기록 없는 승인 자동 취소");
+            String cancelTid = pg.cancel(new PgClient.CancelRequest(PgApprovals.undoKey(t.key() != null ? t.key() : t.tid()), t.tid(), left, "대사: 우리 기록 없는 승인 자동 취소"));
             if (save(new ReconMapper.NewRecon(null, null, prov, t.at(), "승인", t.tid(), t.approvalNo(), t.amount(), "우리에없음", "처리완료",
                     order + "결제 회사 승인 " + t.amount() + "원 — " + what + ", " + left + "원 승인 자동 취소 (취소번호 " + cancelTid + ")", by))) c[2]++;
         } catch (RuntimeException e) {
@@ -146,7 +152,7 @@ public class PgReconcileService {
                     "정상: " + (ours ? "승인 뒤 우리 처리 실패의 승인취소" : "대사가 한 자동 취소") + " (원 거래 " + t.originalTid() + ")", by))) c[4]++;
             return;
         }
-        if (t.at().isAfter(settled)) {   // 환불 처리 중 (결제 회사 취소 → 우리 기록 사이)
+        if (t.at().isAfter(settled) || t.key() != null && pending.countPending(t.key()) > 0) {   // 환불 처리 중 (결제 회사 취소 → 우리 기록 사이)
             c[5]++;
             return;
         }

@@ -189,7 +189,14 @@ export default function OrderDetailPage({ guest = false }: { guest?: boolean }) 
         )}
       </div>
 
-      {unpaid && view.deposit && (
+      {unpaid && view.deposit?.overpaid && (
+        <div className="notice deposit-box">
+          <p>
+            <b>결제 금액보다 많이 입금되었습니다.</b> 결제할 금액은 {krw(view.deposit.amount)}입니다. 관리자에게 문의가 자동으로 접수되었고, 확인한 뒤 안내해 드립니다. 다시 입금하지 마세요.
+          </p>
+        </div>
+      )}
+      {unpaid && view.deposit && !view.deposit.overpaid && (
         <div className="notice deposit-box">
           <p>
             <b>{view.deposit.payMethod} 입금을 기다리고 있습니다.</b> {until(view.deposit.dueAt)} 입금하지 않으면 주문이 자동으로 취소됩니다.
@@ -230,7 +237,19 @@ export default function OrderDetailPage({ guest = false }: { guest?: boolean }) 
           </div>
         </div>
       )}
-      {unpaid && !view.deposit && (
+      {unpaid && view.payChecking && (
+        <div className="notice pay-wait">
+          <p>
+            <b>결제 결과를 확인하고 있습니다.</b> 두 번 결제되지 않게 잠시 새 결제를 막았습니다. 보통 몇 분 안에 끝나고, 결제되지 않았으면 다시 결제할 수 있습니다.
+          </p>
+          <div className="pay-wait-buttons">
+            <button type="button" onClick={() => setVersion((v) => v + 1)} disabled={busy}>
+              결과 새로 보기
+            </button>
+          </div>
+        </div>
+      )}
+      {unpaid && !view.deposit && !view.payChecking && (
         <div className="notice pay-wait">
           <p>
             아직 결제하지 않은 주문입니다. <b>{until(h.paymentDueAt)}</b> 결제하지 않으면 자동으로 취소됩니다.

@@ -152,6 +152,9 @@ public interface OrderMapper {
                     long usedPoint, String entryPath, boolean expired, int pendingCount, int failCount) {
     }
 
+    /** 주문 결제의 승인요청이 결과 없이 남아 있는지 */
+    boolean isPayChecking(@Param("orderNo") String orderNo);
+
     PayDetail findDetailByKey(@Param("idempotencyKey") String idempotencyKey);
 
     record PayDetail(long paymentDetailId, long paymentId, String approvalStatus) {

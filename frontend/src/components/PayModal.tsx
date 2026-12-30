@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ApiFailure } from '../api/client'
 import {
   EASY_PAYS, fetchBanks, fetchCardCompanies, MEMBER, payClaimFee, payDeposit, payOrder,
@@ -36,6 +36,9 @@ export default function PayModal({ orderNo, amount, onPaid, onClose, onWaiting, 
   const [months, setMonths] = useState(0)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // 결제 요청 번호: 결과가 확실해질 때까지 같은 번호로 보냄 → 연결이 끊겨 다시 눌러도 서버·결제사가 한 번만 처리
+  const payKey = useRef(crypto.randomUUID())
+  const [checking, setChecking] = useState(false)
   const [banks, setBanks] = useState<Bank[]>([])
   const [shop, setShop] = useState<ShopAccount | null>(null)
   const [bank, setBank] = useState('')
@@ -66,6 +69,23 @@ export default function PayModal({ orderNo, amount, onPaid, onClose, onWaiting, 
   const deposit = isDeposit(method)
   const easy = method !== 'card' && !deposit
 
+  /** 결제되지 않은 것이 확실한 응답인지 (연결 끊김·서버 오류·결과 확인 중은 모름) */
+  function surelyUnpaid(e: unknown) {
+    return e instanceof ApiFailure && (e.error.code === 'PAY_PG_ERROR' || (e.status < 500 && e.error.code !== 'PAY_CHECKING'))
+  }
+
+  function failed(e: unknown, message: string) {
+    if (surelyUnpaid(e)) {
+      payKey.current = crypto.randomUUID()
+      setChecking(false)
+      const login = e instanceof ApiFailure && e.status === 401
+      setError(login ? '로그인이 풀려 결제하지 않았습니다. 주문은 저장돼 있으니, 창을 닫고 다시 로그인(비회원은 주문 조회)한 뒤 결제해 주세요.' : e instanceof ApiFailure ? e.message : message)
+    } else {
+      setChecking(true)
+      setError(e instanceof ApiFailure && e.error.code === 'PAY_CHECKING' ? e.message : '연결이 끊겨 결과를 확인하지 못했습니다. 아래 버튼으로 확인해 주세요. 두 번 결제되지 않습니다.')
+    }
+  }
+
   async function issueDeposit() {
     if (!isDeposit(method)) return
     setBusy(true)
@@ -77,11 +97,11 @@ export default function PayModal({ orderNo, amount, onPaid, onClose, onWaiting, 
         depositorName: depositor.trim(),
         receiptType: receipt || null,
         receiptNo: receipt ? receiptNo : null,
-        idempotencyKey: crypto.randomUUID(),
+        idempotencyKey: payKey.current,
       })
       ;(onWaiting ?? onClose)(r.message)
     } catch (e) {
-      setError(e instanceof ApiFailure ? e.message : '입금 계좌를 받지 못했습니다.')
+      failed(e, '입금 계좌를 받지 못했습니다.')
     } finally {
       setBusy(false)
     }
@@ -91,28 +111,33 @@ export default function PayModal({ orderNo, amount, onPaid, onClose, onWaiting, 
     setBusy(true)
     setError(null)
     try {
-      // 누를 때마다 새 요청 번호 (같은 요청을 두 번 보내면 서버가 한 번만 처리)
       const body = {
         cardCompanyCode: easy ? null : card,
         installmentMonths: easy ? 0 : months,
-        idempotencyKey: crypto.randomUUID(),
+        idempotencyKey: payKey.current,
         simulateDecline,
         easyPayProvider: easy ? (method as EasyPay) : null,
       }
       if (claimId != null) {
         const f = await payClaimFee(base, orderNo, claimId, body)
         if (f.paid >= f.fee) onPaid()
-        else setError(f.message)
+        else unpaid(f)
         return
       }
       const r = await payOrder(base, orderNo, body)
       if (r.paid) onPaid()
-      else setError(r.message)
+      else unpaid(r)
     } catch (e) {
-      setError(e instanceof ApiFailure ? e.message : '결제하지 못했습니다.')
+      failed(e, '결제하지 못했습니다.')
     } finally {
       setBusy(false)
     }
+  }
+
+  function unpaid(r: { checking: boolean; message: string }) {
+    setChecking(r.checking)
+    if (!r.checking) payKey.current = crypto.randomUUID()
+    setError(r.message)
   }
 
   // 5만원 이상만 할부 (보통 카드사 기준)
@@ -160,7 +185,7 @@ export default function PayModal({ orderNo, amount, onPaid, onClose, onWaiting, 
                   <p className="muted small">이 주문 전용 계좌를 받습니다. 결제기한 안에 정확한 금액을 넣으면 자동으로 결제가 끝납니다 (시험: 주문 상세의 '시험 입금' 버튼).</p>
                   <label>
                     입금할 은행
-                    <select value={bank} onChange={(e) => setBank(e.target.value)} disabled={busy}>
+                    <select value={bank} onChange={(e) => setBank(e.target.value)} disabled={busy || checking}>
                       {banks.map((b) => (
                         <option key={b.code} value={b.code}>
                           {b.name}
@@ -178,11 +203,11 @@ export default function PayModal({ orderNo, amount, onPaid, onClose, onWaiting, 
               )}
               <label>
                 입금자 이름
-                <input value={depositor} maxLength={50} onChange={(e) => setDepositor(e.target.value)} disabled={busy} />
+                <input value={depositor} maxLength={50} onChange={(e) => setDepositor(e.target.value)} disabled={busy || checking} />
               </label>
               <label>
                 현금영수증
-                <select value={receipt} onChange={(e) => setReceipt(e.target.value as typeof receipt)} disabled={busy}>
+                <select value={receipt} onChange={(e) => setReceipt(e.target.value as typeof receipt)} disabled={busy || checking}>
                   <option value="">신청 안 함</option>
                   <option value="소득공제">소득공제 (휴대폰 번호)</option>
                   <option value="지출증빙">지출증빙 (사업자번호)</option>
@@ -191,7 +216,7 @@ export default function PayModal({ orderNo, amount, onPaid, onClose, onWaiting, 
               {receipt && (
                 <label>
                   {receipt === '소득공제' ? '휴대폰 번호' : '사업자번호'}
-                  <input value={receiptNo} inputMode="numeric" maxLength={20} onChange={(e) => setReceiptNo(e.target.value)} disabled={busy} />
+                  <input value={receiptNo} inputMode="numeric" maxLength={20} onChange={(e) => setReceiptNo(e.target.value)} disabled={busy || checking} />
                 </label>
               )}
             </>
@@ -201,7 +226,7 @@ export default function PayModal({ orderNo, amount, onPaid, onClose, onWaiting, 
             <>
               <label>
                 카드사
-                <select value={card} onChange={(e) => setCard(e.target.value)} disabled={busy}>
+                <select value={card} onChange={(e) => setCard(e.target.value)} disabled={busy || checking}>
                   {cards.map((c) => (
                     <option key={c.code} value={c.code}>
                       {c.name}
@@ -211,7 +236,7 @@ export default function PayModal({ orderNo, amount, onPaid, onClose, onWaiting, 
               </label>
               <label>
                 할부
-                <select value={months} onChange={(e) => setMonths(Number(e.target.value))} disabled={busy || !canInstall}>
+                <select value={months} onChange={(e) => setMonths(Number(e.target.value))} disabled={busy || checking || !canInstall}>
                   <option value={0}>일시불</option>
                   {canInstall &&
                     [2, 3, 4, 5, 6, 10, 12].map((m) => (
@@ -225,7 +250,11 @@ export default function PayModal({ orderNo, amount, onPaid, onClose, onWaiting, 
             </>
           )}
           {error && <p className="error">{error}</p>}
-          {deposit ? (
+          {checking ? (
+            <button type="button" className="btn-block" disabled={busy} onClick={() => (deposit ? issueDeposit() : pay(false))}>
+              {busy ? '확인 중…' : '결제 결과 확인'}
+            </button>
+          ) : deposit ? (
             <button type="button" className="btn-block" disabled={busy || !depositor.trim() || (method === '가상계좌' && !bank)} onClick={issueDeposit}>
               {busy ? '처리 중…' : method === '가상계좌' ? `${krw(amount)} 입금할 계좌 받기` : `${krw(amount)} 무통장입금으로 주문`}
             </button>

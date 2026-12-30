@@ -3,11 +3,9 @@ package com.shop.admin.setting;
 import com.shop.admin.AdminActor;
 import com.shop.admin.AdminMapper;
 import com.shop.admin.LoginAdmin;
-import com.shop.common.AppException;
 import com.shop.common.NotFoundException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -18,6 +16,9 @@ import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+
+import static com.shop.common.AppException.bad;
+import static com.shop.common.Texts.oneOf;
 
 /**
  * 회원 등급 기준 (메뉴 '회원', 2026-12-17). 등급 = 최근 N개월 구매확정 금액이 기준 이상인 가장 높은 등급 (뷰 V_MEMBER_GRADE_BASIS).
@@ -98,13 +99,13 @@ public class GradeService {
         String name = f.getGradeName() == null ? "" : f.getGradeName().trim();
         if (name.isEmpty() || name.length() > 30) throw bad("GRADE_NAME", "등급 이름은 1~30자입니다.");
         f.setGradeName(name);
-        if (!List.of("사용", "사용중지").contains(f.getGradeStatus())) throw bad("GRADE_STATUS", "상태는 사용·사용중지 중 하나입니다.");
+        if (!oneOf(f.getGradeStatus(), "사용", "사용중지")) throw bad("GRADE_STATUS", "상태는 사용·사용중지 중 하나입니다.");
         if (f.getGradeLevel() < 1 || f.getGradeLevel() > 99) throw bad("GRADE_LEVEL", "등급 순서는 1~99입니다 (높을수록 좋은 등급).");
         if (f.getEvalMonths() < 1 || f.getEvalMonths() > 24) throw bad("GRADE_MONTHS", "산정 기간은 1~24개월입니다.");
         if (f.getUpgradeAmount() < 0 || f.getUpgradeAmount() > 1_000_000_000L) throw bad("GRADE_AMOUNT", "기준 금액은 0원~10억 원입니다.");
         f.setPointRate(rate(f.getPointRate(), "적립률", 20));
         f.setDiscountRate(rate(f.getDiscountRate(), "할인율", 50));
-        if (!List.of("Y", "N").contains(f.getFreeShippingYn())) throw bad("GRADE_FREE", "무료배송은 Y·N 중 하나입니다.");
+        if (!oneOf(f.getFreeShippingYn(), "Y", "N")) throw bad("GRADE_FREE", "무료배송은 Y·N 중 하나입니다.");
     }
 
     private static BigDecimal rate(BigDecimal v, String what, int max) {
@@ -155,9 +156,5 @@ public class GradeService {
 
     static String cut(String s) {
         return s.length() <= 100 ? s : s.substring(0, 100);
-    }
-
-    private static AppException bad(String code, String message) {
-        return new AppException(HttpStatus.BAD_REQUEST, code, message);
     }
 }

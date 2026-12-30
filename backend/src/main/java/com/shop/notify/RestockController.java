@@ -11,6 +11,8 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
+import static com.shop.common.AppException.bad;
+
 /**
  * 고객: 재입고 알림 신청·취소·목록 + 받은 알림함 (회원만).
  * 신청은 지금 살 수 없는 옵션만 (숨김 옵션·판매중지 상품 제외). 다시 살 수 있게 되면 알림 처리가 한 번 보내고 '보냄'으로 바꿈.
@@ -71,9 +73,5 @@ public class RestockController {
     @GetMapping("/api/mypage/notifications")
     public List<NotifyMapper.MyNotification> notifications(@AuthenticationPrincipal LoginMember m) {
         return mapper.mine(m.memberId(), 50);
-    }
-
-    private static AppException bad(String msg) {
-        return new AppException(HttpStatus.BAD_REQUEST, "VALIDATION", msg);
     }
 }

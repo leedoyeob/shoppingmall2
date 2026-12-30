@@ -21,7 +21,7 @@ public class CartController {
     private final CartService service;
     private final CartOwnerResolver owners;
 
-    public record AddRequest(@NotEmpty(message = "담을 상품을 골라 주세요.") @Valid List<CartService.AddLine> items) {
+    public record AddRequest(@NotEmpty(message = "담을 상품을 골라 주세요.") List<CartService.@NotNull(message = "빈 항목이 있습니다.") @Valid AddLine> items) {
     }
 
     public record ChangeRequest(Integer quantity, Boolean selected) {

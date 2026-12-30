@@ -53,9 +53,10 @@ public class ClaimExtraController {
     }
 
     public record FeePayBody(@Size(max = 10) String cardCompanyCode, @Min(0) @Max(12) int installmentMonths,
-                             @NotBlank @Size(max = 64) String idempotencyKey, boolean simulateDecline, @Size(max = 30) String easyPayProvider) {
+                             @NotBlank @Size(max = 64) String idempotencyKey, boolean simulateDecline, @Size(max = 30) String easyPayProvider,
+                             @Size(max = 300) String windowToken) {
         PaymentService.PayRequest req() {
-            return new PaymentService.PayRequest(cardCompanyCode, installmentMonths, idempotencyKey, simulateDecline, easyPayProvider);
+            return new PaymentService.PayRequest(cardCompanyCode, installmentMonths, idempotencyKey, simulateDecline, easyPayProvider, windowToken);
         }
     }
 

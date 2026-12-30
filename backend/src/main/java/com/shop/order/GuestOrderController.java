@@ -77,7 +77,7 @@ public class GuestOrderController {
                               @Size(max = 100, message = "이메일이 너무 깁니다.") String email) {
     }
 
-    public record CreateBody(List<Long> cartIds, @Valid List<com.shop.cart.CartService.AddLine> items,
+    public record CreateBody(List<Long> cartIds, List<com.shop.cart.CartService.@NotNull(message = "빈 항목이 있습니다.") @Valid AddLine> items,
                              @NotNull(message = "주문하시는 분을 입력해 주세요.") @Valid OrdererBody orderer,
                              @NotNull @Valid OrderController.ReceiverBody receiver,
                              boolean agreed, long termsId,

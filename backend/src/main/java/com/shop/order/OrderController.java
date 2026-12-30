@@ -29,8 +29,8 @@ public class OrderController {
     private final RefundAccountService refundAccounts;
 
     /** receiptMethod: 택배(기본) / 방문수령 — 방문수령이면 배송비·도서산간 없음 */
-    public record SheetRequest(List<Long> cartIds, @Valid List<CartService.AddLine> items, String zipcode, Long usePoint,
-                               Long orderCouponId, List<OrderService.LineCoupon> lineCoupons, String receiptMethod) {
+    public record SheetRequest(List<Long> cartIds, List<CartService.@NotNull(message = "빈 항목이 있습니다.") @Valid AddLine> items, String zipcode, Long usePoint,
+                               Long orderCouponId, List<OrderService.@NotNull(message = "빈 항목이 있습니다.") LineCoupon> lineCoupons, String receiptMethod) {
         boolean pickup() {
             return "방문수령".equals(receiptMethod);
         }
@@ -49,9 +49,9 @@ public class OrderController {
         }
     }
 
-    public record CreateBody(List<Long> cartIds, @Valid List<CartService.AddLine> items,
+    public record CreateBody(List<Long> cartIds, List<CartService.@NotNull(message = "빈 항목이 있습니다.") @Valid AddLine> items,
                              @NotNull @Valid ReceiverBody receiver,
-                             Long orderCouponId, List<OrderService.LineCoupon> lineCoupons,
+                             Long orderCouponId, List<OrderService.@NotNull(message = "빈 항목이 있습니다.") LineCoupon> lineCoupons,
                              @PositiveOrZero(message = "적립금을 확인해 주세요.") long usePoint,
                              boolean agreed, long termsId,
                              @NotBlank @Size(max = 64) String requestKey,
@@ -64,10 +64,11 @@ public class OrderController {
                           @Min(0) @Max(12) int installmentMonths,
                           @NotBlank @Size(max = 64) String idempotencyKey,
                           boolean simulateDecline,
-                          @Size(max = 30) String easyPayProvider) {
+                          @Size(max = 30) String easyPayProvider,
+                          @Size(max = 300) String windowToken) {
 
         PaymentService.PayRequest toRequest() {
-            return new PaymentService.PayRequest(cardCompanyCode, installmentMonths, idempotencyKey, simulateDecline, easyPayProvider);
+            return new PaymentService.PayRequest(cardCompanyCode, installmentMonths, idempotencyKey, simulateDecline, easyPayProvider, windowToken);
         }
     }
 
@@ -97,7 +98,7 @@ public class OrderController {
                 ClientInfo.ip(req));
     }
 
-    public record CancelBody(@NotEmpty(message = "취소할 상품을 골라 주세요.") @Valid List<PickBody> lines,
+    public record CancelBody(@NotEmpty(message = "취소할 상품을 골라 주세요.") List<@NotNull(message = "빈 항목이 있습니다.") @Valid PickBody> lines,
                              @Size(max = 1000, message = "취소 이유는 1,000자까지입니다.") String reasonDetail) {
     }
 
@@ -136,7 +137,7 @@ public class OrderController {
                              @NotBlank(message = "사유를 골라 주세요.") String reasonType,
                              @Size(max = 500, message = "자세한 사유는 500자까지 적을 수 있습니다.") String reasonDetail,
                              String feeMethod,
-                             @NotEmpty(message = "상품을 골라 주세요.") List<@Valid ReturnPickBody> lines,
+                             @NotEmpty(message = "상품을 골라 주세요.") List<@NotNull(message = "빈 항목이 있습니다.") @Valid ReturnPickBody> lines,
                              List<String> photos) {
         ReturnService.Request toRequest() {
             return toRequest(List.of());

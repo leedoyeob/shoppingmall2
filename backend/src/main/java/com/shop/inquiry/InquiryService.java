@@ -2,6 +2,7 @@ package com.shop.inquiry;
 
 import com.shop.common.AppException;
 import com.shop.common.NotFoundException;
+import com.shop.common.Paging;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -9,6 +10,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Set;
+
+import static com.shop.common.AppException.bad;
 
 /**
  * 고객 문의 (회원, 비회원은 인증한 주문 문의만). 1:1 문의 = 주문·배송·취소교환반품·상품문의, 상품 Q&A = 상품 상세에서 쓴 상품문의.
@@ -111,7 +114,7 @@ public class InquiryService {
     }
 
     public ProductQna forProduct(long productId, Long memberId, int page) {
-        int p = Math.max(0, page);
+        int p = Paging.fromZero(page);
         return new ProductQna(mapper.findForProduct(productId, memberId, p * QNA_PAGE, QNA_PAGE), mapper.countForProduct(productId), p, QNA_PAGE);
     }
 
@@ -124,9 +127,5 @@ public class InquiryService {
 
     private static AppException answered() {
         return new AppException(HttpStatus.CONFLICT, "INQUIRY_ANSWERED", "답변이 시작된 문의는 고치거나 지울 수 없습니다. 새 문의를 써 주세요.");
-    }
-
-    private static AppException bad(String msg) {
-        return new AppException(HttpStatus.BAD_REQUEST, "VALIDATION", msg);
     }
 }

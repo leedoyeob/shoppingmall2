@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.shop.order.PgRecoveryMapper">
+
+    <select id="stuckApprovals" resultType="com.shop.order.PgRecoveryMapper$StuckApproval">
+        SELECT D.PAYMENT_DETAIL_ID, D.IDEMPOTENCY_KEY, D.PAY_AMOUNT, D.CLAIM_ID, P.ORDER_NO
+          FROM PAYMENT_DETAIL D JOIN PAYMENT P ON P.PAYMENT_ID = D.PAYMENT_ID
+         WHERE D.APPROVAL_STATUS = '승인요청' AND D.PG_PROVIDER = #{provider} AND D.PAY_METHOD IN ('카드', '간편결제')
+           AND D.CREATED_AT &lt;= NOW() - INTERVAL #{seconds} SECOND
+         ORDER BY D.PAYMENT_DETAIL_ID LIMIT 100
+    </select>
+
+    <!-- 7일 넘은 것은 자동으로 다시 보내지 않음 (환불지연 경보로 사람이 확인) -->
+    <select id="stuckRefunds" resultType="com.shop.order.PgRecoveryMapper$StuckRefund">
+        SELECT C.PAYMENT_CANCEL_ID, C.CANCEL_REQUEST_KEY, C.CANCEL_AMOUNT, D.PG_TID, D.PAY_METHOD, P.ORDER_NO
+          FROM PAYMENT_CANCEL C
+          JOIN PAYMENT_DETAIL D ON D.PAYMENT_DETAIL_ID = C.PAYMENT_DETAIL_ID
+          JOIN PAYMENT P ON P.PAYMENT_ID = D.PAYMENT_ID
+         WHERE C.CANCEL_STATUS IN ('요청', '처리중') AND C.CANCEL_METHOD = 'PG취소' AND D.PG_PROVIDER = #{provider} AND D.PG_TID IS NOT NULL
+           AND C.CREATED_AT &lt;= NOW() - INTERVAL #{seconds} SECOND AND C.CREATED_AT &gt; NOW() - INTERVAL 7 DAY
+         ORDER BY C.PAYMENT_CANCEL_ID LIMIT 100
+    </select>
+
+    <select id="countPending" resultType="int">
+        SELECT (SELECT COUNT(*) FROM PAYMENT_DETAIL WHERE IDEMPOTENCY_KEY = #{key} AND APPROVAL_STATUS = '승인요청')
+             + (SELECT COUNT(*) FROM PAYMENT_CANCEL WHERE CANCEL_REQUEST_KEY = #{key} AND CANCEL_STATUS IN ('요청', '처리중'))
+    </select>
+</mapper>

@@ -1,7 +1,7 @@
 package com.shop.order;
 
+import com.shop.common.ScheduledJob;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -13,10 +13,9 @@ import java.util.Map;
  * + 받은 날부터 반품 기간이 지난 주문 자동 구매확정 (ConfirmService, 주문마다 자기 트랜잭션).
  * 취소 판단·잠금 순서는 DB 프로시저 PR_AUTO_CANCEL_UNPAID가 함 (주문마다 자기 트랜잭션).
  */
-@Slf4j
 @Component
 @RequiredArgsConstructor
-public class OrderJobs {
+public class OrderJobs extends ScheduledJob {
 
     private final OrderMapper orders;
     private final ConfirmService confirms;
@@ -24,7 +23,7 @@ public class OrderJobs {
 
     @Scheduled(fixedDelayString = "${shop.order.job-delay-ms:600000}", initialDelayString = "${shop.order.job-initial-ms:60000}")
     public void cancelUnpaid() {
-        try {
+        step("결제기한 자동취소", () -> {
             Map<String, Object> p = new HashMap<>();
             orders.autoCancelUnpaid(p);
             Map<String, Object> c = new HashMap<>();
@@ -34,19 +33,15 @@ public class OrderJobs {
             if (toInt(p.get("count")) > 0 || toInt(c.get("count")) > 0) {
                 log.info("자동취소 {}건, 쿠폰 해제 {}건", p.get("count"), c.get("count"));
             }
-        } catch (RuntimeException e) {
-            log.error("결제기한 자동취소 실패", e);
-        }
+        });
     }
 
     @Scheduled(fixedDelayString = "${shop.order.job-delay-ms:600000}", initialDelayString = "${shop.order.job-initial-ms:90000}")
     public void autoConfirm() {
-        try {
+        step("자동 구매확정", () -> {
             int n = confirms.autoConfirm();
             if (n > 0) log.info("자동 구매확정 {}건", n);
-        } catch (RuntimeException e) {
-            log.error("자동 구매확정 실패", e);
-        }
+        });
     }
 
     private static int toInt(Object o) {

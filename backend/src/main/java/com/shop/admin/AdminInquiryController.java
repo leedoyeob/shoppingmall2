@@ -3,6 +3,7 @@ package com.shop.admin;
 import com.shop.common.AppException;
 import com.shop.common.ClientInfo;
 import com.shop.common.NotFoundException;
+import com.shop.common.Paging;
 import com.shop.inquiry.InquiryMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
@@ -52,7 +53,7 @@ public class AdminInquiryController {
         List<String> types = visibleTypes(a);
         var f = new InquiryMapper.AdminFilter(types, List.of("대기", "진행중", "완료", "답변전").contains(status) ? status : null,
                 types.contains(type) ? type : null, q.isBlank() ? null : q.trim());
-        int p = Math.max(1, page);
+        int p = Paging.no(page);
         List<InquiryMapper.AdminRow> rows = inquiries.findForAdmin(f, (p - 1) * PAGE_SIZE, PAGE_SIZE);
         admins.insertLog(a.adminId(), "조회", types.contains("주문") ? "주문" : "상품", "문의목록", status.isBlank() ? "전체" : status, rows.size(), ClientInfo.ip(http));
         return new Page(rows, inquiries.countForAdmin(f), p, PAGE_SIZE, inquiries.counts(types), types);

@@ -16,6 +16,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
+import static com.shop.common.Texts.trimToNull;
+
 @Service
 @RequiredArgsConstructor
 public class MemberService {
@@ -47,9 +49,9 @@ public class MemberService {
         NewMember m = NewMember.builder()
                 .memberName(req.memberName().trim())
                 .memberPhone(phone)
-                .memberEmail(blankToNull(req.memberEmail()))
+                .memberEmail(trimToNull(req.memberEmail()))
                 .birthDate(req.birthDate())
-                .gender(blankToNull(req.gender()))
+                .gender(trimToNull(req.gender()))
                 .phoneVerifiedAt(verifiedAt)
                 .loginId(req.loginId())
                 .passwordHash(passwordEncoder.encode(req.password()))
@@ -70,9 +72,9 @@ public class MemberService {
         NewMember m = NewMember.builder()
                 .memberName(req.memberName().trim())
                 .memberPhone(phone)
-                .memberEmail(blankToNull(req.memberEmail()))
+                .memberEmail(trimToNull(req.memberEmail()))
                 .birthDate(req.birthDate())
-                .gender(blankToNull(req.gender()))
+                .gender(trimToNull(req.gender()))
                 .phoneVerifiedAt(verifiedAt)
                 .joinPath(joinPath)
                 .build();
@@ -112,9 +114,5 @@ public class MemberService {
         phoneVerification.clear(session);
         members.findSignupCoupons().forEach(c -> members.insertSignupCoupon(memberId, c));   // 가입 축하 쿠폰 (같은 트랜잭션: 가입이 실패하면 쿠폰도 없음)
         return memberId;
-    }
-
-    private static String blankToNull(String s) {
-        return s == null || s.isBlank() ? null : s.trim();
     }
 }

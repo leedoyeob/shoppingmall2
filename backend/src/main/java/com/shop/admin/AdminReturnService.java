@@ -8,7 +8,6 @@ import com.shop.order.ClaimExtraMapper;
 import com.shop.order.ClaimFeeService;
 import com.shop.order.ClaimMapper;
 import com.shop.order.OrderMapper;
-import com.shop.order.PgClient;
 import com.shop.order.ReturnCalc;
 import com.shop.order.ReturnMapper;
 import com.shop.order.ReturnService;
@@ -21,6 +20,11 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.List;
 import java.util.UUID;
+
+import static com.shop.common.AppException.bad;
+import static com.shop.common.AppException.conflict;
+import static com.shop.common.Texts.oneOf;
+import static com.shop.common.Texts.trimToNull;
 
 /**
  * 관리자 반품·교환 처리. 화면설계 '관리자 주문관리': 접수 → 승인 → 회수중 → (검수) → 완료, 또는 거절.
@@ -187,15 +191,15 @@ public class AdminReturnService {
 
     public void inspect(LoginAdmin a, long claimId, Inspect in, String ip) {
         a.requireDo("배송");
-        if (!List.of("정상", "불량", "오염·훼손", "구성품누락").contains(in.result())) throw badReq("INSPECT_RESULT", "검수 결과를 골라 주세요.");
+        if (!oneOf(in.result(), "정상", "불량", "오염·훼손", "구성품누락")) throw bad("INSPECT_RESULT", "검수 결과를 골라 주세요.");
         if (in.restockQty() < 0 || in.quarantineQty() < 0 || in.restockQty() + in.quarantineQty() < 1) {
-            throw badReq("INSPECT_QTY", "다시 팔 수량과 격리 수량을 적어 주세요.");
+            throw bad("INSPECT_QTY", "다시 팔 수량과 격리 수량을 적어 주세요.");
         }
-        if (in.restockQty() > 0 && !"정상".equals(in.result())) throw badReq("INSPECT_RESTOCK", "정상인 상품만 다시 팔 수 있습니다.");
+        if (in.restockQty() > 0 && !"정상".equals(in.result())) throw bad("INSPECT_RESTOCK", "정상인 상품만 다시 팔 수 있습니다.");
         actor.run(a.adminId(), ip, () -> {
             String restockYn = returns.findGradeRestock(in.grade());
-            if (restockYn == null) throw badReq("INSPECT_GRADE", "등급을 골라 주세요.");
-            if (in.restockQty() > 0 && !"Y".equals(restockYn)) throw badReq("INSPECT_RESTOCK", in.grade() + "등급은 다시 팔 수 없습니다 (격리로).");
+            if (restockYn == null) throw bad("INSPECT_GRADE", "등급을 골라 주세요.");
+            if (in.restockQty() > 0 && !"Y".equals(restockYn)) throw bad("INSPECT_RESTOCK", in.grade() + "등급은 다시 팔 수 없습니다 (격리로).");
             ReturnMapper.ClaimRow c = lock(claimId);
             if (!"회수중".equals(c.claimStatus()) || c.receivedAt() == null) throw conflict("CLAIM_STATE", "창고에 도착한 회수품만 검수할 수 있습니다.");
             int total = in.restockQty() + in.quarantineQty();
@@ -223,7 +227,7 @@ public class AdminReturnService {
                 int q = Math.min(room - r, quarantine);
                 restock -= r;
                 quarantine -= q;
-                returns.insertInspection(claimId, no, b.dispatchItemId(), r + q, in.result(), in.grade(), r, q, blank(in.memo()), a.adminId());
+                returns.insertInspection(claimId, no, b.dispatchItemId(), r + q, in.result(), in.grade(), r, q, trimToNull(in.memo()), a.adminId());
                 if (r > 0) {
                     Integer stock = orders.lockStock(c.productId(), c.optionSeq());
                     returns.insertRestock(c.productId(), c.optionSeq(), r, (stock == null ? 0 : stock) + r, c.orderNo(), c.orderCode(), claimId, no, a.adminId());
@@ -313,6 +317,7 @@ public class AdminReturnService {
             case DONE -> new CompleteResult(done.amount(), true, "반품을 완료하고 " + done.amount() + "원을 카드 승인취소했습니다.");
             case WAITING_ACCOUNT -> new CompleteResult(done.amount(), true, "반품을 완료했습니다. 입금으로 결제한 주문이라 "
                     + done.amount() + "원은 고객이 환불 계좌를 인증하면 돌려줍니다 (무통장입금은 결제·환불 > 계좌 환불에서 송금 처리).");
+            case CHECKING -> new CompleteResult(done.amount(), false, "반품은 완료했고, 결제사 응답이 끊겨 환불 결과를 확인하고 있습니다. 몇 분 안에 자동으로 정리되니 따로 환불하지 마세요.");
             case FAILED -> new CompleteResult(done.amount(), false, "반품은 완료했지만 카드 승인취소가 실패했습니다. 결제·환불에서 다시 해 주세요.");
         };
     }
@@ -333,17 +338,5 @@ public class AdminReturnService {
         ReturnMapper.ClaimRow c = returns.lockClaim(claimId);
         if (!List.of("반품", "교환").contains(c.claimType())) throw conflict("CLAIM_TYPE", "반품·교환 신청이 아닙니다.");
         return c;
-    }
-
-    private static String blank(String s) {
-        return s == null || s.isBlank() ? null : s.trim();
-    }
-
-    private static AppException conflict(String code, String message) {
-        return new AppException(HttpStatus.CONFLICT, code, message);
-    }
-
-    private static AppException badReq(String code, String message) {
-        return new AppException(HttpStatus.BAD_REQUEST, code, message);
     }
 }

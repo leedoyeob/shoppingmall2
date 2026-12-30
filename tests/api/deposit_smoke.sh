@@ -124,6 +124,21 @@ same "은행입금 1행 매칭완료·확인 관리자" "매칭완료/admin02" "
 check "확인한 주문은 목록에서 빠짐" 200 '' "$(call "$J2" GET /api/admin/payments/deposits)"
 same "목록에 없음" "0" "$(call "$J2" GET /api/admin/payments/deposits | grep -c "\"orderNo\":\"$NB\"")"
 
+echo "── 결제 금액보다 많이 입금"
+OV=$(order ov '"items":[{"productId":105,"optionSeq":1,"quantity":1}]')
+call "$A" POST /api/orders/$OV/pay/deposit '{"method":"가상계좌","bankCode":"004","depositorName":"입금시험","idempotencyKey":"'$ID'-ov1"}' > /dev/null
+OTID=$(SQL "SELECT D.PG_TID FROM PAYMENT_DETAIL D JOIN PAYMENT P ON P.PAYMENT_ID = D.PAYMENT_ID WHERE P.ORDER_NO = '$OV' AND D.APPROVAL_STATUS = '승인대기'")
+OAMT=$(SQL "SELECT FINAL_AMOUNT FROM ORDERS WHERE ORDER_NO = '$OV'")
+OVER='{"eventId":"EVT-'$ID'-over","type":"VBANK_DEPOSIT","pgTid":"'$OTID'","amount":'$((OAMT + 1000))'}'
+check "더 입금 → 결제완료하지 않음" 200 '"result":"FAILED"' "$(hook "$OVER" "$(sign "$OVER")")"
+same "  주문·결제 그대로" "주문접수/미결제" "$(st $OV)"
+hook "$OVER" "$(sign "$OVER")" > /dev/null
+same "  문의 자동 접수 (같은 알림이 또 와도 1건)" "1/주문/대기/1" "$(SQL "SELECT CONCAT_WS('/', COUNT(*), MAX(CONSULT_TYPE), MAX(CONSULT_STATUS), SUM(INQUIRY_CONTENT LIKE '%차액 1,000원%')) FROM CONSULTATION WHERE ORDER_NO = '$OV'")"
+check "  관리자 문의 목록에 보임" 200 '자동 접수' "$(call "$J2" GET "/api/admin/inquiries?q=$OV")"
+check "  고객 화면: 확인 중" 200 '"overpaid":true' "$(call "$A" GET /api/orders/$OV)"
+check "  결제수단을 바꿔 또 내지 못함" 409 DEPOSIT_OVER "$(call "$A" POST /api/orders/$OV/pay/change-method)"
+check "  주문 취소도 확인 뒤에" 409 DEPOSIT_OVER "$(call "$A" POST /api/orders/$OV/cancel)"
+
 echo "── 무통장 환불 (계좌로 송금)"
 check "발송 전 취소" 200 '돌려받을 계좌' "$(call "$A" POST /api/orders/$NB/cancel-request '{"lines":[{"orderCode":1,"qty":1}]}')"
 same "결제취소: 계좌환불 '요청'" "계좌환불/요청" "$(lastcancel $NB)"

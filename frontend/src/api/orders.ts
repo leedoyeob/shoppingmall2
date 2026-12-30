@@ -266,10 +266,12 @@ export type OrderView = {
   deposit: DepositInfo | null
   /** 계좌로 돌려줄 환불이 있으면 (환불 계좌 1원 인증) */
   refund: RefundInfo | null
+  /** 결제사 결과를 확인하는 중: 결제·취소 버튼을 잠시 감춤 */
+  payChecking: boolean
 }
 
 export type DepositMethod = '가상계좌' | '무통장입금'
-export type DepositInfo = { payMethod: DepositMethod; bankName: string; accountNo: string; holder: string; depositorName: string; amount: number; dueAt: string }
+export type DepositInfo = { payMethod: DepositMethod; bankName: string; accountNo: string; holder: string; depositorName: string; amount: number; dueAt: string; overpaid: boolean }
 export type PendingRefund = { paymentCancelId: number; payMethod: DepositMethod; cancelMethod: string; amount: number; accountReady: boolean; requestedAt: string }
 export type RefundVerifying = { bankName: string; maskedAccountNo: string; holderName: string; expiresAt: string }
 export type RefundInfo = { pending: PendingRefund[]; needAccount: boolean; waitingAmount: number; verifying: RefundVerifying | null }
@@ -350,7 +352,7 @@ export const createOrder = (body: Pick & CouponChoice & {
 // 주문 하나를 다루는 호출: base = MEMBER('/orders') 또는 GUEST('/guest/orders', 이 브라우저가 조회 인증한 주문)
 /** 카드면 cardCompanyCode, 간편결제면 easyPayProvider */
 export const payOrder = (base: OrderBase, orderNo: string, body: { cardCompanyCode: string | null; installmentMonths: number; idempotencyKey: string; simulateDecline: boolean; easyPayProvider?: EasyPay | null }) =>
-  api<{ orderNo: string; paid: boolean; message: string }>(`${base}/${orderNo}/pay`, post(body))
+  api<{ orderNo: string; paid: boolean; checking: boolean; message: string }>(`${base}/${orderNo}/pay`, post(body))
 
 export const cancelOrder = (base: OrderBase, orderNo: string) => api<void>(`${base}/${orderNo}/cancel`, { method: 'POST' })
 export const fetchOrders = () => api<OrderSummary[]>('/orders')
@@ -411,6 +413,7 @@ const PICK_KEY = 'orderPick'
 export const savePick = (p: Pick) => {
   sessionStorage.setItem(PICK_KEY, JSON.stringify(p))
   sessionStorage.removeItem(CHECKOUT_KEY)
+  sessionStorage.removeItem(PLACED_KEY)
 }
 export const loadPick = (): Pick | null => {
   try {
@@ -419,6 +422,16 @@ export const loadPick = (): Pick | null => {
     return null
   }
 }
+
+/** 결제하기 직전에 만든 주문: 새로고침해도 새 주문을 또 만들지 않고 그 주문으로 돌아감 */
+const PLACED_KEY = 'orderPlaced'
+/** 주문 상세 주소. null이면 끝난 것으로 지움 */
+export const savePlaced = (path: string | null) => {
+  if (path) sessionStorage.setItem(PLACED_KEY, path)
+  else sessionStorage.removeItem(PLACED_KEY)
+  sessionStorage.removeItem(PICK_KEY)
+}
+export const loadPlaced = () => sessionStorage.getItem(PLACED_KEY)
 
 /** 간편결제 (시험 결제: 가짜 PG가 승인) */
 export const EASY_PAYS = ['네이버페이', '카카오페이', '토스페이'] as const
@@ -514,4 +527,4 @@ export const changePickup = (base: OrderBase, orderNo: string, claimId: number, 
 
 export const payClaimFee = (base: OrderBase, orderNo: string, claimId: number,
   body: { cardCompanyCode: string | null; installmentMonths: number; idempotencyKey: string; simulateDecline: boolean; easyPayProvider?: EasyPay | null }) =>
-  api<{ claimId: number; fee: number; paid: number; message: string }>(`${base}/${orderNo}/claims/${claimId}/fee-pay`, post(body))
+  api<{ claimId: number; fee: number; paid: number; checking: boolean; message: string }>(`${base}/${orderNo}/claims/${claimId}/fee-pay`, post(body))

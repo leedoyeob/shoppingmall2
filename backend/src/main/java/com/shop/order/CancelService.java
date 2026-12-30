@@ -151,7 +151,7 @@ public class CancelService {
         for (long[] rf : done.refunds()) {
             RefundRunner.Outcome out = refunds.run(rf[0], done.pgTid(), rf[1], "고객 취소 (발송 전)");
             if (out == RefundRunner.Outcome.WAITING_ACCOUNT) needAccount = true;
-            else if (out == RefundRunner.Outcome.FAILED) allOk = false;
+            else if (out != RefundRunner.Outcome.DONE) allOk = false;
         }
         tx.executeWithoutResult(st -> syncPayStatus(orderNo));
         String msg = done.refunds().isEmpty() ? "취소되었습니다."

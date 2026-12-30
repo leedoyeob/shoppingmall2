@@ -16,6 +16,9 @@ import org.springframework.stereotype.Service;
 import java.time.LocalDateTime;
 import java.util.List;
 
+import static com.shop.common.AppException.bad;
+import static com.shop.common.AppException.conflict;
+
 /**
  * 관리자 메뉴 '결제': 무통장 입금 확인 · 계좌로 직접 보내는 환불 · PG 알림(웹훅) 확인.
  *
@@ -175,13 +178,5 @@ public class AdminDepositService {
         if (createdBy.startsWith("member:") || createdBy.startsWith("guest:")) return "고객 신청";
         if ("SYSTEM".equals(createdBy)) return "시스템";
         return createdBy;
-    }
-
-    private static AppException bad(String m) {
-        return new AppException(HttpStatus.BAD_REQUEST, "VALIDATION", m);
-    }
-
-    private static AppException conflict(String code, String m) {
-        return new AppException(HttpStatus.CONFLICT, code, m);
     }
 }

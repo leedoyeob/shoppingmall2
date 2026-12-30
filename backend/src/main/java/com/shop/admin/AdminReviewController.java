@@ -3,6 +3,8 @@ package com.shop.admin;
 import com.shop.common.AppException;
 import com.shop.common.ClientInfo;
 import com.shop.common.NotFoundException;
+import com.shop.common.Page;
+import com.shop.common.Paging;
 import com.shop.review.ReviewMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
@@ -28,21 +30,18 @@ public class AdminReviewController {
     private final AdminMapper admins;
     private final AdminActor actor;
 
-    public record Page(List<ReviewMapper.AdminReview> rows, int total, int page, int size) {
-    }
-
     @GetMapping
-    public Page list(@AuthenticationPrincipal LoginAdmin a, @RequestParam(defaultValue = "") String status,
+    public Page<ReviewMapper.AdminReview> list(@AuthenticationPrincipal LoginAdmin a, @RequestParam(defaultValue = "") String status,
                      @RequestParam(defaultValue = "") String reply, @RequestParam(required = false) Integer rating,
                      @RequestParam(defaultValue = "") String q, @RequestParam(defaultValue = "1") int page, HttpServletRequest http) {
         a.requireView(MENU);
         var f = new ReviewMapper.AdminFilter(status.equals("노출") || status.equals("숨김") ? status : null,
                 reply.equals("none") || reply.equals("done") ? reply : null,
                 rating != null && rating >= 1 && rating <= 5 ? rating : null, q.isBlank() ? null : q.trim());
-        int p = Math.max(1, page);
+        int p = Paging.no(page);
         List<ReviewMapper.AdminReview> rows = reviews.findForAdmin(f, (p - 1) * PAGE_SIZE, PAGE_SIZE);
         admins.insertLog(a.adminId(), "조회", MENU, "후기목록", status.isBlank() ? "전체" : status, rows.size(), ClientInfo.ip(http));
-        return new Page(rows, reviews.countForAdmin(f), p, PAGE_SIZE);
+        return new Page<>(rows, reviews.countForAdmin(f), p, PAGE_SIZE);
     }
 
     public record StatusBody(String status) {

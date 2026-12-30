@@ -1,9 +1,9 @@
 package com.shop.admin.setting;
 
 import com.shop.admin.stats.StatsMapper;
+import com.shop.common.ScheduledJob;
 import com.shop.order.DepositMapper;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -16,10 +16,9 @@ import org.springframework.transaction.support.TransactionTemplate;
  *   DB EVENT(EV_REFRESH_STATS, 1시간마다)는 DB가 꺼져 있던 동안 놓친 회차를 다시 돌리지 않음 → 켜고 첫 정각까지 옛 통계가 보이던 것
  * 회원 등급 갱신은 매일 밤 회원 작업(MemberJobs)에서.
  */
-@Slf4j
 @Component
 @RequiredArgsConstructor
-public class SettingJobs {
+public class SettingJobs extends ScheduledJob {
 
     private final TermsService terms;
     private final DepositMapper deposits;
@@ -28,35 +27,29 @@ public class SettingJobs {
 
     @Scheduled(fixedDelayString = "${shop.setting.stats-delay-ms:600000}", initialDelayString = "${shop.setting.stats-initial-ms:20000}")
     public void refreshStatsIfLate() {
-        try {
+        step("통계 늦음 보충", () -> {
             StatsMapper.RefreshStatus r = stats.refreshStatus();
             if (r != null && ("Y".equals(r.delayedYn()) || "Y".equals(r.showingOldYn()))) {
                 stats.refresh("시스템 늦음 보충");
                 log.info("통계가 늦어 새로 고침 (마지막 성공 {})", r.lastSuccessAt());
             }
-        } catch (RuntimeException e) {
-            log.error("통계 늦음 보충 실패", e);
-        }
+        });
     }
 
     @Scheduled(fixedDelayString = "${shop.setting.terms-delay-ms:60000}", initialDelayString = "${shop.setting.terms-initial-ms:30000}")
     public void activateTerms() {
-        try {
+        step("약관 시행", () -> {
             int n = terms.activateDue();
             if (n > 0) log.info("약관 시행 {}건", n);
-        } catch (RuntimeException e) {
-            log.error("약관 시행 실패", e);
-        }
+        });
     }
 
     @Scheduled(fixedDelayString = "${shop.order.job-delay-ms:600000}", initialDelayString = "${shop.order.job-initial-ms:60000}")
     public void expireVerifies() {
-        try {
+        step("계좌 인증 만료", () -> {
             int n = expireVerifiesNow();
             if (n > 0) log.info("계좌 인증 만료 {}건", n);
-        } catch (RuntimeException e) {
-            log.error("계좌 인증 만료 처리 실패", e);
-        }
+        });
     }
 
     public int expireVerifiesNow() {

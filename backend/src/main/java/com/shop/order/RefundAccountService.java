@@ -15,6 +15,8 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 
+import static com.shop.common.AppException.bad;
+
 /**
  * 가상계좌·무통장입금으로 낸 돈을 돌려받을 계좌 (1원 인증).
  *
@@ -208,9 +210,5 @@ public class RefundAccountService {
 
     private static String normalize(String s) {
         return s == null ? "" : s.replaceAll("\\s", "");
-    }
-
-    private static AppException bad(String message) {
-        return new AppException(HttpStatus.BAD_REQUEST, "VALIDATION", message);
     }
 }

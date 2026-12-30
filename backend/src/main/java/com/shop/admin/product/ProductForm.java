@@ -32,7 +32,7 @@ public record ProductForm(
         @Size(max = 10) String modelBottomSize,
         @Positive(message = "모델 신발 사이즈를 확인해 주세요.") Integer modelShoeSize,
         @Size(max = 30) String modelWearSize,
-        @Valid List<OptionForm> options) {
+        List<@NotNull(message = "빈 항목이 있습니다.") @Valid OptionForm> options) {
 
     /** 빈 글은 null로, 앞뒤 공백 없앰 */
     ProductForm clean() {

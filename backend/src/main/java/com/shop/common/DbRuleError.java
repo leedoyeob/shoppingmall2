@@ -1,6 +1,7 @@
 package com.shop.common;
 
 import java.sql.SQLException;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -39,6 +40,12 @@ public record DbRuleError(String code, String rule, String detail) {
             case 1406 -> new DbRuleError("TOO_LONG", null, msg);
             default -> null;
         };
+    }
+
+    /** 칸에 안 맞는 값: 1264 범위 초과, 1292·1525 없는 날짜, 1366 형식 다름 */
+    static boolean isBadValue(Throwable t) {
+        SQLException e = findSql(t);
+        return e != null && Set.of(1264, 1292, 1366, 1525).contains(e.getErrorCode());
     }
 
     /**

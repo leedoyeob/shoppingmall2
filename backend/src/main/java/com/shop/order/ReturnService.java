@@ -1,12 +1,10 @@
 package com.shop.order;
 
-import com.shop.common.AppException;
 import com.shop.common.NotFoundException;
 import com.shop.config.ShopProperties;
 import com.shop.product.ProductDetail;
 import com.shop.product.ProductMapper;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -15,6 +13,11 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+
+import static com.shop.common.AppException.bad;
+import static com.shop.common.AppException.conflict;
+import static com.shop.common.Texts.oneOf;
+import static com.shop.common.Texts.trimToNull;
 
 /**
  * 반품·교환 신청 (고객). 화면설계 '취소·교환·반품 신청': 받은 날부터 N일 안, 구매확정 전, 받은 수량만큼.
@@ -103,7 +106,7 @@ public class ReturnService {
             for (Item it : p.items()) {
                 ReturnCalc.Result r = it.calc();
                 ReturnMapper.NewReturn c = ReturnMapper.NewReturn.builder().orderNo(orderNo).orderCode(it.line().orderCode())
-                        .type(p.quote().type()).qty(it.qty()).reasonType(req.reasonType()).reasonDetail(blank(req.reasonDetail()))
+                        .type(p.quote().type()).qty(it.qty()).reasonType(req.reasonType()).reasonDetail(trimToNull(req.reasonDetail()))
                         .faultParty(p.quote().faultParty()).returnFee(r.returnFee()).remoteReturnFee(r.remoteReturnFee()).feeMethod(r.feeMethod())
                         .shippingRefund(r.shippingRefund()).shippingDeduction(r.shippingDeduction()).refundAmount(r.refundAmount())
                         .restoredPoint(r.point())
@@ -179,10 +182,10 @@ public class ReturnService {
         }
         String type = req.type();
         if (!"반품".equals(type) && !"교환".equals(type)) throw bad("RETURN_TYPE", "반품인지 교환인지 골라 주세요.");
-        if (!List.of("단순변심", "상품불량", "오배송").contains(req.reasonType())) throw bad("RETURN_REASON", "사유를 골라 주세요.");
+        if (!oneOf(req.reasonType(), "단순변심", "상품불량", "오배송")) throw bad("RETURN_REASON", "사유를 골라 주세요.");
         if (req.lines() == null || req.lines().isEmpty()) throw bad("RETURN_PICK", "상품을 골라 주세요.");
         boolean seller = ReturnCalc.sellerFault(req.reasonType());
-        if (seller && blank(req.reasonDetail()) == null) throw bad("RETURN_DETAIL", "상품불량·오배송은 어떤 문제인지 적어 주세요.");
+        if (seller && trimToNull(req.reasonDetail()) == null) throw bad("RETURN_DETAIL", "상품불량·오배송은 어떤 문제인지 적어 주세요.");
 
         Map<Integer, ReturnMapper.ReturnLine> lines = new LinkedHashMap<>();
         returns.findReturnLines(orderNo, lock).forEach(l -> lines.put(l.orderCode(), l));
@@ -295,17 +298,5 @@ public class ReturnService {
 
     private static long nz(Long v) {
         return v == null ? 0 : v;
-    }
-
-    private static String blank(String s) {
-        return s == null || s.isBlank() ? null : s.trim();
-    }
-
-    static AppException conflict(String code, String message) {
-        return new AppException(HttpStatus.CONFLICT, code, message);
-    }
-
-    static AppException bad(String code, String message) {
-        return new AppException(HttpStatus.BAD_REQUEST, code, message);
     }
 }

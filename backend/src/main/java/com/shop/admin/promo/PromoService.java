@@ -12,6 +12,9 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Set;
 
+import static com.shop.common.AppException.bad;
+import static com.shop.common.AppException.conflict;
+
 /**
  * 관리자 메뉴 '상품' → 프로모션.
  *   특가: 기간 동안 상품 판매가를 특가로 (목록·상세·장바구니·주문 모두). 특가 < 지금 판매가 (DB -20403)
@@ -142,13 +145,5 @@ public class PromoService {
         if (!end.isAfter(start)) throw bad("끝 시각은 시작보다 뒤여야 해요.");
         if (!end.isAfter(LocalDateTime.now())) throw bad("끝 시각이 이미 지났습니다.");
         if (checkStart && start.isBefore(LocalDateTime.now().minusMinutes(5))) throw bad("시작 시각이 이미 지났습니다. 지금부터 하려면 지금 시각을 넣어 주세요.");
-    }
-
-    private static AppException bad(String m) {
-        return new AppException(HttpStatus.BAD_REQUEST, "VALIDATION", m);
-    }
-
-    private static AppException conflict(String code, String m) {
-        return new AppException(HttpStatus.CONFLICT, code, m);
     }
 }

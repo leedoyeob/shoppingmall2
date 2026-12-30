@@ -11,6 +11,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
+import static com.shop.common.AppException.bad;
+
 /**
  * 마이페이지: 배송지 (shop.address.max곳까지, 기본 하나) · 적립금 (남은 금액·적립 예정·소멸 예정·내역).
  * 배송지를 바꾸는 일은 회원 행을 먼저 잠가 같은 회원의 동시 요청을 한 줄로 세움 (개수 제한·기본 하나).
@@ -99,15 +101,15 @@ public class MypageService {
         String name = trim(in.receiverName());
         String base = trim(in.baseAddress());
         String zip = trim(in.zipcode());
-        if (name == null || name.length() > 50) bad("받는 분 이름을 확인해 주세요.");
-        if (zip == null || !zip.matches("\\d{5}")) bad("우편번호 5자리를 확인해 주세요.");
-        if (base == null || base.length() > 200) bad("주소를 확인해 주세요.");
+        if (name == null || name.length() > 50) throw bad("받는 분 이름을 확인해 주세요.");
+        if (zip == null || !zip.matches("\\d{5}")) throw bad("우편번호 5자리를 확인해 주세요.");
+        if (base == null || base.length() > 200) throw bad("주소를 확인해 주세요.");
         String detail = trim(in.detailAddress());
-        if (detail != null && detail.length() > 200) bad("상세 주소가 너무 깁니다.");
+        if (detail != null && detail.length() > 200) throw bad("상세 주소가 너무 깁니다.");
         String alias = trim(in.alias());
-        if (alias != null && alias.length() > 30) bad("배송지 이름이 너무 깁니다.");
+        if (alias != null && alias.length() > 30) throw bad("배송지 이름이 너무 깁니다.");
         String tel = trim(in.receiverTel());
-        if (tel != null && (tel.length() > 20 || !tel.matches("[0-9-]+"))) bad("전화번호는 숫자와 -만 쓸 수 있습니다.");
+        if (tel != null && (tel.length() > 20 || !tel.matches("[0-9-]+"))) throw bad("전화번호는 숫자와 -만 쓸 수 있습니다.");
         return MypageMapper.AddressRow.builder()
                 .addressId(addressId).memberId(memberId).alias(alias).receiverName(name)
                 .receiverPhone(Phones.normalize(in.receiverPhone())).receiverTel(tel)
@@ -118,9 +120,5 @@ public class MypageService {
         if (s == null) return null;
         String t = s.trim();
         return t.isEmpty() ? null : t;
-    }
-
-    private static void bad(String msg) {
-        throw new AppException(HttpStatus.BAD_REQUEST, "VALIDATION", msg);
     }
 }

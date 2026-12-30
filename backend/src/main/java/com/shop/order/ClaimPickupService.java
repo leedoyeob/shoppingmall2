@@ -1,14 +1,15 @@
 package com.shop.order;
 
-import com.shop.common.AppException;
 import com.shop.common.NotFoundException;
 import com.shop.common.Phones;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+
+import static com.shop.common.AppException.bad;
+import static com.shop.common.AppException.conflict;
 
 /**
  * 회수지 바꾸기 (회수 상자.회수지*; 비어 있으면 배송 받은 곳에서 가져감).
@@ -60,13 +61,5 @@ public class ClaimPickupService {
 
     private static boolean blank(String s) {
         return s == null || s.isBlank();
-    }
-
-    private static AppException bad(String msg) {
-        return new AppException(HttpStatus.BAD_REQUEST, "VALIDATION", msg);
-    }
-
-    private static AppException conflict(String code, String msg) {
-        return new AppException(HttpStatus.CONFLICT, code, msg);
     }
 }
