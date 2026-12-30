@@ -1,0 +1,6 @@
+.venv/
+models/
+__pycache__/
+# 사용자가 직접 쓴 채점 문장과 매긴 표 (이 PC에만 둠)
+채점문장.txt
+확인표.txt
