@@ -20,6 +20,8 @@ services:
       - --event-scheduler=ON
       # 작은 서버용 메모리 절약
       - --innodb-buffer-pool-size=128M
+      # 열어 둔 표마다 트리거 사본(260개)을 따로 들고 있어 기본값 4000이면 몇 GB까지 커짐 (2026-12-30 재 봄: 2541MB → 341MB)
+      - --table-open-cache=400
       - --performance-schema=OFF
       - --max-connections=60
     environment:
