@@ -125,6 +125,26 @@ export type Home = {
   newArrivals: ProductSummary[]
   sale: ProductSummary[]
   categoryBest: Record<string, ProductSummary[]>
+  /** 배너 사진 (아래 구역과 겹치지 않게 서버가 고름) */
+  hero: { outer?: ProductSummary; shoes?: ProductSummary; sale?: ProductSummary }
+  /** 스크롤 룩북 장면 (상품이 없으면 빠짐) */
+  look: { coat?: ProductSummary; knit?: ProductSummary; shoes?: ProductSummary }
+  /** 대분류ID → 카테고리 사진 */
+  tiles: Record<string, string>
+  maxSale: number
+  reviews: HomeReview[]
+}
+
+export type HomeReview = {
+  reviewId: number
+  productId: number
+  productName: string
+  imageUrl: string | null
+  rating: number
+  content: string
+  optionName: string | null
+  writer: string
+  createdAt: string
 }
 
 export type Sort = 'new' | 'best' | 'price_asc' | 'price_desc' | 'review' | 'sale'

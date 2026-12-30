@@ -180,7 +180,7 @@ export default function ProductDetailPage() {
   const descRest = desc.filter((l) => !l.startsWith('POINT') && l.trim() !== '' && l !== p.productName && !p.productName.endsWith(l))
 
   return (
-    <article className="detail">
+    <article className="detail" data-id={productId}>
       <div className="detail-top">
         <div className="gallery">
           {images.length > 1 && (

@@ -72,6 +72,23 @@
          LIMIT #{limit} OFFSET #{offset}
     </select>
 
+    <!-- 첫 화면: 목록에 보이는 상품의 최근 후기, 상품마다 3개까지 번갈아 -->
+    <select id="findForHome" resultType="com.shop.review.ReviewMapper$HomeReview">
+        SELECT X.REVIEW_ID, X.PRODUCT_ID, X.PRODUCT_NAME,
+               (SELECT I.IMAGE_URL FROM PRODUCT_IMAGE I
+                 WHERE I.PRODUCT_ID = X.PRODUCT_ID AND I.IMAGE_TYPE = '대표' AND I.DISPLAY_YN = 'Y' ORDER BY I.SORT_ORDER LIMIT 1) AS IMAGE_URL,
+               X.RATING, X.CONTENT, D.OPTION_NAME,
+               IFNULL(M.NICKNAME, CONCAT(LEFT(IFNULL(M.LOGIN_ID, M.MEMBER_NAME), 2), '***')) AS WRITER, X.CREATED_AT
+          FROM (SELECT R.*, P.PRODUCT_NAME, ROW_NUMBER() OVER (PARTITION BY R.PRODUCT_ID ORDER BY R.CREATED_AT DESC, R.REVIEW_ID DESC) AS N
+                  FROM REVIEW R JOIN PRODUCT P ON P.PRODUCT_ID = R.PRODUCT_ID
+                 WHERE R.DISPLAY_STATUS = '노출' AND P.SALE_TYPE = '판매' AND P.PRODUCT_STATUS IN ('판매중', '품절')) X
+          JOIN MEMBER M ON M.MEMBER_ID = X.MEMBER_ID
+          JOIN ORDER_DETAIL D ON D.ORDER_NO = X.ORDER_NO AND D.ORDER_CODE = X.ORDER_CODE
+         WHERE X.N &lt;= 3
+         ORDER BY X.N, X.CREATED_AT DESC, X.REVIEW_ID DESC
+         LIMIT #{limit}
+    </select>
+
     <sql id="adminWhere">
         <where>
             <if test="f.status != null"> R.DISPLAY_STATUS = #{f.status}</if>

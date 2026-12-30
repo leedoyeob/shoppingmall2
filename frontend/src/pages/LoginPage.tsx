@@ -1,5 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
+import AuthFrame from '../components/AuthFrame'
+import PasswordField from '../components/PasswordField'
 import { useAuth } from '../auth/useAuth'
 import { ApiFailure } from '../api/client'
 import { useDemo } from '../api/demo'
@@ -48,7 +50,8 @@ export default function LoginPage() {
   }
 
   return (
-    <form className="form narrow" onSubmit={onSubmit}>
+    <AuthFrame photo="shirt" eyebrow="WELCOME BACK" title={'다시 만나서\n반가워요'} text="주문 내역, 쿠폰, 찜한 옷이 그대로 기다리고 있어요.">
+    <form className="form" onSubmit={onSubmit}>
       <h1>로그인</h1>
       {joined && <p className="notice">가입이 끝났습니다. 로그인해 주세요.</p>}
       {socialError && <p className="error">{socialErrorText(socialError, '소셜 로그인에 실패했습니다.')}</p>}
@@ -64,10 +67,7 @@ export default function LoginPage() {
         아이디
         <input value={loginId} onChange={(e) => setLoginId(e.target.value)} autoComplete="username" required />
       </label>
-      <label>
-        비밀번호
-        <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required />
-      </label>
+      <PasswordField label="비밀번호" value={password} onChange={setPassword} autoComplete="current-password" required />
       {error && <p className="error">{error}</p>}
       {locked && (
         <p className="notice small">
@@ -77,9 +77,13 @@ export default function LoginPage() {
       <button type="submit" disabled={busy}>
         {busy ? '확인 중…' : '로그인'}
       </button>
+      <p className="sub find-links">
+        <Link to="/find-account">아이디 찾기</Link>
+        <Link to="/find-account?tab=pw">비밀번호 찾기</Link>
+      </p>
       {social && social.providers.length > 0 && (
         <div className="social-login">
-          <p className="sub">간편 로그인</p>
+          <p className="auth-or">간편 로그인</p>
           {social.fake && (
             <input value={fakeId} onChange={(e) => setFakeId(e.target.value.replace(/[^A-Za-z0-9_-]/g, ''))} placeholder="개발용: 가짜 소셜 사용자 번호 (예 kim1)" aria-label="개발용 소셜 사용자 번호" />
           )}
@@ -92,12 +96,10 @@ export default function LoginPage() {
           </div>
         </div>
       )}
-      <p className="sub find-links">
-        <Link to="/find-account">아이디 찾기</Link> · <Link to="/find-account?tab=pw">비밀번호 찾기</Link>
-      </p>
-      <p className="sub">
-        아직 회원이 아니면 <Link to="/signup">회원가입</Link>
+      <p className="auth-swap">
+        처음이신가요? <Link to="/signup">회원가입</Link>
       </p>
     </form>
+    </AuthFrame>
   )
 }

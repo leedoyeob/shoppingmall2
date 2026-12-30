@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
+import { openWithPhoto } from '../motion/photoMove'
 import { krw, type ProductSummary } from '../api/products'
 import { colorHex } from '../site/colors'
 import ProductImage from './ProductImage'
@@ -9,16 +10,18 @@ import ProductImage from './ProductImage'
  * children: 카드 아래에 붙는 버튼 (예: 찜 목록의 찜 풀기)
  */
 export default function ProductCard({ p, rank, children }: { p: ProductSummary; rank?: number; children?: ReactNode }) {
+  const navigate = useNavigate()
   const colors = p.colors ? p.colors.split(',') : []
   const marks = [p.promoLabel, p.isNew ? 'NEW' : null, p.freeShippingYn === 'Y' ? '무료배송' : null].filter(Boolean)
   return (
     <li className={`card ${p.soldOut ? 'is-soldout' : ''}`}>
-      <Link to={`/product/${p.productId}`}>
+      <Link to={`/product/${p.productId}`} onClick={(e) => openWithPhoto(e, e.currentTarget.querySelector<HTMLElement>('.card-thumb'), p.productId, navigate)}>
         <div className={`card-thumb ${p.hoverImageUrl ? 'has-hover' : ''}`}>
           <ProductImage src={p.mainImageUrl} alt={p.productName} />
           {p.hoverImageUrl && <img className="card-hover" src={p.hoverImageUrl} alt="" loading="lazy" aria-hidden="true" />}
           {rank !== undefined && <span className="card-rank">{String(rank).padStart(2, '0')}</span>}
           {p.soldOut && <span className="card-soldout">품절</span>}
+          <span className="card-go" aria-hidden="true">바로 보기</span>
         </div>
         <div className="card-body">
           <p className="card-name">{p.productName}</p>

@@ -4,6 +4,8 @@ import * as accountApi from '../api/account'
 import type { FoundAccount } from '../api/account'
 import { ApiFailure } from '../api/client'
 import { when } from '../api/orders'
+import AuthFrame from '../components/AuthFrame'
+import PasswordField from '../components/PasswordField'
 import PhoneCodeField from '../components/PhoneCodeField'
 
 const msg = (e: unknown) => (e instanceof ApiFailure ? e.message : '서버에 연결하지 못했습니다.')
@@ -13,7 +15,8 @@ export default function FindAccountPage() {
   const [params, setParams] = useSearchParams()
   const tab = params.get('tab') === 'pw' ? 'pw' : 'id'
   return (
-    <section className="form narrow find-account">
+    <AuthFrame photo="shirt" eyebrow="ACCOUNT" title={'금방\n찾아 드릴게요'} text="가입할 때 인증한 휴대폰만 있으면 됩니다.">
+    <section className="form find-account">
       <h1>{tab === 'id' ? '아이디 찾기' : '비밀번호 찾기'}</h1>
       <nav className="find-tabs">
         <button type="button" className={tab === 'id' ? 'on' : ''} onClick={() => setParams({})}>
@@ -25,6 +28,7 @@ export default function FindAccountPage() {
       </nav>
       {tab === 'id' ? <FindId key="id" /> : <ResetPassword key="pw" initialId={params.get('id') ?? ''} />}
     </section>
+    </AuthFrame>
   )
 }
 
@@ -163,16 +167,12 @@ function ResetPassword({ initialId }: { initialId: string }) {
         <p className="notice">
           <strong>{loginId}</strong> 의 새 비밀번호를 넣어 주세요. ({token.minutes}분 안에)
         </p>
-        <label>
-          새 비밀번호
-          <input type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="new-password" />
+        <PasswordField label="새 비밀번호" value={pw} onChange={setPw} autoComplete="new-password">
           {pw && !ok && <small className="error">8자 이상, 영문과 숫자를 모두 넣어 주세요.</small>}
-        </label>
-        <label>
-          새 비밀번호 확인
-          <input type="password" value={pw2} onChange={(e) => setPw2(e.target.value)} autoComplete="new-password" />
+        </PasswordField>
+        <PasswordField label="새 비밀번호 확인" value={pw2} onChange={setPw2} autoComplete="new-password">
           {pw2 && pw !== pw2 && <small className="error">비밀번호가 서로 다릅니다.</small>}
-        </label>
+        </PasswordField>
         {error && <p className="error">{error}</p>}
         <button type="submit" disabled={busy || !ok || pw !== pw2}>
           {busy ? '바꾸는 중…' : '비밀번호 바꾸기'}

@@ -5,7 +5,6 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.Arrays;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -18,23 +17,12 @@ public class ProductController {
     private static final Set<String> SORTS = Set.of("new", "best", "price_asc", "price_desc", "review", "sale");
 
     private final ProductMapper products;
+    private final HomeService home;
 
-    /**
-     * 첫 화면: 실시간 베스트 + 새 상품 + 할인 상품 + 대분류마다 인기 상품 8개
-     *   categoryBest는 대분류 메뉴 순서대로 {categoryId: 상품들}
-     */
+    /** 첫 화면: 배너 · 카테고리 사진 · 베스트 · 카테고리별 인기 · 새 상품 · 할인 상품 · 최근 후기 */
     @GetMapping("/home")
-    public Map<String, Object> home() {
-        Map<Long, List<ProductSummary>> byCategory = new LinkedHashMap<>();
-        for (Category c : products.findCategories()) {
-            if (c.depth() != 1) continue;
-            List<ProductSummary> list = products.findForSale(c.categoryId(), "best", 8, null);
-            if (!list.isEmpty()) byCategory.put(c.categoryId(), list);
-        }
-        return Map.of("best", products.findForSale(null, "best", 8, null),
-                      "newArrivals", products.findForSale(null, "new", 8, null),
-                      "sale", products.findForSale(null, "sale", 8, null),
-                      "categoryBest", byCategory);
+    public HomeService.Home home() {
+        return home.home();
     }
 
     /** 배송·반품 안내 (화면 위 띠·아래쪽 고객 안내) */

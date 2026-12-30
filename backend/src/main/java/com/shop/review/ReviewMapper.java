@@ -80,6 +80,13 @@ public interface ReviewMapper {
                         LocalDateTime createdAt, String adminReply) {
     }
 
+    /** 첫 화면: 최근 후기 (상품마다 3개까지, 별점으로 거르지 않음) */
+    List<HomeReview> findForHome(@Param("limit") int limit);
+
+    record HomeReview(long reviewId, long productId, String productName, String imageUrl, int rating, String content,
+                      String optionName, String writer, LocalDateTime createdAt) {
+    }
+
     // ── 관리자
 
     List<AdminReview> findForAdmin(@Param("f") AdminFilter f, @Param("offset") int offset, @Param("limit") int limit);
