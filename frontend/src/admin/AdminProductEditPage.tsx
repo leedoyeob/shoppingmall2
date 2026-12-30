@@ -53,6 +53,14 @@ const EMPTY: ProductForm = {
   modelWearSize: '',
 }
 const NEW_OPTION: OptionForm = { optionCode: '', colorName: '', sizeName: '', addPrice: 0, purchaseCost: 0, safetyStock: 5 }
+/** 비워 둔 옵션코드: 상품코드-색상-사이즈. 옵션코드는 영문·숫자만 되므로 한글 색상·사이즈는 C1·S1처럼 순서 번호로 */
+function autoCode(code: string, o: OptionForm, all: OptionForm[]) {
+  const part = (k: 'colorName' | 'sizeName', mark: string) => {
+    const v = o[k].trim().toUpperCase()
+    return /^[A-Z0-9]+$/.test(v) ? v : mark + ([...new Set(all.map((x) => x[k].trim().toUpperCase()))].indexOf(v) + 1)
+  }
+  return `${code}-${part('colorName', 'C')}-${part('sizeName', 'S')}`
+}
 const num = (s: string) => (s.trim() === '' ? null : Number(s))
 
 /** 상품 등록·고치기: 기본 정보 · 판매상태 · 옵션 · 사진 · 가격·상태 이력. 등록은 판매중지로 시작 (대표 사진을 올린 뒤 판매중) */
@@ -67,7 +75,11 @@ export default function AdminProductEditPage() {
   const [detail, setDetail] = useState<ProductDetail | null>(null)
   const [version, setVersion] = useState(0)
   const [error, setError] = useState<string | null>(null)
-  const reload = () => setVersion((v) => v + 1)
+  const [done, setDone] = useState<string | null>(null)
+  const reload = (text = '저장했습니다.') => {
+    setDone(`${text} (${new Date().toLocaleTimeString('ko-KR')})`)
+    setVersion((v) => v + 1)
+  }
 
   useEffect(() => {
     fetchCategories().then(setCats).catch(() => {})
@@ -97,13 +109,14 @@ export default function AdminProductEditPage() {
         {p ? p.productName : '상품 등록'}
         {p && <span className={`admin-status ${p.productStatus === '판매중' ? '' : 'line'}`}>{p.productStatus}</span>}
         {p && p.productStatus === '판매중' && (
-          <a href={`/products/${p.productId}`} target="_blank" rel="noreferrer" className="muted small">
+          <a href={`/product/${p.productId}`} target="_blank" rel="noreferrer" className="muted small">
             고객 화면 ↗
           </a>
         )}
       </h1>
       {!canDo && <p className="muted small">상품 메뉴 조회 권한만 있어 바꿀 수 없습니다.</p>}
-      {p && canDo && <StatusBar id={p.productId} status={p.productStatus} hasMain={detail!.images.some((i) => i.imageType === '대표')} onDone={reload} />}
+      {p && canDo && <StatusBar id={p.productId} status={p.productStatus} hasMain={detail!.images.some((i) => i.imageType === '대표')} onDone={() => reload('판매상태를 바꿨습니다.')} />}
+      {done && <p className="notice" role="status">{done}</p>}
       <Section title="기본 정보">
         <InfoForm
           key={p ? p.updatedAt : 'new'}
@@ -118,10 +131,10 @@ export default function AdminProductEditPage() {
       {detail && (
         <>
           <Section title="옵션 (색상·사이즈)">
-            <Options id={pid} options={detail.options} canDo={canDo} onDone={reload} />
+            <Options id={pid} options={detail.options} canDo={canDo} onDone={() => reload('옵션을 저장했습니다.')} />
           </Section>
           <Section title="사진">
-            <Photos id={pid} images={detail.images} colors={[...new Set(detail.options.map((o) => o.colorName))]} canDo={canDo} onDone={reload} />
+            <Photos id={pid} images={detail.images} colors={[...new Set(detail.options.map((o) => o.colorName))]} canDo={canDo} onDone={() => reload('사진을 저장했습니다.')} />
           </Section>
           <Section title="가격·판매상태 이력">
             {detail.history.length === 0 ? (
@@ -246,7 +259,7 @@ function InfoForm({
     try {
       if (isNew) {
         const code = f.productCode.trim()
-        const r = await createProduct({ ...f, productCode: code, options: opts.map((o) => ({ ...o, optionCode: o.optionCode || `${code}-${o.colorName}-${o.sizeName}` })) })
+        const r = await createProduct({ ...f, productCode: code, options: opts.map((o) => ({ ...o, optionCode: o.optionCode || autoCode(code, o, opts) })) })
         onSaved(r.productId)
       } else {
         await updateProduct(productId, f)
@@ -328,7 +341,7 @@ function InfoForm({
       </div>
       {isNew && (
         <>
-          <h3 className="small">옵션 — 색상·사이즈는 등록 뒤 바꿀 수 없습니다 (안 팔면 숨김). 옵션코드를 비우면 상품코드-색상-사이즈</h3>
+          <h3 className="small">옵션 — 색상·사이즈는 등록 뒤 바꿀 수 없습니다 (안 팔면 숨김). 옵션코드를 비우면 상품코드-색상-사이즈로 만듭니다 (한글 색상은 C1, C2…)</h3>
           <table className="admin-table">
             <thead>
               <tr>

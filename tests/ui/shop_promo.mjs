@@ -29,7 +29,7 @@ await step('목록: 특가·1+1 표시', async () => {
 })
 await b.shot('shop_list.png', 'main')
 await step('상세(1002): 특가가 판매가 · 행사 안내', async () => {
-  await b.go('/product/1002'); await b.has('119,000원'); await b.has('평소 133,000원 → 119,000원'); await b.has('5만원 이상 에코백')
+  await b.go('/product/1002'); await b.has('119,000원'); await b.has('평소 133,000원 → 119,000원'); await b.has('이상 사면 사은품 에코백')
 })
 await b.shot('shop_pdp_special.png', '.pdp-info, main')
 await step('상세(1002): 옵션 골라 장바구니', async () => {

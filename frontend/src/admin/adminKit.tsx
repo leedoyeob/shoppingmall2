@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useState } from 'react'
 import { fetchStock, type StockRow } from '../api/adminProducts'
 import { msg, n, tone } from './adminFormat'
 
@@ -38,18 +38,26 @@ export function OptionPicker({ onPick, label = '옵션 찾기' }: { onPick: (o: 
     }
   }, [query])
 
-  const search = (e: FormEvent) => {
-    e.preventDefault()
-    setQuery(q.trim())
-  }
+  const search = () => setQuery(q.trim())
   return (
     <div className="option-picker">
-      <form className="admin-search" onSubmit={search}>
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="상품코드 · 옵션코드 · 상품 이름" aria-label={label} />
-        <button type="submit" className="line-btn">
+      {/* 입고 등록처럼 다른 form 안에서도 쓰므로 form이 아님 (form 안의 form은 바깥 입력까지 날림) */}
+      <div className="admin-search" role="search">
+        <input
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
+            e.preventDefault()
+            search()
+          }}
+          placeholder="상품코드 · 옵션코드 · 상품 이름"
+          aria-label={label}
+        />
+        <button type="button" className="line-btn" onClick={search}>
           찾기
         </button>
-      </form>
+      </div>
       {error && <p className="error small">{error}</p>}
       {rows && query && (
         <ul className="option-picker-list">
