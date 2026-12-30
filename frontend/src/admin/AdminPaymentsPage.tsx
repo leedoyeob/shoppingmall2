@@ -8,6 +8,7 @@ import { leftText, when } from '../api/orders'
 import { msg, won } from './adminFormat'
 import { useAdmin } from './useAdmin'
 import { useBadges } from './useBadges'
+import { Loading } from './adminKit'
 
 const TABS = [
   ['deposits', '무통장 입금 확인'],
@@ -97,7 +98,7 @@ function Deposits({ canDo, onDone }: { canDo: boolean; onDone: (m: string) => vo
     }
   }
 
-  if (!rows) return <p className="muted">{error ?? '불러오는 중…'}</p>
+  if (!rows) return error ? <p className="error">{error}</p> : <Loading />
   return (
     <>
       {error && <p className="error">{error}</p>}
@@ -196,7 +197,7 @@ function Transfers({ canDo, onDone }: { canDo: boolean; onDone: (m: string) => v
     }
   }
 
-  if (!rows) return <p className="muted">{error ?? '불러오는 중…'}</p>
+  if (!rows) return error ? <p className="error">{error}</p> : <Loading />
   return (
     <>
       <p className="muted small">무통장입금 주문의 환불입니다. 은행에서 고객 계좌로 보낸 뒤 은행 송금번호를 넣어 완료하세요. 계좌가 아직 없으면 고객이 주문 상세에서 1원 인증을 해야 합니다. 관리자가 만든 환불은 <b>만든 사람이 아닌 다른 관리자</b>가 송금을 승인합니다.</p>
@@ -302,7 +303,7 @@ function Webhooks({ canDo, onDone }: { canDo: boolean; onDone: (m: string) => vo
       </div>
       {error && <p className="error">{error}</p>}
       {!rows ? (
-        <p className="muted">불러오는 중…</p>
+        <Loading />
       ) : rows.length === 0 ? (
         <p className="muted">알림이 없습니다.</p>
       ) : (
@@ -425,7 +426,7 @@ function Recon({ canDo, onDone }: { canDo: boolean; onDone: (m: string) => void 
       </p>
       {error && <p className="error">{error}</p>}
       {!view ? (
-        <p className="muted">불러오는 중…</p>
+        <Loading />
       ) : view.rows.length === 0 ? (
         <p className="muted">{status === '미처리' ? '확인할 것이 없습니다.' : '대사 기록이 없습니다.'}</p>
       ) : (

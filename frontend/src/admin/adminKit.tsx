@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type CSSProperties } from 'react'
 import { fetchStock, type StockRow } from '../api/adminProducts'
 import { msg, n, tone } from './adminFormat'
+import { useCount } from './useCount'
 
 /** 관리자 화면 공통: 쪽 넘김 · 옵션 고르기 */
 export function Pager({ page, pages, go }: { page: number; pages: number; go: (p: number) => void }) {
@@ -92,4 +93,27 @@ export function OptionPicker({ onPick, label = '옵션 찾기' }: { onPick: (o: 
 export function Chip({ s, sub }: { s: string | null | undefined; sub?: boolean }) {
   if (!s) return null
   return <span className={`chip chip-${tone(s)}${sub ? ' chip-sub' : ''}`}>{s}</span>
+}
+
+/** 불러오는 동안: 표 모양 뼈대 (금방 오면 안 보이게 조금 늦게 나타남) */
+export function Loading({ rows = 6 }: { rows?: number }) {
+  return (
+    <div className="a-skel" role="status">
+      <span className="sr-only">불러오는 중…</span>
+      {Array.from({ length: rows }, (_, i) => (
+        <i key={i} style={{ '--w': `${[92, 78, 86, 70, 82, 74][i % 6]}%` } as CSSProperties} />
+      ))}
+    </div>
+  )
+}
+
+/** 올라가는 숫자 */
+export function Count({ value }: { value: number }) {
+  return <>{n(useCount(value))}</>
+}
+
+/** 이름 첫 글자 동그라미 (사람이 많은 표에서 눈에 잡히게). 색은 글자로 정해 같은 사람은 늘 같은 색 */
+export function Avatar({ name }: { name: string | null | undefined }) {
+  const c = (name ?? '').trim().slice(0, 1) || '?'
+  return <span className={`a-ava t${c.charCodeAt(0) % 4}`} aria-hidden="true">{c}</span>
 }

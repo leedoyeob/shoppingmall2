@@ -22,7 +22,7 @@ import {
   type LogPage,
 } from '../api/adminSettings'
 import { when } from '../api/orders'
-import { Pager } from './adminKit'
+import { Pager, Loading } from './adminKit'
 import { msg, n } from './adminFormat'
 
 type Menus = Partial<Record<Menu, Level>>
@@ -121,7 +121,7 @@ export default function AdminAccountsPage() {
           }}
         />
       )}
-      {!data && !error && <p className="muted">불러오는 중…</p>}
+      {!data && !error && <Loading />}
       {data && (
         <table className="admin-table">
           <thead>

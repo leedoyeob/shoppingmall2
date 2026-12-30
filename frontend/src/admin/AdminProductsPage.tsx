@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { when } from '../api/orders'
 import { fetchAdminProducts, fetchCategories, pagesOf, PRODUCT_STATUS, type Category, type Page, type ProductRow } from '../api/adminProducts'
 import { msg, n } from './adminFormat'
-import { Pager } from './adminKit'
+import { Pager, Loading, Chip } from './adminKit'
 import { useAdmin } from './useAdmin'
 import HiddenNote from './HiddenNote'
 import ProductImage from '../components/ProductImage'
@@ -99,7 +99,7 @@ export default function AdminProductsPage() {
       {error && <p className="error">{error}</p>}
       {d && <HiddenNote what="판매중지 상품" count={data?.off ?? 0} all={f.all} onToggle={() => go({ all: !f.all })} />}
       {!d ? (
-        !error && <p className="muted">불러오는 중…</p>
+        !error && <Loading />
       ) : d.rows.length === 0 ? (
         <p className="empty">상품이 없습니다.</p>
       ) : (
@@ -134,7 +134,7 @@ export default function AdminProductsPage() {
                   </td>
                   <td className="small">{p.categoryName}</td>
                   <td>
-                    <span className={`admin-status ${p.productStatus === '판매중' ? '' : 'line'}`}>{p.productStatus}</span>
+                    <Chip s={p.productStatus} />
                   </td>
                   <td className="num">{n(p.originalPrice)}</td>
                   <td className="num">{n(p.salePrice)}</td>

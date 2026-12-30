@@ -6,7 +6,7 @@ import {
 } from '../api/notify'
 import { when } from '../api/orders'
 import { msg, n } from './adminFormat'
-import { Pager } from './adminKit'
+import { Pager, Loading } from './adminKit'
 import { useAdmin } from './useAdmin'
 
 /**
@@ -116,7 +116,7 @@ function Log({ status, event, q, page, go, canDo, onResent }: {
       </form>
       {done && <p className="notice small">{done}</p>}
       {error && <p className="error">{error}</p>}
-      {!d ? !error && <p className="muted">불러오는 중…</p> : d.rows.length === 0 ? <p className="empty">알림이 없습니다.</p> : (
+      {!d ? !error && <Loading /> : d.rows.length === 0 ? <p className="empty">알림이 없습니다.</p> : (
         <table className="admin-table">
           <thead>
             <tr><th>보낸 때</th><th>종류</th><th>받는 사람</th><th>내용</th><th>상태</th><th /></tr>
@@ -155,7 +155,7 @@ function Log({ status, event, q, page, go, canDo, onResent }: {
 }
 
 function RestockTable({ summary }: { summary: NotifySummary | null }) {
-  if (!summary) return <p className="muted">불러오는 중…</p>
+  if (!summary) return <Loading />
   if (summary.restock.length === 0) return <p className="empty">재입고 알림을 기다리는 옵션이 없습니다.</p>
   return (
     <>
@@ -188,7 +188,7 @@ function Templates() {
     fetchTemplates().then(setRows).catch((e) => setError(msg(e)))
   }, [])
   if (error) return <p className="error">{error}</p>
-  if (!rows) return <p className="muted">불러오는 중…</p>
+  if (!rows) return <Loading />
   return (
     <>
       <p className="muted small">알림톡 문구는 카카오 승인을 받은 것만 보낼 수 있어 여기서 고치지 않습니다. #{'{'}…{'}'} 자리에 주문번호 등이 들어갑니다.</p>

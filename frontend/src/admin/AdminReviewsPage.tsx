@@ -5,6 +5,7 @@ import { ApiFailure } from '../api/client'
 import { when } from '../api/orders'
 import { fetchAdminReviews, photosOf, setReviewReply, setReviewStatus, type AdminReview, type AdminReviewPage } from '../api/reviews'
 import { useAdmin } from './useAdmin'
+import { Loading } from './adminKit'
 
 const msg = (e: unknown) => (e instanceof ApiFailure ? e.message : '서버에 연결하지 못했습니다.')
 const TABS = [
@@ -74,7 +75,7 @@ export default function AdminReviewsPage() {
       {!canDo && <p className="muted small">상품 메뉴 조회 권한만 있어 숨김·답변은 할 수 없습니다.</p>}
       {error && <p className="error">{error}</p>}
       {!d ? (
-        !error && <p className="muted">불러오는 중…</p>
+        !error && <Loading />
       ) : d.rows.length === 0 ? (
         <p className="empty">후기가 없습니다.</p>
       ) : (

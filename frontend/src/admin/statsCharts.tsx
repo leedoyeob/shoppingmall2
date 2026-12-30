@@ -1,5 +1,6 @@
 import { fmtAxis, n } from './adminFormat'
 import { SERIES } from './chartColors'
+import { CountText } from './dashMotion'
 import { useWidth } from './useWidth'
 import { useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
@@ -97,14 +98,14 @@ export function ColumnChart({ points, height = 220, format = fmtAxis, legend, ar
         {points.map((p, i) => (
           <g key={p.key}>
             {hover === i && <rect x={padL + band * i} y={padT} width={band} height={plotH} fill="#f6f3ef" />}
-            <path d={barPath(padL + band * i + (band - bw) / 2, bw, y(0), y(p.value))} fill={C.s1} />
+            <path className="viz-col" style={{ transformOrigin: `0 ${y(0)}px`, animationDelay: `${(i / points.length) * 500}ms` }} d={barPath(padL + band * i + (band - bw) / 2, bw, y(0), y(p.value))} fill={C.s1} />
             {i % every === 0 && (
               <text x={padL + band * i + band / 2} y={height - 8} textAnchor="middle" className="viz-tick">{p.label}</text>
             )}
           </g>
         ))}
         {linePts.length > 1 && (
-          <polyline points={linePts.join(' ')} fill="none" stroke={C.s2} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
+          <polyline className="viz-line" pathLength={1} points={linePts.join(' ')} fill="none" stroke={C.s2} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
         )}
         {hp?.line != null && hover != null && (
           <circle cx={padL + band * hover + band / 2} cy={y(hp.line)} r={4} fill={C.s2} stroke="#fff" strokeWidth={2} />
@@ -145,7 +146,7 @@ export function BarList({ rows, format, empty = '자료가 없습니다.', share
         <li key={r.key} title={r.note} className={r.to ? 'go' : undefined}>
           <span className="viz-bars-name">{r.to ? <Link to={r.to}>{r.name}</Link> : r.name}</span>
           <span className="viz-bars-track">
-            <span className="viz-bars-fill" style={{ width: `${(Math.max(0, r.value) / max) * 100}%`, background: C.s1 }} />
+            {r.value > 0 && <span className="viz-bars-fill" style={{ width: `${(r.value / max) * 100}%`, background: C.s1 }} />}
           </span>
           <span className="viz-bars-val">
             {format(r.value)}
@@ -169,7 +170,7 @@ export function Stat({ label, value, sub, hero, warn, delta, spark, to }: {
   const body = (
     <>
       <span className="stat-label">{label}</span>
-      <strong className="stat-value">{value}</strong>
+      <strong className="stat-value">{typeof value === 'string' ? <CountText text={value} /> : value}</strong>
       {delta && <Delta {...delta} />}
       {sub && <span className="stat-sub">{sub}</span>}
       {spark && spark.length > 1 && <Sparkline values={spark} />}
@@ -253,7 +254,7 @@ export function StackedColumns({ points, series, height = 220, format = fmtAxis,
           return (
             <g key={p.key}>
               {hover === i && <rect x={padL + band * i} y={padT} width={band} height={plotH} fill="#f6f3ef" />}
-              {p.parts.map((v, k) => {
+              <g className="viz-col" style={{ transformOrigin: `0 ${y(0)}px`, animationDelay: `${i * 90}ms` }}>{p.parts.map((v, k) => {
                 if (v <= 0) return null
                 const y0 = y(acc) - (acc > 0 ? 2 : 0)
                 acc += v
@@ -262,7 +263,7 @@ export function StackedColumns({ points, series, height = 220, format = fmtAxis,
                 return k === top
                   ? <path key={k} d={barPath(x, bw, y0, y1)} fill={series[k].color} />
                   : <rect key={k} x={x} y={y1} width={bw} height={y0 - y1} fill={series[k].color} />
-              })}
+              })}</g>
               <text x={padL + band * i + band / 2} y={height - 8} textAnchor="middle" className="viz-tick">{p.label}</text>
             </g>
           )

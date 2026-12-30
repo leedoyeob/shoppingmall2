@@ -6,6 +6,7 @@ import { leftText, when } from '../api/orders'
 import { msg, n, won } from './adminFormat'
 import { useAdmin } from './useAdmin'
 import HiddenNote from './HiddenNote'
+import { Loading, Chip } from './adminKit'
 
 const STATES = ['', '진행중', '예정', '멈춤', '끝남'] as const
 const pad = (v: number) => String(v).padStart(2, '0')
@@ -208,7 +209,7 @@ export default function AdminPromosPage() {
       </nav>
       {state === '' && <HiddenNote what="끝난 행사" count={endedCount} all={showEnded} onToggle={() => setParams(showEnded ? {} : { ended: '1' })} />}
       {!rows ? (
-        !error && <p className="muted">불러오는 중…</p>
+        !error && <Loading />
       ) : shown.length === 0 ? (
         <p className="muted">행사가 없습니다.</p>
       ) : (
@@ -254,7 +255,7 @@ export default function AdminPromosPage() {
                   {r.state === '진행중' && leftText(r.endAt) && <div className="muted">{leftText(r.endAt)}</div>}
                 </td>
                 <td>
-                  <span className={`admin-status${r.state === '진행중' ? '' : ' line'}`}>{r.state}</span>
+                  <Chip s={r.state} />
                 </td>
                 <td className="num">{n(r.usedLines)}</td>
                 <td className="small">

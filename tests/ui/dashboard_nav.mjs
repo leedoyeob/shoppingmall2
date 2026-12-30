@@ -6,18 +6,25 @@ const b = await open(9482, 1440)
 await adminLogin(b)
 const path = () => b.js('location.pathname + location.search')
 
+// 오늘 결제 주문 칸 = 맨 위 현황판 (오늘 결제가 없으면 마지막 결제일로 넘어가 있어서 '오늘'을 누름). 숫자가 다 올라갈 때까지 기다림
+const TILE = `[...document.querySelectorAll('a.lb-kpi')].find((a) => a.innerText.includes('결제 주문'))`
+const todayTile = async () => {
+  await b.until(`!!${TILE}`, '결제 주문 칸', 10000)
+  await b.click('오늘', '.lb-seg'); await sleep(2500)
+}
+
 await step('오늘 결제 주문 칸 → 오늘 주문 목록', async () => {
   await b.go('/admin/dashboard')
-  await b.until(`!!document.querySelector('.dash-today a.stat')`, '오늘 칸', 10000)
-  await b.js(`document.querySelector('.dash-today a.stat[aria-label="결제 주문 자세히 보기"]').click()`)
+  await todayTile()
+  await b.js(`${TILE}.click()`)
   await sleep(800)
   const p = decodeURIComponent(await path())
   if (!/^\/admin\/orders\?view=전체&from=(\d{4}-\d{2}-\d{2})&to=\1&by=paid$/.test(p)) throw new Error(p)
   await b.has('결제일')
   // 칸 숫자 = 목록 건수 (오늘 결제된 주문)
-  await b.go('/admin/dashboard'); await b.until(`!!document.querySelector('.dash-today a.stat')`, '오늘 칸', 10000)
-  const tile = await b.js(`document.querySelector('.dash-today a.stat[aria-label="결제 주문 자세히 보기"] .stat-value').innerText.replace(/[^0-9]/g, '')`)
-  await b.js(`document.querySelector('.dash-today a.stat[aria-label="결제 주문 자세히 보기"]').click()`)
+  await b.go('/admin/dashboard'); await todayTile()
+  const tile = await b.js(`${TILE}.querySelector('strong').innerText.replace(/[^0-9]/g, '')`)
+  await b.js(`${TILE}.click()`)
   await b.until(`location.pathname === '/admin/orders' && (!!document.querySelector('.empty') || /^[\\d,]+건/.test(document.querySelector('main p.muted.small')?.innerText ?? ''))`, '목록 건수', 10000)
   const list = await b.js(`(document.querySelector('main p.muted.small')?.innerText.match(/^([\\d,]+)건/)||[,'0'])[1].replace(/,/g, '')`)
   if (tile !== list) throw new Error(`칸 ${tile} ≠ 목록 ${list}`)

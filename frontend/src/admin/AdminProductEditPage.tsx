@@ -25,6 +25,7 @@ import {
 import { msg, n } from './adminFormat'
 import { useAdmin } from './useAdmin'
 import ProductImage from '../components/ProductImage'
+import { Loading } from './adminKit'
 
 const EMPTY: ProductForm = {
   productCode: '',
@@ -95,7 +96,7 @@ export default function AdminProductEditPage() {
     }
   }, [isNew, pid, version])
 
-  if (!isNew && !detail) return error ? <p className="error">{error}</p> : <p className="muted">불러오는 중…</p>
+  if (!isNew && !detail) return error ? <p className="error">{error}</p> : <Loading />
   const p = detail?.product
 
   return (

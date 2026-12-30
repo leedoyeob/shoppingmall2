@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   addDays, daysBetween, fetchCart, fetchInsights, fetchOverview, fetchProfit, fetchSales, refreshStats, ymd,
@@ -10,6 +10,9 @@ import { ORDINAL, OUTSIDE, SERIES } from './chartColors'
 import { BarList, ColumnChart, SegmentBar, StackedColumns as Stacked, Stat } from './statsCharts'
 import LiveBoard from './LiveBoard'
 import { useAdmin } from './useAdmin'
+import { Loading } from './adminKit'
+import { CountText, DashNav } from './dashMotion'
+import { useCardsIn } from './useCardsIn'
 
 /** 운영 이상 종류 → 설명 · 가서 처리할 화면. info = 참고만 (고객 쪽 실패라 관리자가 할 일이 없음 → 회색, 아래로) */
 const ALERTS: Record<string, { text: string; to?: string; info?: boolean; hint?: string }> = {
@@ -80,11 +83,22 @@ export default function AdminDashboardPage() {
       .finally(() => setBusy(false))
   }, [])
 
+  const root = useRef<HTMLDivElement>(null)
+  useCardsIn(root)
+  const nav = [
+    { id: 'dash-now', name: '하루 현황' },
+    ...(ov ? [{ id: 'dash-todo', name: '처리할 일', count: todoOf(ov).length }] : []),
+    { id: 'dash-period', name: '기간 통계' },
+    ...(ins ? [{ id: 'dash-flow', name: '주문 · 배송' }, { id: 'dash-customer', name: '고객' }] : []),
+    ...(cart ? [{ id: 'dash-cart', name: '장바구니' }] : []),
+    ...(profit ? [{ id: 'dash-profit', name: '손익' }] : []),
+  ]
+
   const days = Math.round((Date.parse(range.to) - Date.parse(range.from)) / 86_400_000) + 1
   const pick = (d: number) => setRange({ from: addDays(today, -(d - 1)), to: today })
 
   return (
-    <>
+    <div ref={root}>
       <div className="dash-head">
         <h1 className="admin-title">대시보드</h1>
         {ov && (
@@ -105,11 +119,14 @@ export default function AdminDashboardPage() {
         </p>
       )}
 
-      <LiveBoard today={today} version={version} />
+      <DashNav items={nav} />
+      <div id="dash-now" className="dash-spot">
+        <LiveBoard today={today} version={version} />
+      </div>
 
       {ov && <TodaySection ov={ov} />}
 
-      <section className="dash-section">
+      <section id="dash-period" className="dash-section dash-spot">
         <div className="dash-section-head">
           <h2>기간 통계</h2>
           <div className="dash-range">
@@ -125,7 +142,7 @@ export default function AdminDashboardPage() {
               onChange={(e) => e.target.value && setRange((r) => ({ ...r, to: e.target.value }))} />
           </div>
         </div>
-        {!sales ? !error && <p className="muted">불러오는 중…</p> : <SalesSection sales={sales} ins={ins} sort={sort} setSort={setSort} today={today} />}
+        {!sales ? !error && <Loading /> : <SalesSection sales={sales} ins={ins} sort={sort} setSort={setSort} today={today} />}
       </section>
 
       {ins && <FlowSection ins={ins} />}
@@ -133,26 +150,28 @@ export default function AdminDashboardPage() {
 
       {cart && <CartSection cart={cart} />}
       {profit && <ProfitSection page={profit} />}
-    </>
+    </div>
   )
 }
 
+/** 처리할 운영 이상 (참고용은 뺌) */
+const todoOf = (ov: Overview) => ov.alerts.filter((a) => a.alertCount > 0 && !ALERTS[a.alertType]?.info)
+
+/** 결제 금액·결제 주문은 위 현황판에 있어서 여기에는 안 넣음 */
 function TodaySection({ ov }: { ov: Overview }) {
   const t = ov.today
   // 처리할 것 먼저, 참고는 뒤로 (머리 숫자는 처리할 것만)
   const alerts = ov.alerts.filter((a) => a.alertCount > 0)
     .sort((a, b) => Number(!!ALERTS[a.alertType]?.info) - Number(!!ALERTS[b.alertType]?.info) || a.sortNo - b.sortNo)
-  const todo = alerts.filter((a) => !ALERTS[a.alertType]?.info).length
+  const todo = todoOf(ov).length
+  const waited = (at: string) => Math.floor((Date.parse(t.baseDate) - Date.parse(at.slice(0, 10))) / 86_400_000)
   return (
-    <section className="dash-section">
+    <section id="dash-todo" className="dash-section dash-spot">
       <div className="dash-section-head">
         <h2>오늘 처리할 일 <span className="muted small">{t.baseDate}</span></h2>
       </div>
       <div className="dash-today">
         <div className="stat-grid">
-        <Stat label="오늘 순매출" value={won(t.netSales)} sub={`결제 ${won(t.payAmount)} − 환불 ${won(t.refundAmount)}`}
-          to={ordersLink('전체', t.baseDate, t.baseDate, 'paid')} />
-          <Stat label="결제 주문" value={`${n(t.payCount)}건`} to={ordersLink('전체', t.baseDate, t.baseDate, 'paid')} />
           <Stat label="취소 신청" value={`${n(t.cancelRequests)}건`} sub="신청 수 기준" to={ordersLink('전체', t.baseDate, t.baseDate, 'cancel')} />
           <Stat label="반품 · 교환 신청" value={`${n(t.returnRequests)} · ${n(t.exchangeRequests)}건`} sub="신청 수 기준" to={ordersLink('전체', t.baseDate, t.baseDate, 'claim')} />
           <Stat label="발송 · 배송완료" value={`${n(t.shippedCount)} · ${n(t.deliveredCount)}건`} sub="상자 수 기준" to={ordersLink('전체', t.baseDate, t.baseDate, 'shipped')} />
@@ -172,9 +191,11 @@ function TodaySection({ ov }: { ov: Overview }) {
                 return (
                   <li key={a.alertType} className={info.info ? 'info' : undefined}>
                     <span className="dash-alert-icon" aria-hidden>{info.info ? 'i' : '!'}</span>
-                    <span>
-                      <b>{a.alertType}</b> {n(a.alertCount)}건
-                      <span className="muted small"> · {info.text}{a.oldestAt ? ` · 가장 오래된 것 ${when(a.oldestAt, false)}` : ''}</span>
+                    <b>{a.alertType}</b>
+                    <strong><CountText text={`${n(a.alertCount)}건`} /></strong>
+                    <span className="muted small dash-alert-text">
+                      {info.text}
+                      {a.oldestAt && <> · 가장 오래된 것 {when(a.oldestAt, false)}{waited(a.oldestAt) > 0 && ` (${n(waited(a.oldestAt))}일째)`}</>}
                     </span>
                     {info.to ? <Link className="small" to={info.to}>처리하러 가기 →</Link>
                       : <span className="muted small">{info.info ? '참고' : info.hint ?? ''}</span>}
@@ -381,7 +402,7 @@ function FlowSection({ ins }: { ins: Insights }) {
     }
   })
   return (
-    <section className="dash-section">
+    <section id="dash-flow" className="dash-section dash-spot">
       <div className="dash-section-head"><h2>주문 흐름 · 배송 <span className="muted small">{ins.period.from} ~ {ins.period.to}</span></h2></div>
       <div className="dash-card">
         <h3>이 기간 주문은 지금 어디까지 왔나 <span className="muted small">주문 {n(parts.reduce((a, p) => a + p.value, 0))}건 · 지금 상태 기준</span></h3>
@@ -448,7 +469,7 @@ function CustomerSection({ ins }: { ins: Insights }) {
   }))
   const gradeTotal = ins.grades.reduce((a, g) => a + g.members, 0)
   return (
-    <section className="dash-section">
+    <section id="dash-customer" className="dash-section dash-spot">
       <div className="dash-section-head"><h2>고객 <span className="muted small">최근 6달 · 회원 기준</span></h2></div>
       <div className="stat-grid four">
         <Stat label={`${last ? ym(last.month) : '이번 달'} 구매 회원`} value={last ? `${n(last.buyers)}명` : '-'}
@@ -496,7 +517,7 @@ function CustomerSection({ ins }: { ins: Insights }) {
 
 function CartSection({ cart }: { cart: Cart }) {
   return (
-    <section className="dash-section">
+    <section id="dash-cart" className="dash-section dash-spot">
       <div className="dash-section-head"><h2>장바구니</h2></div>
       <div className="dash-cols">
         <div className="dash-card">
@@ -558,7 +579,7 @@ function ProfitSection({ page }: { page: ProfitPage }) {
     }
   })
   return (
-    <section className="dash-section">
+    <section id="dash-profit" className="dash-section dash-spot">
       <div className="dash-section-head"><h2>손익 <span className="muted small">순매출 − 판매원가 − 기타비용</span></h2></div>
       <div className="stat-grid four">
         <Stat label="순매출" value={wonShort(sum.net)} spark={sp('netSales')} />

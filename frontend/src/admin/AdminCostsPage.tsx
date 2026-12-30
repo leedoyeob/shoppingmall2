@@ -5,6 +5,7 @@ import { when } from '../api/orders'
 import { msg, n, won } from './adminFormat'
 import { useAdmin } from './useAdmin'
 import HiddenNote from './HiddenNote'
+import { Loading } from './adminKit'
 
 const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 const today = () => ymd(new Date())
@@ -194,7 +195,7 @@ export default function AdminCostsPage() {
 
       <HiddenNote what="취소한 비용" count={canceled} all={all} onToggle={() => setAll(!all)} />
       {!data ? (
-        !error && <p className="muted">불러오는 중…</p>
+        !error && <Loading />
       ) : shown.length === 0 ? (
         <p className="muted">이 기간에 넣은 비용이 없습니다.</p>
       ) : (

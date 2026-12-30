@@ -8,6 +8,7 @@ import OrderSheetPage from './pages/OrderSheetPage'
 import PayReturnPage from './pages/PayReturnPage'
 import OrdersPage from './pages/OrdersPage'
 import OrderDetailPage from './pages/OrderDetailPage'
+import ErrorGuard from './components/ErrorGuard'
 import Layout from './components/Layout'
 import HomePage from './pages/HomePage'
 import ShopPage from './pages/ShopPage'
@@ -35,6 +36,7 @@ const AdminApp = lazy(() => import('./admin/AdminApp'))
 export default function App() {
   return (
     <BrowserRouter>
+      <ErrorGuard>
       <Routes>
         <Route
           path="/admin/*"
@@ -46,6 +48,7 @@ export default function App() {
         />
         <Route path="*" element={<ShopApp />} />
       </Routes>
+      </ErrorGuard>
     </BrowserRouter>
   )
 }
@@ -56,6 +59,7 @@ function ShopApp() {
       <SiteProvider>
         <CartCountProvider>
             <Layout>
+              <ErrorGuard>
               <Routes>
                 <Route path="/" element={<HomePage />} />
                 <Route path="/shop" element={<ShopPage />} />
@@ -88,6 +92,7 @@ function ShopApp() {
                 <Route path="/signup/social" element={<SignupPage social />} />
                 <Route path="*" element={<p className="center muted">없는 페이지입니다.</p>} />
               </Routes>
+              </ErrorGuard>
             </Layout>
         </CartCountProvider>
       </SiteProvider>

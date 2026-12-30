@@ -4,6 +4,7 @@ import { createCategory, fetchCategoryTree, importProducts, updateCategory, type
 import { msg, n } from './adminFormat'
 import { useAdmin } from './useAdmin'
 import HiddenNote from './HiddenNote'
+import { Loading } from './adminKit'
 
 /** 카테고리 관리 (메뉴 '상품'): 대분류 → 소분류, 이름·순서·숨김. 지우지 않음, 코드는 주소라 못 바꿈 */
 export function AdminCategoriesPage() {
@@ -73,7 +74,7 @@ export function AdminCategoriesPage() {
       )}
       <HiddenNote what="쓰지 않는 카테고리" count={(rows ?? []).length - live.length} all={all} onToggle={() => setAll(!all)} />
       {!rows ? (
-        <p className="muted">불러오는 중…</p>
+        <Loading />
       ) : (
         <table className="admin-table">
           <thead>

@@ -9,6 +9,7 @@ import type { Box } from '../api/orders'
 import { until, when } from '../api/orders'
 import { msg, n } from './adminFormat'
 import { useAdmin } from './useAdmin'
+import { Loading } from './adminKit'
 
 const FILTERS = [
   ['open', '처리 안 끝남'],
@@ -103,7 +104,7 @@ export default function AdminDeliveryProblemsPage() {
       </form>
       {error && <p className="error">{error}</p>}
       {!data ? (
-        !error && <p className="muted">불러오는 중…</p>
+        !error && <Loading />
       ) : data.rows.length === 0 ? (
         <p className="muted">배송 문제가 없습니다.</p>
       ) : (
@@ -218,7 +219,7 @@ export function AdminDeliveryProblemPage() {
     }
   }
 
-  if (!d) return <p className="muted">{error ?? '불러오는 중…'}</p>
+  if (!d) return error ? <p className="error">{error}</p> : <Loading />
   const p = d.problem
   const open = isOpen(p.status)
   const type = types?.types.find((t) => t.code === p.typeCode)

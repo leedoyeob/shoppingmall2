@@ -4,7 +4,18 @@ import { DATE_BY, fetchAdminOrders, VIEWS, type DateBy, type OrderPage, type Vie
 import { ApiFailure } from '../api/client'
 import { when } from '../api/orders'
 import { krw } from '../api/products'
-import { Chip } from './adminKit'
+import { Icon } from './AdminLayout'
+import { Avatar, Chip, Count, Loading } from './adminKit'
+
+/** 위 카드 = 할 일이 있는 묶음, 아래 탭 = 주문상태별 */
+const FLOW = [
+  { v: '발송대기', icon: 'box' },
+  { v: '발송지연', icon: 'clock', hot: true },
+  { v: '배송중', icon: 'truck' },
+  { v: '반품교환', icon: 'return', hot: true },
+  { v: '환불지연', icon: 'alert', hot: true },
+] as const
+const isFlow = (v: View) => FLOW.some((f) => f.v === v)
 
 /** 탭마다 무엇을 센 숫자인지 (탭끼리 겹치거나 더 많을 수 있어서) */
 const VIEW_HINT: Partial<Record<View, string>> = {
@@ -60,11 +71,24 @@ export default function AdminOrdersPage() {
   return (
     <>
       <h1 className="admin-title">주문관리</h1>
-      <div className="admin-tabs" role="tablist">
-        {VIEWS.map((v) => (
-          <button key={v} type="button" role="tab" aria-selected={v === view} className={v === view ? 'on' : ''} onClick={() => go(v)}>
+      <div className="a-flow">
+        {FLOW.map((f) => {
+          const num = count[f.v]
+          return (
+            <button key={f.v} type="button" aria-pressed={f.v === view} className={`a-flow-card${f.v === view ? ' on' : ''}${'hot' in f && !!num ? ' hot' : ''}`} onClick={() => go(f.v)}>
+              <span className="a-flow-ico">
+                <Icon name={f.icon} />
+              </span>
+              <span className="a-flow-name">{f.v}</span>
+              <b>{num === undefined ? '–' : <Count value={num} />}</b>
+            </button>
+          )
+        })}
+      </div>
+      <div className="admin-tabs">
+        {VIEWS.filter((v) => !isFlow(v)).map((v) => (
+          <button key={v} type="button" aria-pressed={v === view} className={v === view ? 'on' : ''} onClick={() => go(v)}>
             {v}
-            {count[v] !== undefined && <em className={count[v]! > 0 && (v === '발송지연' || v === '환불지연' || v === '반품교환') ? 'hot' : ''}>{count[v]}</em>}
           </button>
         ))}
       </div>
@@ -86,7 +110,7 @@ export default function AdminOrdersPage() {
       )}
       {error && <p className="error">{error}</p>}
       {!d ? (
-        !error && <p className="muted">불러오는 중…</p>
+        !error && <Loading />
       ) : d.rows.length === 0 ? (
         <p className="empty">{view === '발송대기' ? '보낼 주문이 없습니다.' : '주문이 없습니다.'}</p>
       ) : (
@@ -117,9 +141,14 @@ export default function AdminOrdersPage() {
                     </td>
                     <td>{when(r.orderedAt)}</td>
                     <td>
-                      {r.ordererName}
-                      <br />
-                      <span className="muted small">{r.loginId ?? '비회원'}</span>
+                      <div className="a-who">
+                        <Avatar name={r.ordererName} />
+                        <span>
+                          {r.ordererName}
+                          <br />
+                          <span className="muted small">{r.loginId ?? '비회원'}</span>
+                        </span>
+                      </div>
                     </td>
                     <td>
                       {r.firstProductName}

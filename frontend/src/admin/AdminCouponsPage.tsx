@@ -7,7 +7,7 @@ import {
 import { fetchCategories, type Category } from '../api/products'
 import { when } from '../api/orders'
 import { msg, n } from './adminFormat'
-import { Pager } from './adminKit'
+import { Pager, Loading, Chip } from './adminKit'
 import { useAdmin } from './useAdmin'
 import HiddenNote from './HiddenNote'
 
@@ -70,7 +70,7 @@ export function AdminCouponsPage() {
       {error && <p className="error">{error}</p>}
       {d && <HiddenNote what="종료된 쿠폰" count={off} all={all} onToggle={() => go({ all: !all })} />}
       {!d ? (
-        !error && <p className="muted">불러오는 중…</p>
+        !error && <Loading />
       ) : d.rows.length === 0 ? (
         <p className="empty">쿠폰이 없습니다.</p>
       ) : (
@@ -124,7 +124,7 @@ function CouponRows({ c, canDo, open, toggle, onChange, grades }: {
         <td className="num">{n(c.issuedCount)}</td>
         <td className="num">{n(c.usedCount)}<div className="muted small">{c.issuedCount > 0 ? `${Math.round((c.usedCount / c.issuedCount) * 100)}%` : ''}</div></td>
         <td>
-          <span className={`admin-status${c.couponStatus === '발급중' ? '' : ' line'}`}>{c.couponStatus}</span>
+          <Chip s={c.couponStatus} />
           {canDo && c.couponStatus !== '종료' && (
             <div className="admin-inline">
               {c.couponStatus === '발급중' && <button type="button" className="line-btn" disabled={busy} onClick={() => status('발급중지')}>중지</button>}

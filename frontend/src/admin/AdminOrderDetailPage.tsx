@@ -7,6 +7,7 @@ import { boxLabel, when, type Claim } from '../api/orders'
 import { krw } from '../api/products'
 import { cleanNote } from './adminFormat'
 import { OrderProblems } from './AdminDeliveryProblemsPage'
+import { Loading } from './adminKit'
 
 const msg = (e: unknown) => (e instanceof ApiFailure ? e.message : '서버에 연결하지 못했습니다.')
 
@@ -51,7 +52,7 @@ export default function AdminOrderDetailPage() {
   }
 
   const o = loaded?.no === orderNo ? loaded.o : null
-  if (!o) return <p className="muted">{error ?? '불러오는 중…'}</p>
+  if (!o) return error ? <p className="error">{error}</p> : <Loading />
   const h = o.head
   const p = o.orderer
   const lineName = (code: number) => o.lines.find((l) => l.orderCode === code)?.productName ?? `${code}번 줄`

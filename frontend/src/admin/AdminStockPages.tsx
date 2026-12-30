@@ -31,7 +31,7 @@ import {
   type StockRow,
 } from '../api/adminProducts'
 import { msg, n } from './adminFormat'
-import { OptionPicker, Pager } from './adminKit'
+import { OptionPicker, Pager, Loading } from './adminKit'
 import { useAdmin } from './useAdmin'
 
 /** 재고 화면 공통 탭 */
@@ -122,7 +122,7 @@ export function AdminStockPage() {
       </p>
       {error && <p className="error">{error}</p>}
       {!data ? (
-        !error && <p className="muted">불러오는 중…</p>
+        !error && <Loading />
       ) : data.rows.length === 0 ? (
         <p className="empty">옵션이 없습니다.</p>
       ) : (
@@ -200,7 +200,7 @@ export function AdminMovesPage() {
       <StockTabs />
       {error && <p className="error">{error}</p>}
       {!data ? (
-        !error && <p className="muted">불러오는 중…</p>
+        !error && <Loading />
       ) : (
         <>
           <h2 className="admin-sub">
@@ -284,7 +284,7 @@ export function AdminReceiptsPage() {
       {creating && <NewReceipt onClose={() => setCreating(false)} />}
       {error && <p className="error">{error}</p>}
       {!data ? (
-        !error && <p className="muted">불러오는 중…</p>
+        !error && <Loading />
       ) : data.rows.length === 0 ? (
         <p className="empty">입고가 없습니다.</p>
       ) : (
@@ -414,7 +414,7 @@ export function AdminReceiptPage() {
   const canDo = useCanDo()
   const { data, error, reload } = useLoad(String(id), () => fetchReceipt(id))
   const act = useRun(reload)
-  if (!data) return error ? <p className="error">{error}</p> : <p className="muted">불러오는 중…</p>
+  if (!data) return error ? <p className="error">{error}</p> : <Loading />
   const r = data.receipt
   const open = r.receiptStatus === '입고예정' || r.receiptStatus === '부분입고'
   return (
@@ -558,7 +558,7 @@ export function AdminNonsalePage() {
       )}
       {error && <p className="error">{error}</p>}
       {!data ? (
-        !error && <p className="muted">불러오는 중…</p>
+        !error && <Loading />
       ) : data.rows.length === 0 ? (
         <p className="empty">비판매재고가 없습니다.</p>
       ) : (
@@ -720,7 +720,7 @@ export function AdminStocktakesPage() {
       {act.error && <p className="error small">{act.error}</p>}
       {error && <p className="error">{error}</p>}
       {!data ? (
-        !error && <p className="muted">불러오는 중…</p>
+        !error && <Loading />
       ) : data.rows.length === 0 ? (
         <p className="empty">실사가 없습니다.</p>
       ) : (
@@ -773,7 +773,7 @@ export function AdminStocktakePage() {
   const [opt, setOpt] = useState<StockRow | null>(null)
   const [counted, setCounted] = useState('')
   const act = useRun(reload)
-  if (!data) return error ? <p className="error">{error}</p> : <p className="muted">불러오는 중…</p>
+  if (!data) return error ? <p className="error">{error}</p> : <Loading />
   const s = data.stocktake
   const open = s.stocktakeStatus === '진행중'
   return (

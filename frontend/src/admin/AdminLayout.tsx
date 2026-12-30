@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, NavLink, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { useAdmin } from './useAdmin'
 import { useBadges } from './useBadges'
 import StepUpDialog from './StepUpDialog'
 import NewPlaceNotice from './NewPlaceNotice'
+import ErrorGuard from '../components/ErrorGuard'
+import QuickFind from './QuickFind'
 import type { AdminBadges } from '../api/adminPayments'
 
 /** 관리자 첫 화면: 통계를 볼 수 있으면 대시보드, 아니면 주문관리 */
@@ -132,6 +134,31 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
     document.addEventListener('mousedown', close)
     return () => document.removeEventListener('mousedown', close)
   }, [me])
+  // 고른 메뉴 표시가 앞 메뉴에서 미끄러져 옴 + 화면이 바뀌면 내용이 살짝 떠오름 (다시 만들지 않아 저장 안내 같은 상태는 그대로)
+  const navRef = useRef<HTMLElement>(null)
+  const bodyRef = useRef<HTMLElement>(null)
+  const spot = loc.pathname + (loc.pathname === '/admin/orders' ? new URLSearchParams(loc.search).get('view') === '반품교환' : '')
+  useLayoutEffect(() => {
+    const nav = navRef.current
+    const on = nav?.querySelector<HTMLElement>('a.active')
+    if (!nav) return
+    const place = () => {
+      nav.style.setProperty('--on-y', `${on?.offsetTop ?? 0}px`)
+      nav.style.setProperty('--on-x', `${on?.offsetLeft ?? 0}px`)
+      nav.style.setProperty('--on-w', `${on?.offsetWidth ?? 0}px`)
+      nav.style.setProperty('--on-h', `${on?.offsetHeight ?? 0}px`)
+    }
+    place()
+    // 휴대폰은 메뉴가 옆으로 긴 한 줄: 고른 메뉴가 보이는 곳까지 밀어 둠
+    if (on && nav.scrollWidth > nav.clientWidth) nav.scrollLeft = on.offsetLeft - (nav.clientWidth - on.offsetWidth) / 2
+    const ro = new ResizeObserver(place)
+    ro.observe(nav)
+    return () => ro.disconnect()
+  }, [spot, ready, admin])
+  useEffect(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    bodyRef.current?.animate([{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], { duration: 320, easing: 'cubic-bezier(0.2, 0.7, 0.2, 1)' })
+  }, [spot])
   if (!ready) return <p className="center muted">불러오는 중…</p>
   if (!admin) return <Navigate to={`/admin/login?next=${encodeURIComponent(loc.pathname + loc.search)}`} replace />
   const menus = admin.menus
@@ -153,7 +180,8 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
             PORTFOLIO <em>관리자</em>
           </span>
         </Link>
-        <nav>
+        <nav ref={navRef}>
+          <span className="admin-nav-on" aria-hidden="true" />
           {groups.map((g) => (
             <div key={g.title || 'home'} className="admin-nav-group">
               {g.title && <p className="admin-nav-title">{g.title}</p>}
@@ -176,6 +204,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
             {here?.g && <span>{here.g}</span>}
             <b>{here?.it.label ?? '관리자'}</b>
           </p>
+          <QuickFind items={groups.flatMap((g) => g.items.map((it) => ({ to: it.to, label: it.label, group: g.title || '첫 화면', count: it.badge ? badges[it.badge] : undefined })))} />
           <Link to="/" className="admin-top-link" target="_blank">
             쇼핑몰 보기 <Icon name="ext" size={14} />
           </Link>
@@ -208,9 +237,9 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
             로그아웃
           </button>
         </header>
-        <main className="admin-body" onClick={openRow}>
+        <main className="admin-body" ref={bodyRef} onClick={openRow}>
           <NewPlaceNotice adminId={admin.adminId} />
-          {children}
+          <ErrorGuard home="/admin">{children}</ErrorGuard>
         </main>
         <StepUpDialog />
       </div>

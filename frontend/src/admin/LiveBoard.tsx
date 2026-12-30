@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { addDays, fetchBoard, type Board, type BoardHour } from '../api/adminStats'
 import { Icon } from './AdminLayout'
@@ -6,38 +6,26 @@ import { fmtAxis, msg, n, rate, won, wonShort } from './adminFormat'
 import { CATEGORY_COLORS, ORDINAL, OUTSIDE, SERIES } from './chartColors'
 import { Delta, Sparkline } from './statsCharts'
 import { useWidth } from './useWidth'
+import { Count, Loading } from './adminKit'
 
 const EVERY = 30_000
 /** 이만큼 손대지 않으면 자동 새로고침을 멈춤 (켜 둔 화면이 로그인 시간을 계속 늘리지 않게) */
 const IDLE = 10 * 60_000
 const HOURS = Array.from({ length: 24 }, (_, i) => i)
-const calm = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 const orders = (view: string, day: string, by?: string) => `/admin/orders?${new URLSearchParams({ view, from: day, to: day, ...(by ? { by } : {}) })}`
 
-/** 숫자가 이전 값에서 새 값으로 올라가며 바뀜 */
-function useCount(value: number) {
-  const [shown, setShown] = useState(() => (calm() ? value : 0))
-  const from = useRef(shown)
-  useEffect(() => {
-    const start = performance.now(), a = from.current, ms = calm() ? 1 : 900
-    let id = 0
-    const tick = (t: number) => {
-      const p = Math.min(1, Math.max(0, (t - start) / ms))
-      from.current = a + (value - a) * (1 - (1 - p) ** 3)
-      setShown(from.current)
-      if (p < 1) id = requestAnimationFrame(tick)
-    }
-    id = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(id)
-  }, [value])
-  return shown
-}
-const Count = ({ value }: { value: number }) => <>{n(Math.round(useCount(value)))}</>
-
-function Kpi({ icon, label, value, unit, now, prev, upIsGood, versus, spark, to, hero }: {
+function Kpi({ icon, label, value, unit, now, prev, upIsGood, versus, spark, to, hero, live }: {
   icon: Parameters<typeof Icon>[0]['name']; label: string; value: number; unit: string; now: number; prev: number
   upIsGood?: boolean; versus: string; spark: number[]; to?: string; hero?: boolean
+  /** 새로고침 때 늘어난 만큼 "+42,000원"을 잠깐 띄움 */
+  live?: boolean
 }) {
+  const [last, setLast] = useState(value)
+  const [gain, setGain] = useState(0)
+  if (value !== last) {
+    setGain(value - last)
+    setLast(value)
+  }
   const body = (
     <>
       <span className="lb-kpi-icon"><Icon name={icon} size={20} /></span>
@@ -46,6 +34,7 @@ function Kpi({ icon, label, value, unit, now, prev, upIsGood, versus, spark, to,
         <strong><Count value={value} /><small>{unit}</small></strong>
         {prev ? <Delta now={now} prev={prev} upIsGood={upIsGood} label={`${versus}보다`} /> : <span className="stat-delta flat">{versus} 자료 없음</span>}
       </span>
+      {live && gain > 0 && <span key={value} className="lb-gain">+{n(gain)}{unit}</span>}
       <span className="lb-kpi-spark"><Sparkline values={spark} height={44} color={hero ? '#e8b08c' : undefined} /></span>
     </>
   )
@@ -66,6 +55,14 @@ function top(v: number) {
 function HourChart({ hours, prev, until, live, prevName }: { hours: BoardHour[]; prev: BoardHour[]; until: number; live: boolean; prevName: string }) {
   const [ref, width] = useWidth<HTMLDivElement>()
   const [hover, setHover] = useState<number | null>(null)
+  // 하루 재생: 0시부터 한 시간씩 그려 나감 (null = 다 보임)
+  const [play, setPlay] = useState<number | null>(null)
+  useEffect(() => {
+    if (play == null) return
+    const t = setTimeout(() => setPlay(play >= until ? null : play + 1), play >= until ? 1200 : 260)
+    return () => clearTimeout(t)
+  }, [play, until])
+  const soFar = hours.filter((r) => play != null && r.hour <= play)
   const L = 52, R = 14, T = 12, AH = 196, GAP = 30, BH = 70, H = T + AH + GAP + BH + 24
   const band = (width - L - R) / 24
   const cx = (h: number) => L + band * h + band / 2
@@ -86,12 +83,17 @@ function HourChart({ hours, prev, until, live, prevName }: { hours: BoardHour[];
         <span><i className="line" style={{ background: SERIES.s1 }} />결제 금액</span>
         <span><i className="line" style={{ background: OUTSIDE }} />{prevName} 결제 금액</span>
         <span><i style={{ background: SERIES.s2 }} />결제 주문 수</span>
+        <span className="lb-play">
+          {play != null && <b>{play}시까지 {won(soFar.reduce((a, r) => a + r.amount, 0))} · {n(soFar.reduce((a, r) => a + r.count, 0))}건</b>}
+          <button type="button" className="line-btn" onClick={() => (setHover(null), setPlay(play == null ? 0 : null))}>{play == null ? '▶ 하루 재생' : '■ 멈춤'}</button>
+        </span>
       </div>
       <svg width={width} height={H} role="img" aria-label="시간대별 결제 금액과 결제 주문 수" onMouseLeave={() => setHover(null)}>
         <defs>
           <linearGradient id="lb-area" x1="0" x2="0" y1="0" y2="1">
             <stop offset="0" stopColor={SERIES.s1} stopOpacity="0.28" /><stop offset="1" stopColor={SERIES.s1} stopOpacity="0" />
           </linearGradient>
+          <clipPath id="lb-clip"><rect className={play == null ? undefined : 'lb-clip'} x="0" y="0" height={H} style={{ width: play == null ? width : cx(play) + 1 }} /></clipPath>
         </defs>
         {[0, 0.5, 1].map((r) => (
           <g key={r}>
@@ -103,18 +105,21 @@ function HourChart({ hours, prev, until, live, prevName }: { hours: BoardHour[];
         <text x={L - 8} y={base - BH} dy="0.32em" textAnchor="end" className="viz-tick">{n(maxC)}건</text>
         {hover != null && <rect x={L + band * hover} y={T} width={band} height={base - T} fill="#f6f3ef" />}
         {prev.length > 0 && <path d={old} fill="none" stroke={OUTSIDE} strokeWidth={2} />}
+        <g clipPath="url(#lb-clip)">
         <path className="lb-fade" d={`${line}L${last[0]},${T + AH}L${pts[0][0]},${T + AH}Z`} fill="url(#lb-area)" />
         <path className="lb-draw" pathLength={1} d={line} fill="none" stroke={SERIES.s1} strokeWidth={2.5} strokeLinecap="round" />
+        </g>
         {HOURS.map((k) => {
           const c = at(hours, k)?.count ?? 0
           const bh = (c / maxC) * BH, bw = Math.min(20, band - 3)
-          return c > 0 && (
-            <rect key={k} className="lb-grow" style={{ animationDelay: `${k * 25}ms`, transformOrigin: `0 ${base}px` }}
+          return c > 0 && (play == null || k <= play) && (
+            <rect key={k} className="lb-grow" style={{ animationDelay: play == null ? `${k * 25}ms` : '0ms', transformOrigin: `0 ${base}px` }}
               x={cx(k) - bw / 2} y={base - bh} width={bw} height={bh} rx={Math.min(4, bh / 2)} fill={SERIES.s2} />
           )
         })}
         {HOURS.filter((k) => k % step === 0).map((k) => <text key={k} x={cx(k)} y={H - 6} textAnchor="middle" className="viz-tick">{String(k).padStart(2, '0')}</text>)}
-        {live && hover == null && (
+        {play != null && <circle className="lb-head-dot" r={6} fill={SERIES.s1} stroke="#fff" strokeWidth={2} style={{ transform: `translate(${cx(play)}px, ${pts[Math.min(play, until)][1]}px)` }} />}
+        {live && play == null && hover == null && (
           <g><circle className="lb-ping" cx={last[0]} cy={last[1]} r={5} fill={SERIES.s1} /><circle cx={last[0]} cy={last[1]} r={5} fill={SERIES.s1} stroke="#fff" strokeWidth={2} /></g>
         )}
         {hover != null && (
@@ -123,7 +128,7 @@ function HourChart({ hours, prev, until, live, prevName }: { hours: BoardHour[];
             {hover <= until && <circle cx={cx(hover)} cy={y(h?.amount ?? 0)} r={5} fill={SERIES.s1} stroke="#fff" strokeWidth={2} />}
           </g>
         )}
-        {HOURS.map((k) => <rect key={k} x={L + band * k} y={T} width={band} height={base - T} fill="transparent" onMouseEnter={() => setHover(k)} onClick={() => setHover(k)} />)}
+        {HOURS.map((k) => <rect key={k} x={L + band * k} y={T} width={band} height={base - T} fill="transparent" onMouseEnter={() => play == null && setHover(k)} onClick={() => play == null && setHover(k)} />)}
       </svg>
       {hover != null && (
         <div className="viz-tip" style={cx(hover) < width / 2 ? { left: cx(hover) + 14, top: T } : { left: cx(hover) - 14, top: T, transform: 'translateX(-100%)' }}>
@@ -277,6 +282,7 @@ export default function LiveBoard({ today, version }: { today: string; version: 
     { name: '주문취소', value: st.get('주문취소') ?? 0, color: OUTSIDE, to: orders('주문취소', day) },
   ].filter((s) => s.value > 0) : []
   const logins = hourOf('logins')
+  const tips = b ? insights(b, versus) : []
 
   return (
     <section className="lb" aria-label="하루 현황판">
@@ -290,15 +296,16 @@ export default function LiveBoard({ today, version }: { today: string; version: 
         {live && (
           <button type="button" className={`lb-auto${auto ? ' on' : ''}`} aria-pressed={auto} onClick={() => setAuto((v) => !v)}>
             <i />{auto ? '실시간 · 30초마다' : '자동 새로고침 꺼짐'}
+            {auto && b && <span key={b.asOf} className="lb-auto-bar" aria-hidden="true" />}
           </button>
         )}
         {moved && <span className="muted small">오늘은 아직 결제가 없어 마지막 결제일({day})을 보여 줍니다.</span>}
       </div>
       {error && <p className="error">{error}</p>}
-      {!b ? !error && <p className="muted">불러오는 중…</p> : (
+      {!b ? !error && <Loading /> : (
         <div className="lb-grid" key={b.date}>
-          <Kpi hero icon="coin" label="결제 금액" value={b.now.payAmount} unit="원" now={b.now.payAmount} prev={b.prev.payAmount} versus={versus} spark={hourOf('amount')} to={orders('전체', b.date, 'paid')} />
-          <Kpi icon="order" label="결제 주문" value={b.now.payCount} unit="건" now={b.now.payCount} prev={b.prev.payCount} versus={versus} spark={hourOf('count')} to={orders('전체', b.date, 'paid')} />
+          <Kpi hero icon="coin" label="결제 금액" value={b.now.payAmount} unit="원" now={b.now.payAmount} prev={b.prev.payAmount} versus={versus} live={live} spark={hourOf('amount')} to={orders('전체', b.date, 'paid')} />
+          <Kpi icon="order" label="결제 주문" value={b.now.payCount} unit="건" now={b.now.payCount} prev={b.prev.payCount} versus={versus} live={live} spark={hourOf('count')} to={orders('전체', b.date, 'paid')} />
           <Kpi icon="stack" label="객단가" value={aov(b.now)} unit="원" now={aov(b.now)} prev={aov(b.prev)} versus={versus}
             spark={b.hours.filter((h) => h.count > 0).map((h) => h.amount / h.count)} />
           <Kpi icon="return" label="환불 금액" value={b.now.refundAmount} unit="원" now={b.now.refundAmount} prev={b.prev.refundAmount} upIsGood={false} versus={versus} spark={[]} />
@@ -338,9 +345,9 @@ export default function LiveBoard({ today, version }: { today: string; version: 
           </div>
           <div className="lb-card lb-w4 lb-tips">
             <h3>이날의 요약 <span className="muted small">숫자에서 자동으로 뽑음</span></h3>
-            {insights(b, versus).length === 0 && <p className="lb-none">아직 요약할 결제가 없습니다.</p>}
+            {tips.length === 0 && <p className="lb-none">아직 요약할 결제가 없습니다.</p>}
             <ul>
-              {insights(b, versus).map((t) => (
+              {tips.map((t) => (
                 <li key={t.title}><span className={`lb-log-icon chip-${t.warn ? 'red' : 'blue'}`}><Icon name={t.icon} size={16} /></span><span><b>{t.title}</b><small>{t.text}</small></span></li>
               ))}
             </ul>

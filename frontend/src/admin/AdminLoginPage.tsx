@@ -39,10 +39,35 @@ export default function AdminLoginPage() {
 
   return (
     <div className="admin-login">
-      <div className="form narrow">
-        <h1>
-          포트폴리오 <span className="admin-badge">ADMIN</span>
-        </h1>
+      <div className="al-card">
+      <div className="al-side" aria-hidden="true">
+        <span className="al-mark">P</span>
+        <svg viewBox="0 0 400 150" preserveAspectRatio="none">
+          <defs>
+            <linearGradient id="alFade" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stopColor="#e0a48f" stopOpacity="0.28" />
+              <stop offset="1" stopColor="#e0a48f" stopOpacity="0" />
+            </linearGradient>
+          </defs>
+          <path className="al-area" fill="url(#alFade)" d="M0 120C40 116 60 84 100 88S170 128 210 96s60-62 100-52 60 6 90-24V150H0Z" />
+          <path className="al-line" pathLength="1" d="M0 120C40 116 60 84 100 88S170 128 210 96s60-62 100-52 60 6 90-24" />
+        </svg>
+        <p>
+          주문부터 정산까지
+          <br />
+          한곳에서
+        </p>
+      </div>
+      <div className="form">
+        <h1>관리자 로그인</h1>
+        <ol className="al-steps">
+          {['비밀번호', pending?.step === 'PASSWORD' ? '새 비밀번호' : '2차 인증'].map((name, i) => (
+            <li key={i} className={i === (pending ? 1 : 0) ? 'on' : i === 0 && pending ? 'ok' : ''}>
+              <i aria-hidden="true">{i === 0 && pending ? '✓' : i + 1}</i>
+              {name}
+            </li>
+          ))}
+        </ol>
         {!pending && <PasswordStep busy={busy} onSubmit={(id, pw) => run(() => adminLogin(id, pw))} />}
         {pending && (pending.step === 'OTP' || pending.step === 'OTP_SETUP') && (
           <OtpStep key={pending.step} p={pending} busy={busy} onSubmit={(code) => run(() => adminOtp(code))} onRecovery={(code) => run(() => adminRecovery(code))} />
@@ -58,6 +83,7 @@ export default function AdminLoginPage() {
         <p className="muted small">
           비밀번호나 2차 인증을 5번 틀리면 계정이 잠기고, 다른 관리자가 풀어 줘야 합니다. 로그인·조회·처리는 모두 관리자기록에 남습니다.
         </p>
+      </div>
       </div>
     </div>
   )

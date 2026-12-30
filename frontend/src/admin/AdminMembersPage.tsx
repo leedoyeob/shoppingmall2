@@ -6,7 +6,8 @@ import {
 } from '../api/adminMembers'
 import { leftText, when } from '../api/orders'
 import { msg, n } from './adminFormat'
-import { Pager } from './adminKit'
+import { Avatar, Count, Loading, Pager, Chip } from './adminKit'
+import { Icon } from './AdminLayout'
 import { useAdmin } from './useAdmin'
 
 /** 회원 목록 (메뉴 '회원'): 아이디·이름·휴대폰·이메일로 찾기, 상태·등급 거르기. 휴대폰·이메일은 가려서 */
@@ -46,12 +47,7 @@ export function AdminMembersPage() {
       <h1 className="admin-title">
         회원 <span className="muted small">{d && `${n(d.total)}명`}</span>
       </h1>
-      {grades.length > 0 && (
-        <p className="muted small">
-          등급:{' '}
-          {grades.map((g) => `${g.gradeName} ${n(g.memberCount)}명 (적립 ${g.pointRate}%${g.discountRate ? ` · 할인 ${g.discountRate}%` : ''})`).join(' / ')}
-        </p>
-      )}
+      {grades.length > 0 && <GradeCards grades={grades} on={gradeId} pick={(id) => go({ grade: id === gradeId ? '' : id })} />}
       <form className="admin-search" onSubmit={(e: FormEvent) => { e.preventDefault(); go({ q: input.trim() }) }}>
         <select value={status} onChange={(e) => go({ status: e.target.value })} aria-label="상태">
           <option value="">상태 전체</option>
@@ -66,7 +62,7 @@ export function AdminMembersPage() {
       </form>
       {error && <p className="error">{error}</p>}
       {!d ? (
-        !error && <p className="muted">불러오는 중…</p>
+        !error && <Loading />
       ) : d.rows.length === 0 ? (
         <p className="empty">회원이 없습니다.</p>
       ) : (
@@ -81,13 +77,18 @@ export function AdminMembersPage() {
             {d.rows.map((m) => (
               <tr key={m.memberId} className={m.memberStatus === '탈퇴' ? 'is-off' : ''}>
                 <td>
-                  <Link to={`/admin/members/${m.memberId}`} className="underline">{m.loginId ?? `(탈퇴 #${m.memberId})`}</Link>
-                  <div className="small">{m.memberName}</div>
+                  <div className="a-who">
+                    <Avatar name={m.memberName} />
+                    <span>
+                      <Link to={`/admin/members/${m.memberId}`} className="underline">{m.loginId ?? `(탈퇴 #${m.memberId})`}</Link>
+                      <span className="small a-who-sub">{m.memberName}</span>
+                    </span>
+                  </div>
                 </td>
                 <td className="small">{m.phoneMasked ?? '-'}<div className="muted">{m.emailMasked ?? ''}</div></td>
                 <td>{m.gradeName}</td>
                 <td>
-                  <span className={`admin-status${m.memberStatus === '정상' ? ' line' : ''}`}>{m.memberStatus}</span>
+                  <Chip s={m.memberStatus} />
                   {m.locked && <span className="admin-status hot"> 잠김</span>}
                 </td>
                 <td className="num">{n(m.orderCount)}</td>
@@ -101,6 +102,36 @@ export function AdminMembersPage() {
       )}
       {d && <Pager page={d.page} pages={Math.max(1, Math.ceil(d.total / d.size))} go={(p) => go({ page: p })} />}
     </>
+  )
+}
+
+/** 등급별 회원 수: 누르면 그 등급만 봄 (한 번 더 누르면 풀림) */
+function GradeCards({ grades, on, pick }: { grades: Grade[]; on: string; pick: (id: string) => void }) {
+  const all = grades.reduce((s, g) => s + g.memberCount, 0)
+  return (
+    <div className="a-flow">
+      {grades.map((g) => {
+        const share = all ? (g.memberCount / all) * 100 : 0
+        return (
+          <button key={g.gradeId} type="button" aria-pressed={on === String(g.gradeId)} className={`a-flow-card${on === String(g.gradeId) ? ' on' : ''}`} onClick={() => pick(String(g.gradeId))}>
+            <span className="a-flow-ico">
+              <Icon name="medal" />
+            </span>
+            <span className="a-flow-name">{g.gradeName}</span>
+            <b>
+              <Count value={g.memberCount} />
+              <small>명</small>
+            </b>
+            <span className="a-flow-sub">
+              적립 {g.pointRate}%{g.discountRate ? ` · 할인 ${g.discountRate}%` : ''} · 전체의 {share.toFixed(1)}%
+            </span>
+            <span className="a-flow-bar" aria-hidden="true">
+              {share > 0 && <i style={{ width: `${share}%` }} />}
+            </span>
+          </button>
+        )
+      })}
+    </div>
   )
 }
 
@@ -137,14 +168,14 @@ export function AdminMemberDetailPage() {
     }
   }
 
-  if (!d) return error ? <p className="error">{error}</p> : <p className="muted">불러오는 중…</p>
+  if (!d) return error ? <p className="error">{error}</p> : <Loading />
   const m = d.member
   return (
     <>
       <p className="small"><Link to="/admin/members" className="underline">← 회원 목록</Link></p>
       <h1 className="admin-title">
         {m.memberName} <span className="muted small">{m.loginId ?? '(탈퇴)'} · #{m.memberId}</span>
-        <span className={`admin-status${m.memberStatus === '정상' ? ' line' : ''}`}>{m.memberStatus}</span>
+        <Chip s={m.memberStatus} />
         {m.lockedAt && <span className="admin-status hot">잠김</span>}
       </h1>
       <p className="muted small">개인정보를 볼 때마다 관리자기록에 남습니다.</p>

@@ -5,7 +5,8 @@ import {
 } from '../api/inquiries'
 import { when } from '../api/orders'
 import { msg, n } from './adminFormat'
-import { Pager } from './adminKit'
+import { Pager, Loading, Avatar, Chip, Count } from './adminKit'
+import { Icon } from './AdminLayout'
 import { useAdmin } from './useAdmin'
 
 const TABS = [
@@ -50,19 +51,31 @@ export default function AdminInquiriesPage() {
     go(tab.label, type, input.trim())
   }
   const d = data?.key === key ? data.page : null
+  const counts = data?.page.counts
   const rows = d?.rows ?? []
   const canDo = (r: AdminInquiry) => admin?.menus[r.consultType === '상품문의' ? '상품' : '주문'] === '처리'
 
   return (
     <>
       <h1 className="admin-title">문의 응대</h1>
-      {d && (
-        <p className="muted small">
-          대기 {n(d.counts.waiting)} · 진행중 {n(d.counts.inProgress)}
-          {d.counts.overdue > 0 && <b className="error"> · 24시간 넘게 답 없음 {n(d.counts.overdue)}</b>}
-          {' '}· 볼 수 있는 종류: {d.types.map((t) => TYPE_LABEL[t]).join(', ')}
-        </p>
-      )}
+      <div className="a-flow">
+        {([['대기', 'chat', counts?.waiting], ['진행중', 'user', counts?.inProgress]] as const).map(([name, icon, num]) => (
+          <button key={name} type="button" aria-pressed={tab.label === name} className={`a-flow-card${tab.label === name ? ' on' : ''}`} onClick={() => go(name)}>
+            <span className="a-flow-ico">
+              <Icon name={icon} />
+            </span>
+            <span className="a-flow-name">{name}</span>
+            <b>{num === undefined ? '–' : <Count value={num} />}</b>
+          </button>
+        ))}
+        <div className={`a-flow-card${counts?.overdue ? ' hot' : ''}`}>
+          <span className="a-flow-ico">
+            <Icon name="clock" />
+          </span>
+          <span className="a-flow-name">24시간 넘게 답 없음</span>
+          <b>{counts ? <Count value={counts.overdue} /> : '–'}</b>
+        </div>
+      </div>
       <div className="admin-tabs" role="tablist">
         {TABS.map((t) => (
           <button key={t.label} type="button" role="tab" aria-selected={t === tab} className={t === tab ? 'on' : ''} onClick={() => go(t.label)}>
@@ -78,9 +91,10 @@ export default function AdminInquiriesPage() {
         <input value={input} onChange={(e) => setInput(e.target.value)} placeholder="주문번호 · 회원 아이디 · 상품 이름 · 내용" aria-label="문의 찾기" />
         <button type="submit">찾기</button>
       </form>
+      {d && <p className="muted small">볼 수 있는 종류: {d.types.map((t) => TYPE_LABEL[t]).join(', ')}</p>}
       {error && <p className="error">{error}</p>}
       {!d ? (
-        !error && <p className="muted">불러오는 중…</p>
+        !error && <Loading />
       ) : rows.length === 0 ? (
         <p className="empty">{tab.status === '답변전' ? '답변할 문의가 없습니다.' : '문의가 없습니다.'}</p>
       ) : (
@@ -120,7 +134,8 @@ function InquiryCard({ r, me, canDo, onChanged }: { r: AdminInquiry; me: string;
   return (
     <li className={`admin-inquiry${late ? ' late' : ''}`}>
       <div className="admin-inquiry-head">
-        <span className={`admin-status${r.consultStatus === '완료' ? ' line' : ''}`}>{r.consultStatus}</span>
+        <Avatar name={r.writer} />
+        <Chip s={r.consultStatus} />
         <b>{TYPE_LABEL[r.consultType]}</b>
         {r.secretYn === 'Y' && r.consultType === '상품문의' && <span className="tag">비밀글</span>}
         <span className="small">
