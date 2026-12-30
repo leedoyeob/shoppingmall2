@@ -1,3 +1,4 @@
+import { Stars } from './Stars'
 import { useEffect, useState } from 'react'
 import { fetchProductReviews, photosOf, type ProductReviews as Data, type PublicReview, type ReviewSort } from '../api/reviews'
 
@@ -47,7 +48,7 @@ export default function ProductReviews({ productId }: { productId: number }) {
         <div className="review-summary">
           <div className="review-avg">
             <b>{s.average?.toFixed(1)}</b>
-            <span className="stars">{'★'.repeat(Math.round(s.average ?? 0))}</span>
+            <Stars rating={s.average ?? 0} />
           </div>
           <dl className="review-bars">
             {[5, 4, 3, 2, 1].map((n) => {
@@ -110,7 +111,7 @@ export default function ProductReviews({ productId }: { productId: number }) {
           {items.map((r) => (
             <li key={r.reviewId}>
               <p>
-                <b className="stars">{'★'.repeat(r.rating)}</b>{' '}
+                <Stars rating={r.rating} />{' '}
                 <span className="muted small">
                   {r.writer} · {r.createdAt.slice(0, 10).replaceAll('-', '.')} · {r.optionName} 구매
                 </span>

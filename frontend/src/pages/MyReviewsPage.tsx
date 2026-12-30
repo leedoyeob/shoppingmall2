@@ -1,3 +1,4 @@
+import { Stars } from '../components/Stars'
 import { useEffect, useState } from 'react'
 import { Link, Navigate } from 'react-router-dom'
 import { ApiFailure } from '../api/client'
@@ -90,7 +91,7 @@ export default function MyReviewsPage() {
                     {r.displayStatus === '숨김' && <span className="tag warn-tag">숨김 (다른 고객에게 안 보임)</span>}
                   </div>
                   <p>
-                    <b className="stars">{'★'.repeat(r.rating)}</b>
+                    <Stars rating={r.rating} />
                     <span className="muted small"> {when(r.createdAt, false)}</span>
                   </p>
                   {(r.sizeFeedback || r.height) && (

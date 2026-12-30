@@ -1,3 +1,4 @@
+import { Stars } from '../components/Stars'
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { ApiFailure } from '../api/client'
@@ -126,7 +127,7 @@ function ReviewRow({ r, canDo, onChanged }: { r: AdminReview; canDo: boolean; on
   return (
     <li className={r.displayStatus === '숨김' ? 'is-off' : ''}>
       <div className="admin-review-head">
-        <b className="stars">{'★'.repeat(r.rating)}</b>
+        <Stars rating={r.rating} />
         <span>
           {r.productName} <span className="muted small">· {r.optionName}</span>
         </span>
