@@ -5,8 +5,8 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * 결제대행사(PG)와 주고받는 부분. 지금은 FakePgClient(포트폴리오용 가짜) 하나.
- * 실제 PG로 바꿀 때 이 인터페이스를 새로 구현함 (주문·결제완료 처리는 그대로). 순서와 확인할 것: docs/결제사_연결_준비.md
+ * 결제대행사(PG)와 주고받는 부분. FakePgClient(기본, 가짜) · TossPgClient(토스페이먼츠 시험 키). shop.pg.provider로 고름.
+ * 다른 결제사로 바꿀 때 이 인터페이스를 새로 구현함 (주문·결제완료 처리는 그대로). 순서와 확인할 것: docs/결제사_연결_준비.md
  *
  * 돈이 두 번 오가지 않게 구현이 꼭 지킬 것 (PgClientContract 시험이 확인):
  *  - 같은 key로 다시 부르면 새로 승인·취소하지 않고 처음 결과를 돌려줌 (결제사의 멱등키·상점 거래번호로 넘김)
@@ -31,8 +31,18 @@ public interface PgClient {
     /** 승인 취소 (전액 또는 일부). 돌려준 취소 거래번호. 거절이면 CancelRejected, 결과를 모르면 그 밖의 예외 */
     String cancel(CancelRequest r);
 
-    /** 이 key로 끝난 취소의 거래번호. 없으면 빈 값, 물어볼 수 없으면 예외 */
-    Optional<String> findCancel(String key);
+    /** 이 승인(pgTid)에서 이 key로 끝난 취소의 거래번호. 없으면 빈 값, 물어볼 수 없으면 예외 */
+    Optional<String> findCancel(String key, String pgTid);
+
+    /** 결제사 결제창을 여는 공개 키 (화면에 내려감). 결제창이 없으면 null */
+    default String windowClientKey() {
+        return null;
+    }
+
+    /** 가상계좌를 쓸 수 있는지 */
+    default boolean virtualAccounts() {
+        return true;
+    }
 
     /** 가상계좌를 닫음 (결제수단을 바꾸거나 주문을 취소). 닫는 기능이 없는 결제사면 그대로 둠 */
     default void closeVirtualAccount(String pgTid) {

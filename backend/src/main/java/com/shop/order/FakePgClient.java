@@ -98,7 +98,7 @@ public class FakePgClient implements PgClient {
     }
 
     @Override
-    public Optional<String> findCancel(String key) {
+    public Optional<String> findCancel(String key, String pgTid) {
         if (take(failLookups)) throw new IllegalStateException("조회 응답 없음 (테스트)");
         return Optional.ofNullable(canceledByKey.get(key));
     }

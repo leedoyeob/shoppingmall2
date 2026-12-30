@@ -60,7 +60,7 @@ class RefundRunnerTest {
     @Test
     void 응답이_끊겼지만_조회하니_취소됨_완료로_적음() {
         when(pg.cancel(REQ)).thenThrow(new IllegalStateException("시간 초과"));
-        when(pg.findCancel("RK7")).thenReturn(java.util.Optional.of("C1"));
+        when(pg.findCancel("RK7", "T1")).thenReturn(java.util.Optional.of("C1"));
         assertThat(runner.pgCancel(7, "T1", 1000, "환불")).isEqualTo(RefundRunner.Outcome.DONE);
         verify(claims).refundDone(7L, "C1");
     }
@@ -68,7 +68,7 @@ class RefundRunnerTest {
     @Test
     void 응답이_끊기고_결과도_모르면_실패로_적지_않음() {
         when(pg.cancel(REQ)).thenThrow(new IllegalStateException("시간 초과"));
-        when(pg.findCancel("RK7")).thenThrow(new IllegalStateException("조회도 안 됨"));
+        when(pg.findCancel("RK7", "T1")).thenThrow(new IllegalStateException("조회도 안 됨"));
         assertThat(runner.pgCancel(7, "T1", 1000, "환불")).isEqualTo(RefundRunner.Outcome.CHECKING);
         verify(claims, never()).refundFailed(anyLong(), anyString());
         verify(claims, never()).refundDone(anyLong(), any());

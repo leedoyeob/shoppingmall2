@@ -351,7 +351,7 @@ export const createOrder = (body: Pick & CouponChoice & {
 
 // 주문 하나를 다루는 호출: base = MEMBER('/orders') 또는 GUEST('/guest/orders', 이 브라우저가 조회 인증한 주문)
 /** 카드면 cardCompanyCode, 간편결제면 easyPayProvider */
-export const payOrder = (base: OrderBase, orderNo: string, body: { cardCompanyCode: string | null; installmentMonths: number; idempotencyKey: string; simulateDecline: boolean; easyPayProvider?: EasyPay | null }) =>
+export const payOrder = (base: OrderBase, orderNo: string, body: { cardCompanyCode: string | null; installmentMonths: number; idempotencyKey: string; simulateDecline: boolean; easyPayProvider?: EasyPay | null; windowToken?: string }) =>
   api<{ orderNo: string; paid: boolean; checking: boolean; message: string }>(`${base}/${orderNo}/pay`, post(body))
 
 export const cancelOrder = (base: OrderBase, orderNo: string) => api<void>(`${base}/${orderNo}/cancel`, { method: 'POST' })
@@ -374,7 +374,7 @@ export const fetchExchangeOptions = (base: OrderBase, orderNo: string, orderCode
 export const fetchCardCompanies = () => api<CardCompany[]>('/orders/card-companies')
 
 // 가상계좌·무통장입금 (입금 대기 → 입금 확인 때 결제완료) · 환불 계좌 1원 인증
-export const fetchBanks = () => api<{ banks: Bank[]; shopAccount: ShopAccount | null }>('/orders/banks')
+export const fetchBanks = () => api<{ banks: Bank[]; shopAccount: ShopAccount | null; virtualAccount: boolean; tossClientKey: string | null }>('/orders/banks')
 export const payDeposit = (base: OrderBase, orderNo: string, body: {
   method: DepositMethod; bankCode: string | null; depositorName: string; receiptType: string | null; receiptNo: string | null; idempotencyKey: string
 }) => api<{ orderNo: string; deposit: DepositInfo | null; message: string }>(`${base}/${orderNo}/pay/deposit`, post(body))
@@ -526,5 +526,5 @@ export const changePickup = (base: OrderBase, orderNo: string, claimId: number, 
   api<void>(`${base}/${orderNo}/claims/${claimId}/pickup`, { method: 'PUT', body: JSON.stringify(body) })
 
 export const payClaimFee = (base: OrderBase, orderNo: string, claimId: number,
-  body: { cardCompanyCode: string | null; installmentMonths: number; idempotencyKey: string; simulateDecline: boolean; easyPayProvider?: EasyPay | null }) =>
+  body: { cardCompanyCode: string | null; installmentMonths: number; idempotencyKey: string; simulateDecline: boolean; easyPayProvider?: EasyPay | null; windowToken?: string }) =>
   api<{ claimId: number; fee: number; paid: number; checking: boolean; message: string }>(`${base}/${orderNo}/claims/${claimId}/fee-pay`, post(body))

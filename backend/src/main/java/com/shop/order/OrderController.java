@@ -254,6 +254,8 @@ public class OrderController {
         java.util.Map<String, Object> m = new java.util.LinkedHashMap<>();
         m.put("banks", depositPay.banks());
         m.put("shopAccount", a);
+        m.put("virtualAccount", depositPay.virtualAccounts());
+        m.put("tossClientKey", depositPay.windowClientKey());
         return m;
     }
 

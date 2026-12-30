@@ -43,7 +43,7 @@ class PgReconcileTest {
             return Optional.empty();
         }
 
-        public Optional<String> findCancel(String key) {
+        public Optional<String> findCancel(String key, String pgTid) {
             return Optional.empty();
         }
 

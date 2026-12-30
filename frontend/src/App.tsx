@@ -5,6 +5,7 @@ import { SiteProvider } from './site/SiteProvider'
 import { CartCountProvider } from './cart/CartCountProvider'
 import CartPage from './pages/CartPage'
 import OrderSheetPage from './pages/OrderSheetPage'
+import PayReturnPage from './pages/PayReturnPage'
 import OrdersPage from './pages/OrdersPage'
 import OrderDetailPage from './pages/OrderDetailPage'
 import Layout from './components/Layout'
@@ -63,6 +64,7 @@ function ShopApp() {
                 <Route path="/product/:productId" element={<ProductDetailPage />} />
                 <Route path="/cart" element={<CartPage />} />
                 <Route path="/order" element={<OrderSheetPage />} />
+                <Route path="/pay/return" element={<PayReturnPage />} />
                 <Route path="/mypage/orders" element={<OrdersPage />} />
                 <Route path="/mypage/orders/:orderNo" element={<OrderDetailPage />} />
                 <Route path="/mypage/addresses" element={<AddressesPage />} />

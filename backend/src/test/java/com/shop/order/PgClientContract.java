@@ -54,8 +54,8 @@ abstract class PgClientContract {
         LocalDateTime from = LocalDateTime.now().minusMinutes(1);
         String t1 = pg.cancel(c), t2 = pg.cancel(c);
         assertThat(t2).isEqualTo(t1);
-        assertThat(pg.findCancel(c.key())).contains(t1);
-        assertThat(pg.findCancel(newKey())).isEmpty();
+        assertThat(pg.findCancel(c.key(), a.pgTid())).contains(t1);
+        assertThat(pg.findCancel(newKey(), a.pgTid())).isEmpty();
         assertThat(pg.transactions(from, LocalDateTime.now().plusMinutes(1)).stream().filter(t -> a.pgTid().equals(t.originalTid()))).hasSize(1);
     }
 

@@ -35,3 +35,6 @@ tools/race_gif/preview-*.png
 
 # 관리자기록 마지막 봉인 (개발, DB 밖 파일)
 backend/audit/
+
+# 결제사 시험 키 (개발)
+backend/pg-test.properties

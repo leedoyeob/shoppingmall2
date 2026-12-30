@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { ApiFailure } from '../api/client'
 import {
-  EASY_PAYS, fetchBanks, fetchCardCompanies, MEMBER, payClaimFee, payDeposit, payOrder,
+  EASY_PAYS, GUEST, fetchBanks, fetchCardCompanies, MEMBER, payClaimFee, payDeposit, payOrder,
   type Bank, type CardCompany, type DepositMethod, type EasyPay, type OrderBase, type ShopAccount,
 } from '../api/orders'
 import { krw } from '../api/products'
+import { openTossWindow, tossEasy } from './tossPay'
 
 type Method = 'card' | EasyPay | DepositMethod
 const DEPOSITS: DepositMethod[] = ['가상계좌', '무통장입금']
@@ -39,8 +40,12 @@ export default function PayModal({ orderNo, amount, onPaid, onClose, onWaiting, 
   // 결제 요청 번호: 결과가 확실해질 때까지 같은 번호로 보냄 → 연결이 끊겨 다시 눌러도 서버·결제사가 한 번만 처리
   const payKey = useRef(crypto.randomUUID())
   const [checking, setChecking] = useState(false)
+  const [ready, setReady] = useState(false)
   const [banks, setBanks] = useState<Bank[]>([])
   const [shop, setShop] = useState<ShopAccount | null>(null)
+  // 토스 시험 키가 있으면 토스 결제창으로 (없으면 가짜 결제)
+  const [toss, setToss] = useState<string | null>(null)
+  const [vbank, setVbank] = useState(false)
   const [bank, setBank] = useState('')
   const [depositor, setDepositor] = useState(depositorName)
   const [receipt, setReceipt] = useState<'' | '소득공제' | '지출증빙'>('')
@@ -56,15 +61,17 @@ export default function PayModal({ orderNo, amount, onPaid, onClose, onWaiting, 
   }, [])
 
   useEffect(() => {
-    if (claimId != null) return
     fetchBanks()
       .then((b) => {
         setBanks(b.banks)
         setShop(b.shopAccount)
+        setToss(b.tossClientKey)
+        setVbank(b.virtualAccount)
         if (b.banks.length > 0) setBank((cur) => cur || b.banks[0].code)
       })
-      .catch(() => undefined)
-  }, [claimId])
+      .catch(() => setError('결제수단을 불러오지 못했습니다. 창을 닫고 다시 열어 주세요.'))
+      .finally(() => setReady(true))
+  }, [])
 
   const deposit = isDeposit(method)
   const easy = method !== 'card' && !deposit
@@ -110,6 +117,17 @@ export default function PayModal({ orderNo, amount, onPaid, onClose, onWaiting, 
   async function pay(simulateDecline: boolean) {
     setBusy(true)
     setError(null)
+    if (toss) {
+      try {
+        await openTossWindow({ clientKey: toss, payKey: payKey.current, orderNo, amount, guest: base === GUEST, claimId, card, months, easy: easy ? (method as EasyPay) : null })
+      } catch (e) {   // 창을 닫음·열지 못함: 승인 전이라 결제되지 않음
+        payKey.current = crypto.randomUUID()
+        const m = (e as { code?: string; message?: string }) ?? {}
+        setError(m.code === 'USER_CANCEL' ? '결제창을 닫아 결제하지 않았습니다.' : m.code && m.message ? m.message : '결제창을 열지 못했습니다. 잠시 뒤 다시 시도해 주세요.')
+        setBusy(false)
+      }
+      return
+    }
     try {
       const body = {
         cardCompanyCode: easy ? null : card,
@@ -152,7 +170,7 @@ export default function PayModal({ orderNo, amount, onPaid, onClose, onWaiting, 
             ✕
           </button>
         </div>
-        <p className="notice small">포트폴리오용 시험 결제창입니다. 실제로 돈이 나가지 않고, 카드 번호나 간편결제 계정도 받지 않습니다.</p>
+        <p className="notice small">{toss ? '토스페이먼츠 시험 결제입니다. 실제로 돈이 나가지 않습니다.' : '포트폴리오용 시험 결제창입니다. 실제로 돈이 나가지 않고, 카드 번호나 간편결제 계정도 받지 않습니다.'}</p>
         <dl className="pay-info">
           <dt>주문번호</dt>
           <dd>{orderNo}</dd>
@@ -165,13 +183,13 @@ export default function PayModal({ orderNo, amount, onPaid, onClose, onWaiting, 
           <button type="button" role="radio" aria-checked={method === 'card'} className={method === 'card' ? 'on' : ''} onClick={() => setMethod('card')} disabled={busy}>
             신용카드
           </button>
-          {EASY_PAYS.map((m) => (
+          {EASY_PAYS.filter((m) => !toss || tossEasy(m)).map((m) => (
             <button key={m} type="button" role="radio" aria-checked={method === m} className={`easy easy-${m} ${method === m ? 'on' : ''}`} onClick={() => setMethod(m)} disabled={busy}>
               {m}
             </button>
           ))}
           {claimId == null &&
-            DEPOSITS.filter((m) => m === '가상계좌' || shop).map((m) => (
+            DEPOSITS.filter((m) => (m === '가상계좌' ? vbank : shop)).map((m) => (
               <button key={m} type="button" role="radio" aria-checked={method === m} className={method === m ? 'on' : ''} onClick={() => setMethod(m)} disabled={busy}>
                 {m}
               </button>
@@ -221,7 +239,7 @@ export default function PayModal({ orderNo, amount, onPaid, onClose, onWaiting, 
               )}
             </>
           ) : easy ? (
-            <p className="muted small">{method} 시험 결제: 결제하기를 누르면 바로 승인됩니다 (실제 {method} 연결 없음).</p>
+            <p className="muted small">{toss ? `결제하기를 누르면 ${method} 시험 결제창이 열립니다.` : `${method} 시험 결제: 결제하기를 누르면 바로 승인됩니다 (실제 ${method} 연결 없음).`}</p>
           ) : (
             <>
               <label>
@@ -260,12 +278,12 @@ export default function PayModal({ orderNo, amount, onPaid, onClose, onWaiting, 
             </button>
           ) : (
             <>
-              <button type="button" className="btn-block" disabled={busy || (!easy && !card)} onClick={() => pay(false)}>
+              <button type="button" className="btn-block" disabled={busy || !ready || (!easy && !card)} onClick={() => pay(false)}>
                 {busy ? '결제 중…' : `${easy ? method + '로 ' : ''}${krw(amount)} 결제하기`}
               </button>
-              <button type="button" className="link" disabled={busy || (!easy && !card)} onClick={() => pay(true)}>
+              {!toss && <button type="button" className="link" disabled={busy || (!easy && !card)} onClick={() => pay(true)}>
                 거절 시험 ({easy ? '간편결제 거절' : '카드 한도 초과'}로 실패시키기)
-              </button>
+              </button>}
             </>
           )}
         </div>

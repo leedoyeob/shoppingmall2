@@ -44,7 +44,7 @@ public class RefundRunner {
             return Outcome.FAILED;
         } catch (RuntimeException e) {   // 돌려줬는지 모름: '실패'로 적으면 다시 눌러 두 번 환불될 수 있음
             log.error("PG 승인취소 응답을 받지 못함 → 조회 cancelId={}", paymentCancelId, e);
-            cancelTid = lookup(key);
+            cancelTid = lookup(key, pgTid);
             if (cancelTid == null) return Outcome.CHECKING;
         }
         recordDone(paymentCancelId, cancelTid);
@@ -68,9 +68,9 @@ public class RefundRunner {
         }
     }
 
-    private String lookup(String key) {
+    private String lookup(String key, String pgTid) {
         try {
-            return pg.findCancel(key).orElse(null);
+            return pg.findCancel(key, pgTid).orElse(null);
         } catch (RuntimeException e) {
             log.warn("결제사 조회도 실패 key={}", key, e);
             return null;

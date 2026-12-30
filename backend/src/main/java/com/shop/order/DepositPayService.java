@@ -71,12 +71,22 @@ public class DepositPayService {
         return deposits.findShopAccount();
     }
 
+    /** 가상계좌를 쓸 수 있는 결제사인지 · 결제창 공개 키 (가짜 결제사면 null) */
+    public boolean virtualAccounts() {
+        return pg.virtualAccounts();
+    }
+
+    public String windowClientKey() {
+        return pg.windowClientKey();
+    }
+
     // ── 입금 계좌 받기
 
     public Issued issue(Owner owner, String orderNo, DepositRequest req, String ip) {
         if (req.method() == null || !METHODS.contains(req.method())) {
             throw bad("결제수단을 골라 주세요.");
         }
+        if ("가상계좌".equals(req.method()) && !pg.virtualAccounts()) throw bad("지금은 가상계좌를 쓸 수 없습니다. 다른 결제수단을 골라 주세요.");
         String depositor = req.depositorName() == null ? "" : req.depositorName().trim();
         if (depositor.isEmpty() || depositor.length() > 50) throw bad("입금자 이름을 50자 안으로 적어 주세요.");
         String receiptType = trimToNull(req.receiptType());

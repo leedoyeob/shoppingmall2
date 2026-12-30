@@ -80,7 +80,7 @@ public class PgRecovery extends ScheduledJob {
     }
 
     private Boolean settle(PgRecoveryMapper.StuckRefund c) {
-        Optional<String> done = pg.findCancel(c.requestKey());
+        Optional<String> done = pg.findCancel(c.requestKey(), c.pgTid());
         boolean ok;
         if (done.isPresent()) {
             ok = refunds.recordDone(c.paymentCancelId(), done.get());
