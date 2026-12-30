@@ -58,7 +58,9 @@ NO=$(val "$R" orderNo)
 [ -z "$NO" ] && { echo "주문 못 만듦: $R"; exit 1; }
 call "$JA" POST /api/orders/$NO/pay '{"cardCompanyCode":"C03","installmentMonths":0,"idempotencyKey":"idor-'$ID'","simulateDecline":false}' > /dev/null
 same "A의 주문 결제됨 (바로 상품준비중)" "상품준비중" "$(SQL "SELECT ORDER_STATUS FROM ORDERS WHERE ORDER_NO = '$NO'")"
-BEFORE=$(SQL "SELECT CONCAT_WS('|', ORDER_STATUS, FINAL_AMOUNT, (SELECT COUNT(*) FROM PAYMENT_CANCEL WHERE ORDER_NO = '$NO'), (SELECT COUNT(*) FROM ORDER_CLAIM WHERE ORDER_NO = '$NO'), (SELECT COUNT(*) FROM REFUND_ACCOUNT WHERE ORDER_NO = '$NO')) FROM ORDERS WHERE ORDER_NO = '$NO'")
+BEFORE=$(SQL "SELECT CONCAT_WS('|', ORDER_STATUS, FINAL_AMOUNT, (SELECT COUNT(*) FROM PAYMENT_CANCEL C JOIN PAYMENT_DETAIL D ON D.PAYMENT_DETAIL_ID = C.PAYMENT_DETAIL_ID JOIN PAYMENT P ON P.PAYMENT_ID = D.PAYMENT_ID WHERE P.ORDER_NO = '$NO'), (SELECT COUNT(*) FROM CLAIM L WHERE L.ORDER_NO = '$NO'), (SELECT COUNT(*) FROM REFUND_ACCOUNT A JOIN PAYMENT_CANCEL C ON C.PAYMENT_CANCEL_ID = A.PAYMENT_CANCEL_ID JOIN PAYMENT_DETAIL D ON D.PAYMENT_DETAIL_ID = C.PAYMENT_DETAIL_ID JOIN PAYMENT P ON P.PAYMENT_ID = D.PAYMENT_ID WHERE P.ORDER_NO = '$NO')) FROM ORDERS WHERE ORDER_NO = '$NO'")
+# 조회가 실패하면 앞뒤 오류 문구가 같아 통과해 버림 → 값 다섯 개가 제대로 나왔는지 먼저 봄 (2026-12-30)
+case "$BEFORE" in *ERROR*|"") same "  비교할 값 조회됨" "상태|금액|0|0|0" "$BEFORE";; *\|*\|*\|*\|*) same "  비교할 값 조회됨" 1 1;; *) same "  비교할 값 조회됨" "상태|금액|0|0|0" "$BEFORE";; esac
 
 ACC='{"bankCode":"004","accountNo":"1234567890123","holderName":"접근시험"}'
 CANCEL='{"lines":[{"orderCode":1,"quantity":1}],"reasonType":"단순변심","reason":"남의 주문 취소 시도"}'
@@ -84,7 +86,7 @@ for who in B G; do
   done
   denied "$name 남의 주문으로 문의" "$(call "$j" POST /api/inquiries '{"consultType":"주문","orderNo":"'$NO'","content":"남의 주문 문의"}')"
 done
-AFTER=$(SQL "SELECT CONCAT_WS('|', ORDER_STATUS, FINAL_AMOUNT, (SELECT COUNT(*) FROM PAYMENT_CANCEL WHERE ORDER_NO = '$NO'), (SELECT COUNT(*) FROM ORDER_CLAIM WHERE ORDER_NO = '$NO'), (SELECT COUNT(*) FROM REFUND_ACCOUNT WHERE ORDER_NO = '$NO')) FROM ORDERS WHERE ORDER_NO = '$NO'")
+AFTER=$(SQL "SELECT CONCAT_WS('|', ORDER_STATUS, FINAL_AMOUNT, (SELECT COUNT(*) FROM PAYMENT_CANCEL C JOIN PAYMENT_DETAIL D ON D.PAYMENT_DETAIL_ID = C.PAYMENT_DETAIL_ID JOIN PAYMENT P ON P.PAYMENT_ID = D.PAYMENT_ID WHERE P.ORDER_NO = '$NO'), (SELECT COUNT(*) FROM CLAIM L WHERE L.ORDER_NO = '$NO'), (SELECT COUNT(*) FROM REFUND_ACCOUNT A JOIN PAYMENT_CANCEL C ON C.PAYMENT_CANCEL_ID = A.PAYMENT_CANCEL_ID JOIN PAYMENT_DETAIL D ON D.PAYMENT_DETAIL_ID = C.PAYMENT_DETAIL_ID JOIN PAYMENT P ON P.PAYMENT_ID = D.PAYMENT_ID WHERE P.ORDER_NO = '$NO')) FROM ORDERS WHERE ORDER_NO = '$NO'")
 same "A의 주문 그대로 (상태|금액|결제취소|신청|환불계좌)" "$BEFORE" "$AFTER"
 check "A 본인은 볼 수 있음" 200 "\"orderNo\":\"$NO\"" "$(call "$JA" GET /api/orders/$NO)"
 check "B의 주문 목록엔 없음" 200 '' "$(call "$JB" GET /api/orders)"
