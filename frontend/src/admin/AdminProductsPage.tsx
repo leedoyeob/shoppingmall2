@@ -33,9 +33,9 @@ export default function AdminProductsPage() {
   }, [])
   useEffect(() => {
     let stop = false
-    // 처음 목록에서는 판매중지를 접어 둠. 찾기·안전재고·상태를 고르면 판매중지도 함께 나옴
+    // 처음 목록에서는 판매중지를 접어 둠. 이름으로 찾거나 상태를 고르면 판매중지도 함께 나옴
     const { all, ...cond } = JSON.parse(key) as typeof f
-    const canHide = !cond.status && !cond.q && !cond.low
+    const canHide = !cond.status && !cond.q
     Promise.all([
       fetchAdminProducts({ ...cond, hideOff: canHide && !all }),
       canHide ? fetchAdminProducts({ ...cond, status: '판매중지', page: 1 }).then((p) => p.total) : 0,
