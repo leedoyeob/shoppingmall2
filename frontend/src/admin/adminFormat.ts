@@ -4,17 +4,22 @@ import { ApiFailure } from '../api/client'
 export const msg = (e: unknown) => (e instanceof ApiFailure ? e.message : '서버에 연결하지 못했습니다.')
 export const n = (v: number | null | undefined) => (v == null ? '-' : v.toLocaleString('ko-KR'))
 
+/** 소수 d자리까지 + 천 단위 쉼표 (4158.3 → 4,158) */
+const dec = (v: number, d: number) => v.toLocaleString('ko-KR', { maximumFractionDigits: d })
+/** 비율: 늘 소수 한 자리 (화면마다 자릿수가 다르지 않게) */
+export const rate = (v: number | null | undefined) => (v == null ? '-' : `${Number(v).toFixed(1)}%`)
+
 /** 통계 금액: 축 글자 줄여 쓰기 (만·억) · 원 · 큰 금액 줄여 쓰기 */
 export const fmtAxis = (v: number) => {
   const a = Math.abs(v)
-  if (a >= 100_000_000) return `${+(v / 100_000_000).toFixed(1)}억`
-  if (a >= 10_000) return `${+(v / 10_000).toFixed(a >= 1_000_000 ? 0 : 1)}만`
+  if (a >= 100_000_000) return `${dec(v / 100_000_000, 1)}억`
+  if (a >= 10_000) return `${dec(v / 10_000, a >= 1_000_000 ? 0 : 1)}만`
   return v.toLocaleString('ko-KR')
 }
 export const won = (v: number) => `${Math.round(v).toLocaleString('ko-KR')}원`
 /** 큰 금액 줄여 쓰기: 1,234,000 → 123.4만원 */
 export const wonShort = (v: number) =>
-  Math.abs(v) >= 100_000_000 ? `${+(v / 100_000_000).toFixed(2)}억원` : Math.abs(v) >= 10_000 ? `${fmtAxis(v)}원` : won(v)
+  Math.abs(v) >= 100_000_000 ? `${dec(v / 100_000_000, 2)}억원` : Math.abs(v) >= 10_000 ? `${fmtAxis(v)}원` : won(v)
 
 /** 상태 글자 → 색 (관리자 상태 표시). 앞에서부터 먼저 맞는 것 */
 const TONES: [RegExp, 'red' | 'amber' | 'blue' | 'green' | 'grey'][] = [

@@ -441,7 +441,7 @@ export function couponLabel(c: Coupon) {
   const off = c.discountType === '정률' ? `${c.discountValue}%` : `${c.discountValue.toLocaleString('ko-KR')}원`
   const parts = [c.maxDiscountAmount ? `${off} (최대 ${c.maxDiscountAmount.toLocaleString('ko-KR')}원)` : off]
   if (c.minOrderAmount > 0) parts.push(`${c.minOrderAmount.toLocaleString('ko-KR')}원 이상`)
-  parts.push(`${when(c.expiresAt, false).slice(5)}까지`)
+  parts.push([`${when(c.expiresAt, false)}까지`, leftText(c.expiresAt)].filter(Boolean).join(', '))
   if (!c.stackable) parts.push('다른 쿠폰과 같이 못 씀')
   return `${c.couponName} — ${parts.join(' · ')}`
 }
@@ -457,6 +457,31 @@ export function statusLabel(orderStatus: string, payStatus: string | null) {
 /** 화면에 보여 줄 날짜 (2026-12-03T14:30:00 → 2026.12.03 14:30) */
 export const when = (s: string | null, withTime = true) =>
   s ? s.replace('T', ' ').slice(0, withTime ? 16 : 10).replaceAll('-', '.') : ''
+
+/**
+ * 오늘부터 얼마나 남았는지: '7일 남음' · '내일까지' · '오늘까지' · (시각이 있고 하루 안) '3시간 남음'
+ * 이미 지났거나 두 달 넘게 남았으면 빈 글자 (날짜만으로 충분)
+ */
+export function leftText(s: string | null, now = new Date()) {
+  if (!s) return ''
+  const hasTime = s.length > 10
+  const end = new Date(hasTime ? s : `${s}T23:59:59`)
+  const ms = end.getTime() - now.getTime()
+  if (!(ms > 0)) return ''
+  if (hasTime && ms < 3_600_000) return `${Math.max(1, Math.floor(ms / 60_000))}분 남음`
+  if (hasTime && ms < 86_400_000) return `${Math.floor(ms / 3_600_000)}시간 남음`
+  const midnight = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
+  const days = Math.round((midnight(end) - midnight(now)) / 86_400_000)
+  if (days > 60) return ''
+  return days === 0 ? '오늘까지' : days === 1 ? '내일까지' : `${days}일 남음`
+}
+
+/** 기한: '2027.01.06까지 (7일 남음)' */
+export function until(s: string | null, withTime = true) {
+  if (!s) return ''
+  const left = leftText(s)
+  return `${when(s, withTime)}까지${left && ` (${left})`}`
+}
 
 // ── 반품·교환 더하기 (사진·회수지·배송비 따로 결제)
 

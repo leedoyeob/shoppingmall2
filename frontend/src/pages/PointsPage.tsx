@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, Navigate } from 'react-router-dom'
 import { ApiFailure } from '../api/client'
 import { fetchPoints, type Points } from '../api/mypage'
-import { when } from '../api/orders'
+import { leftText, until, when } from '../api/orders'
 import { useAuth } from '../auth/useAuth'
 import MypageTabs from '../components/MypageTabs'
 
@@ -48,7 +48,7 @@ export default function PointsPage() {
             <div>
               <dt>{data.soonDays}일 안에 사라짐</dt>
               <dd className={s.expiringSoon > 0 ? 'sale' : ''}>{won(s.expiringSoon)}</dd>
-              {s.nextExpireDate && <small className="muted">가장 빠른 만료 {when(s.nextExpireDate, false)}</small>}
+              {s.nextExpireDate && <small className="muted">가장 빠른 만료 {when(s.nextExpireDate, false)}{leftText(s.nextExpireDate) && ` (${leftText(s.nextExpireDate)})`}</small>}
             </div>
           </dl>
           <p className="muted small">적립금은 구매확정한 날부터 1년 동안 쓸 수 있고, 쓸 때는 먼저 끝나는 적립금부터 빠집니다.</p>
@@ -81,7 +81,7 @@ export default function PointsPage() {
                       {h.expireDate && (
                         <span className="muted small">
                           {' '}
-                          · {when(h.expireDate, false)}까지
+                          · {until(h.expireDate, false)}
                           {h.remain !== null && h.remain !== h.pointAmount && ` (남은 ${won(h.remain)})`}
                         </span>
                       )}

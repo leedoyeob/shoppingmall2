@@ -25,6 +25,13 @@
                                AND G.PAYMENT_CANCEL_ID &gt; F.PAYMENT_CANCEL_ID AND G.CANCEL_STATUS &lt;&gt; '실패'))
     </sql>
 
+    <!-- 3일 넘게 안 끝난 환불 (요청·처리중): 대시보드 운영 확인 '환불지연'과 같은 기준 -->
+    <sql id="refundStuck">
+        (SELECT COUNT(*) FROM PAYMENT_CANCEL F JOIN PAYMENT_DETAIL PD ON PD.PAYMENT_DETAIL_ID = F.PAYMENT_DETAIL_ID
+                JOIN PAYMENT PP ON PP.PAYMENT_ID = PD.PAYMENT_ID
+          WHERE PP.ORDER_NO = O.ORDER_NO AND F.CANCEL_STATUS IN ('요청', '처리중') AND F.CREATED_AT &lt; NOW() - INTERVAL 3 DAY)
+    </sql>
+
     <!-- 처리할 반품·교환 신청 (접수·승인·회수중) -->
     <sql id="openClaims">
         (SELECT COUNT(*) FROM CLAIM C WHERE C.ORDER_NO = O.ORDER_NO AND C.CLAIM_TYPE IN ('반품', '교환') AND C.CLAIM_STATUS IN ('접수', '승인', '회수중'))
@@ -43,7 +50,7 @@
                 <when test="view == '발송지연'">O.ORDER_STATUS IN ('상품준비중', '배송중') AND P.PAY_STATUS IN ('결제완료', '부분취소') AND <include refid="notSent"/>
                     AND IFNULL(S.NEW_SHIP_DATE, S.PROMISED_SHIP_DATE) &lt; CURDATE()</when>
                 <when test="view == '반품교환'"><include refid="openClaims"/> &gt; 0</when>
-                <when test="view == '환불지연'"><include refid="refundFail"/> &gt; 0</when>
+                <when test="view == '환불지연'">(<include refid="refundFail"/> &gt; 0 OR <include refid="refundStuck"/> &gt; 0)</when>
                 <when test="view != null and view != '' and view != '전체'">O.ORDER_STATUS = #{view}</when>
             </choose>
             <if test="q != null and q != ''">
@@ -72,6 +79,7 @@
                O.FINAL_AMOUNT, O.ORDER_STATUS, P.PAY_STATUS, IFNULL(S.NEW_SHIP_DATE, S.PROMISED_SHIP_DATE) AS PROMISED_SHIP_DATE,
                IF(O.ORDER_STATUS IN ('상품준비중', '배송중'), <include refid="unsent"/>, 0) AS UNSENT_QTY,
                <include refid="refundFail"/> AS REFUND_FAIL_COUNT,
+               <include refid="refundStuck"/> AS REFUND_STUCK_COUNT,
                <include refid="openClaims"/> AS OPEN_CLAIM_COUNT
           FROM ORDERS O
           LEFT JOIN PAYMENT P ON P.ORDER_NO = O.ORDER_NO
@@ -93,18 +101,19 @@
 
     <select id="findCounts" resultType="com.shop.admin.AdminOrderMapper$Counts">
         SELECT IFNULL(SUM(T.SHIP_WAIT), 0) AS TO_SHIP, IFNULL(SUM(T.NOT_SENT AND T.LATE), 0) AS OVERDUE,
-               IFNULL(SUM(T.ORDER_STATUS = '배송중'), 0) AS SHIPPING, IFNULL(SUM(T.REFUND_FAIL &gt; 0), 0) AS REFUND_FAILED,
+               IFNULL(SUM(T.ORDER_STATUS = '배송중'), 0) AS SHIPPING, IFNULL(SUM(T.REFUND_FAIL &gt; 0 OR T.REFUND_STUCK &gt; 0), 0) AS REFUND_FAILED,
                IFNULL(SUM(T.OPEN_CLAIM &gt; 0), 0) AS OPEN_CLAIMS
           FROM (SELECT O.ORDER_STATUS,
                        O.ORDER_STATUS IN ('상품준비중', '배송중') AND P.PAY_STATUS IN ('결제완료', '부분취소') AND <include refid="unsent"/> &gt; 0 AS SHIP_WAIT,
                        O.ORDER_STATUS IN ('상품준비중', '배송중') AND P.PAY_STATUS IN ('결제완료', '부분취소') AND <include refid="notSent"/> AS NOT_SENT,
                        IFNULL(S.NEW_SHIP_DATE, S.PROMISED_SHIP_DATE) &lt; CURDATE() AS LATE,
                        <include refid="refundFail"/> AS REFUND_FAIL,
+                       <include refid="refundStuck"/> AS REFUND_STUCK,
                        <include refid="openClaims"/> AS OPEN_CLAIM
                   FROM ORDERS O
                   LEFT JOIN PAYMENT P ON P.ORDER_NO = O.ORDER_NO
                   LEFT JOIN SHIPMENT S ON S.ORDER_NO = O.ORDER_NO
-                 WHERE O.ORDER_STATUS IN ('상품준비중', '배송중', '주문취소', '배송완료')) T
+                 WHERE O.ORDER_STATUS IN ('상품준비중', '배송중', '주문취소', '배송완료', '구매확정')) T
     </select>
 
     <select id="findOrderer" resultType="com.shop.admin.AdminOrderMapper$Orderer">

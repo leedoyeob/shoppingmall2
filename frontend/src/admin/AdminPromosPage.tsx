@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { fetchAdminProducts, type ProductRow } from '../api/adminProducts'
 import { createPromo, fetchPromos, updatePromo, type GiftOption, type PromoRow, type PromoType } from '../api/adminPromos'
-import { when } from '../api/orders'
+import { leftText, when } from '../api/orders'
 import { msg, n, won } from './adminFormat'
 import { useAdmin } from './useAdmin'
 
@@ -241,6 +241,7 @@ export default function AdminPromosPage() {
                 <td className="small">
                   {when(r.startAt)}
                   <br />~ {when(r.endAt)}
+                  {r.state === '진행중' && leftText(r.endAt) && <div className="muted">{leftText(r.endAt)}</div>}
                 </td>
                 <td>
                   <span className={`admin-status${r.state === '진행중' ? '' : ' line'}`}>{r.state}</span>

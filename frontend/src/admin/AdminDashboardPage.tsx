@@ -5,7 +5,7 @@ import {
   type Cart, type Insights, type Overview, type ProfitPage, type Sales,
 } from '../api/adminStats'
 import { when } from '../api/orders'
-import { msg, n, won, wonShort } from './adminFormat'
+import { msg, n, rate, won, wonShort } from './adminFormat'
 import { ORDINAL, OUTSIDE, SERIES } from './chartColors'
 import { BarList, ColumnChart, SegmentBar, StackedColumns as Stacked, Stat } from './statsCharts'
 import { useAdmin } from './useAdmin'
@@ -457,7 +457,7 @@ function CustomerSection({ ins }: { ins: Insights }) {
         <b>{m.month.slice(0, 7)}</b>
         <div>구매 회원 {n(m.buyers)}명</div>
         <div className="muted">처음 산 회원 {n(m.newBuyers)} · 다시 산 회원 {n(m.returningBuyers)}</div>
-        <div className="muted">그 달 2번 이상 산 비율 {m.repeatRate}%</div>
+        <div className="muted">그 달 2번 이상 산 비율 {rate(m.repeatRate)}</div>
       </>
     ),
   }))
@@ -470,7 +470,7 @@ function CustomerSection({ ins }: { ins: Insights }) {
           delta={last && before && !open ? { now: last.buyers, prev: before.buyers, label: '지난달 대비' } : undefined}
           sub={open ? `${Number(ins.period.to.slice(8))}일까지 (달이 안 끝나 지난달과 비교 안 함)` : undefined} />
         <Stat label="다시 산 회원 비율" value={last && last.buyers ? pct(last.returningBuyers, last.buyers) : '-'} sub="그 달 산 회원 중 전에도 산 적 있는 회원" />
-        <Stat label="한 달에 2번 이상 산 비율" value={last ? `${last.repeatRate}%` : '-'} />
+        <Stat label="한 달에 2번 이상 산 비율" value={last ? rate(last.repeatRate) : '-'} />
         <Stat label="회원 수" value={`${n(gradeTotal)}명`} sub="정상 · 휴면" to="/admin/members" />
       </div>
       <div className="dash-cols three">
@@ -488,7 +488,7 @@ function CustomerSection({ ins }: { ins: Insights }) {
                 {[...ms].reverse().map((m) => (
                   <tr key={m.month}>
                     <td>{m.month.slice(0, 7)}</td><td className="num"><b>{n(m.buyers)}</b></td><td className="num">{n(m.newBuyers)}</td>
-                    <td className="num">{n(m.returningBuyers)}</td><td className="num">{m.repeatRate}%</td>
+                    <td className="num">{n(m.returningBuyers)}</td><td className="num">{rate(m.repeatRate)}</td>
                     <td className="num">{n(m.memberAmount)}</td><td className="num">{n(m.guestAmount)}</td>
                   </tr>
                 ))}
@@ -534,7 +534,7 @@ function CartSection({ cart }: { cart: Cart }) {
                   <tr key={c.productId}>
                     <td><Link to={`/admin/products/${c.productId}`}>{c.productName}</Link></td><td className="num">{n(c.addMembers)}</td><td className="num">{n(c.orderMembers)}</td>
                     <td className="num">
-                      <b>{c.conversionRate == null ? '-' : `${Number(c.conversionRate).toFixed(1)}%`}</b>
+                      <b>{rate(c.conversionRate)}</b>
                       <span className="dash-cell-track"><span className="dash-cell-bar" style={{ width: `${Math.min(100, c.conversionRate ?? 0)}%` }} /></span>
                     </td>
                   </tr>

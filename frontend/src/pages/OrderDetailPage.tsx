@@ -13,6 +13,7 @@ import {
   GUEST,
   MEMBER,
   statusLabel,
+  until,
   when,
   withdrawClaim,
   type Claim,
@@ -166,7 +167,7 @@ export default function OrderDetailPage({ guest = false }: { guest?: boolean }) 
           <p>주문이 완료되었습니다.</p>
           <p className="muted small">
             주문번호 <b>{h.orderNo}</b>
-            {h.promisedShipDate && ` · ${when(h.promisedShipDate, false)}까지 발송 예정`}
+            {h.promisedShipDate && ` · ${until(h.promisedShipDate, false)} 발송 예정`}
           </p>
         </div>
       ) : (
@@ -191,7 +192,7 @@ export default function OrderDetailPage({ guest = false }: { guest?: boolean }) 
       {unpaid && view.deposit && (
         <div className="notice deposit-box">
           <p>
-            <b>{view.deposit.payMethod} 입금을 기다리고 있습니다.</b> {when(view.deposit.dueAt)}까지 입금하지 않으면 주문이 자동으로 취소됩니다.
+            <b>{view.deposit.payMethod} 입금을 기다리고 있습니다.</b> {until(view.deposit.dueAt)} 입금하지 않으면 주문이 자동으로 취소됩니다.
           </p>
           <dl className="pay-info">
             <dt>입금할 곳</dt>
@@ -232,7 +233,7 @@ export default function OrderDetailPage({ guest = false }: { guest?: boolean }) 
       {unpaid && !view.deposit && (
         <div className="notice pay-wait">
           <p>
-            아직 결제하지 않은 주문입니다. <b>{when(h.paymentDueAt)}</b>까지 결제하지 않으면 자동으로 취소됩니다.
+            아직 결제하지 않은 주문입니다. <b>{until(h.paymentDueAt)}</b> 결제하지 않으면 자동으로 취소됩니다.
             {h.failReason && <span className="warn"> 마지막 결제 실패: {h.failReason}</span>}
           </p>
           <div className="pay-wait-buttons">
@@ -375,7 +376,7 @@ export default function OrderDetailPage({ guest = false }: { guest?: boolean }) 
                     {c.claimStatus === '거절' && c.rejectReason && <span className="warn small">거절 사유: {c.rejectReason}<br /></span>}
                     {c.claimStatus === '승인' && c.returnDueDate && (
                       <span className="small">
-                        {when(c.returnDueDate, false)}까지 회수 기사가 방문해요. 상품을 받은 상태 그대로 포장해 주세요.
+                        {until(c.returnDueDate, false)} 회수 기사가 방문해요. 상품을 받은 상태 그대로 포장해 주세요.
                         {c.feeMethod === '동봉' && c.returnFee + c.remoteReturnFee > 0 && ` 배송비 ${krw(c.returnFee + c.remoteReturnFee)}을 상자에 넣어 주세요.`}
                         <br />
                       </span>
@@ -491,7 +492,7 @@ export default function OrderDetailPage({ guest = false }: { guest?: boolean }) 
               {h.promisedShipDate && h.orderStatus === '상품준비중' && (
                 <tr>
                   <th>발송 예정</th>
-                  <td>{when(h.promisedShipDate, false)}까지</td>
+                  <td>{until(h.promisedShipDate, false)}</td>
                 </tr>
               )}
             </tbody>

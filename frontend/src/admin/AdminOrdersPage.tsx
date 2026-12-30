@@ -6,6 +6,14 @@ import { when } from '../api/orders'
 import { krw } from '../api/products'
 import { Chip } from './adminKit'
 
+/** 탭마다 무엇을 센 숫자인지 (탭끼리 겹치거나 더 많을 수 있어서) */
+const VIEW_HINT: Partial<Record<View, string>> = {
+  발송대기: '결제됐는데 아직 상자에 다 담지 않은 주문입니다.',
+  발송지연: '발송 약속일이 지났는데 택배사에 넘기지 않은 주문입니다. 상자에 담아 둔 주문도 들어가서 발송대기보다 많을 수 있습니다.',
+  반품교환: '처리가 안 끝난 반품·교환 신청이 있는 주문입니다. 신청이 여러 건이어도 주문 1건으로 셉니다.',
+  환불지연: '환불이 실패했거나 3일 넘게 끝나지 않은 주문입니다.',
+}
+
 /**
  * 주문 목록. 위 탭 = 할 일 (발송대기·발송지연·배송중·반품교환·환불지연) + 주문상태별.
  * 찾기: 주문번호 · 주문자 이름 · 회원 아이디 · 휴대폰 번호 (휴대폰은 암호문이라 검색값으로 같은지만 봄)
@@ -60,6 +68,7 @@ export default function AdminOrdersPage() {
           </button>
         ))}
       </div>
+      {VIEW_HINT[view] && <p className="muted small admin-tab-hint">{VIEW_HINT[view]}</p>}
       <form className="admin-search" onSubmit={search}>
         <input value={input} onChange={(e) => setInput(e.target.value)} placeholder="주문번호 · 주문자 이름 · 회원 아이디 · 휴대폰 번호" aria-label="주문 찾기" />
         <button type="submit">찾기</button>
@@ -126,6 +135,7 @@ export default function AdminOrdersPage() {
                     <td className="small">
                       {r.unsentQty > 0 && <span className="todo">{r.unsentQty}개 보낼 것</span>}
                       {r.refundFailCount > 0 && <span className="todo hot">환불 실패 {r.refundFailCount}건</span>}
+                      {r.refundStuckCount > 0 && <span className="todo hot">환불 3일 넘게 대기 {r.refundStuckCount}건</span>}
                       {r.openClaimCount > 0 && <span className="todo hot">반품·교환 {r.openClaimCount}건</span>}
                     </td>
                   </tr>

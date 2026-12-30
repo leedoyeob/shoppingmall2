@@ -35,7 +35,7 @@ call "$A" POST /api/members '{"loginId":"'$ID'","password":"shop-test-77","membe
 MID=$(val "$(call "$A" POST /api/auth/login '{"loginId":"'$ID'","password":"shop-test-77"}')" memberId)
 same "가입 축하 쿠폰 자동 발급 (사용가능, 7일)" "사용가능	7" "$(SQL "SELECT HOLD_STATUS, DATEDIFF(EXPIRES_AT, ISSUED_AT) FROM MEMBER_COUPON WHERE MEMBER_ID = $MID AND COUPON_ID = 1")"
 same "발급 이력" 1 "$(SQL "SELECT COUNT(*) FROM COUPON_HISTORY H JOIN MEMBER_COUPON M ON M.MEMBER_COUPON_ID = H.MEMBER_COUPON_ID WHERE M.MEMBER_ID = $MID")"
-SQL "SET @admin_id = 'admin01'; INSERT INTO MEMBER_COUPON (MEMBER_ID, COUPON_ID, ISSUE_PATH, ISSUED_ADMIN_ID, HOLD_STATUS, ISSUED_AT, EXPIRES_AT) VALUES ($MID, 2, '관리자수동', 'admin01', '사용가능', NOW(), '2026-12-31 23:59:00')"
+SQL "SET @admin_id = 'admin01'; INSERT INTO MEMBER_COUPON (MEMBER_ID, COUPON_ID, ISSUE_PATH, ISSUED_ADMIN_ID, HOLD_STATUS, ISSUED_AT, EXPIRES_AT) VALUES ($MID, 2, '관리자수동', 'admin01', '사용가능', NOW(), TIMESTAMP(CURDATE() + INTERVAL 30 DAY, '23:59:00'))"
 
 S=$(call "$A" POST /api/orders/sheet '{"items":[{"productId":105,"optionSeq":1,"quantity":1},{"productId":101,"optionSeq":1,"quantity":1}]}')
 check "주문서에 내 쿠폰 2장" 200 '"coupons":\[{.*"couponName":"가입축하 10%".*"couponName":"옥스퍼드 셔츠 3천원"' "$S"

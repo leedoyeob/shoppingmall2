@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { EASY_PAYS, saveCheckout, savePick, when, type Checkout } from '../api/orders'
+import { EASY_PAYS, saveCheckout, savePick, until, type Checkout } from '../api/orders'
 import { useAuth } from '../auth/useAuth'
 import { addToCart } from '../api/cart'
 import { useCartCount } from '../cart/useCartCount'
@@ -76,7 +76,15 @@ export default function ProductDetailPage() {
   }, [d, color])
   const detailImages = useMemo(() => (d ? d.images.filter((i) => i.imageType === '상세') : []), [d])
 
-  if (error) return <p className="error center">{error}</p>
+  if (error)
+    return (
+      <div className="empty">
+        <p>{error}</p>
+        <Link to="/shop?sort=new" className="hero-link dark">
+          다른 상품 보기 →
+        </Link>
+      </div>
+    )
   if (!d) return <p className="center muted">불러오는 중…</p>
   const p = d.product
   const sizes = d.options.filter((o) => o.colorName === color)
@@ -230,8 +238,8 @@ export default function ProductDetailPage() {
                     ? `${x.name} · 평소 ${won(p.normalPrice)}원 → ${won(x.specialPrice ?? p.salePrice)}원`
                     : x.type === '1+1'
                       ? `${x.name} · 1개 사면 같은 옵션 1개 더 (수량만큼)`
-                      : `${x.name} · 상품 ${won(x.minOrderAmount ?? 0)}원 이상 사면 ${x.giftName}`}
-                  <span className="muted small"> · {when(x.endAt)}까지</span>
+                      : `상품 ${won(x.minOrderAmount ?? 0)}원 이상 사면 ${x.giftName} 1개를 드려요`}
+                  <span className="muted small"> · {until(x.endAt, false)}</span>
                 </li>
               ))}
             </ul>

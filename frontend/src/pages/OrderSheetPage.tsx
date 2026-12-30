@@ -498,7 +498,7 @@ function SheetForm({ pick, guest }: { pick: NonNullable<ReturnType<typeof loadPi
           )}
           <label className="check">
             <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
-            주문 상품·금액·안내를 확인했고 결제에 동의합니다. <span className="req">(필수)</span>
+            <span>주문 상품·금액·안내를 확인했고 결제에 동의합니다. <span className="req">(필수)</span></span>
           </label>
           {error && <p className="error">{error}</p>}
           <button type="submit" className="btn-block" disabled={!canSubmit}>
@@ -513,6 +513,7 @@ function SheetForm({ pick, guest }: { pick: NonNullable<ReturnType<typeof loadPi
           orderNo={paying.orderNo}
           amount={paying.amount}
           initialMethod={checkout.payWith}
+          depositorName={guest ? orderer.name.trim() : (sheet.buyer.name ?? '')}
           onPaid={() => done(paying.orderNo)}
           onClose={() => {
             sessionStorage.removeItem('orderPick')

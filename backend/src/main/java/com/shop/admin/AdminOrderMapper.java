@@ -28,7 +28,7 @@ public interface AdminOrderMapper {
 
     record OrderRow(String orderNo, LocalDateTime orderedAt, String ordererName, String loginId, String firstProductName,
                     int lineCount, long finalAmount, String orderStatus, String payStatus, LocalDateTime promisedShipDate,
-                    int unsentQty, int refundFailCount, int openClaimCount) {
+                    int unsentQty, int refundFailCount, int refundStuckCount, int openClaimCount) {
     }
 
     /** 화면 위 숫자 (할 일) */

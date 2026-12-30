@@ -4,7 +4,7 @@ import {
   confirmDeposit, fetchDepositWaiting, fetchRecon, fetchRefundTransfers, fetchWebhooks, finishRefundTransfer, resolveRecon, retryWebhook, runRecon,
   type DepositWaiting, type PgWebhook, type ReconRow, type ReconView, type RefundTransfer,
 } from '../api/adminPayments'
-import { when } from '../api/orders'
+import { leftText, when } from '../api/orders'
 import { msg, won } from './adminFormat'
 import { useAdmin } from './useAdmin'
 import { useBadges } from './useBadges'
@@ -130,7 +130,7 @@ function Deposits({ canDo, onDone }: { canDo: boolean; onDone: (m: string) => vo
                   {r.bankName} {r.accountNo}
                 </td>
                 <td className="num">{won(r.amount)}</td>
-                <td className={r.expired ? 'error' : ''}>{when(r.dueAt)}{r.expired && ' (지남)'}</td>
+                <td className={r.expired ? 'error' : ''}>{when(r.dueAt)}{r.expired ? ' (지남)' : leftText(r.dueAt) && ` (${leftText(r.dueAt)})`}</td>
                 <td>
                   {canDo && open !== r.orderNo && (
                     <button type="button" className="small-btn" onClick={() => start(r)}>

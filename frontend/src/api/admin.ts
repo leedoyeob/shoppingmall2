@@ -44,6 +44,8 @@ export type OrderRow = {
   promisedShipDate: string | null
   unsentQty: number
   refundFailCount: number
+  /** 3일 넘게 안 끝난 환불 (요청·처리중) */
+  refundStuckCount: number
   openClaimCount: number
 }
 export type Counts = { toShip: number; overdue: number; shipping: number; refundFailed: number; openClaims: number }

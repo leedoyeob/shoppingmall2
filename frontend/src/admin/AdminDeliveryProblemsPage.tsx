@@ -6,7 +6,7 @@ import {
   type Problem, type ProblemDetail, type ProblemList, type ProblemTypes,
 } from '../api/adminDelivery'
 import type { Box } from '../api/orders'
-import { when } from '../api/orders'
+import { until, when } from '../api/orders'
 import { msg, n } from './adminFormat'
 import { useAdmin } from './useAdmin'
 
@@ -298,7 +298,7 @@ export function AdminDeliveryProblemPage() {
               {s.guide && <span className="muted small"> · {s.guide}</span>}
               <span className="small">
                 {' '}
-                {s.done ? '✓ 함' : s.dueAt ? `${when(s.dueAt)}까지` : ''}
+                {s.done ? '✓ 함' : s.dueAt ? until(s.dueAt) : ''}
                 {s.late && (s.done ? ' (늦게 함)' : ' (기한 지남)')}
               </span>
             </li>

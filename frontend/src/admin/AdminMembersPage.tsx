@@ -4,7 +4,7 @@ import {
   fetchGrades, fetchMember, fetchMembers, grantPoint, MEMBER_STATUSES, resumeMember, suspendMember, unlockMember,
   type Grade, type MemberDetail, type MemberRow, type Page,
 } from '../api/adminMembers'
-import { when } from '../api/orders'
+import { leftText, when } from '../api/orders'
 import { msg, n } from './adminFormat'
 import { Pager } from './adminKit'
 import { useAdmin } from './useAdmin'
@@ -199,7 +199,7 @@ export function AdminMemberDetailPage() {
                   <tr key={c.memberCouponId} className={c.holdStatus === '사용가능' ? '' : 'is-off'}>
                     <td>{c.couponName}<div className="muted small">{c.issuePath}</div></td>
                     <td>{c.holdStatus}</td>
-                    <td className="small">{when(c.issuedAt, false)} ~ {when(c.expiresAt, false)}</td>
+                    <td className="small">{when(c.issuedAt, false)} ~ {when(c.expiresAt, false)}{c.holdStatus === '사용가능' && leftText(c.expiresAt) && <div className="muted">{leftText(c.expiresAt)}</div>}</td>
                   </tr>
                 ))}
               </tbody>

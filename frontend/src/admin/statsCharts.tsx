@@ -1,4 +1,4 @@
-import { fmtAxis } from './adminFormat'
+import { fmtAxis, n } from './adminFormat'
 import { SERIES } from './chartColors'
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
@@ -47,11 +47,12 @@ function barPath(x: number, w: number, y0: number, y1: number) {
   return `M${x},${y0}V${y1 - r}Q${x},${y1} ${x + r},${y1}H${x + w - r}Q${x + w},${y1} ${x + w},${y1 - r}V${y0}Z`
 }
 
-/** 전체 중 비율 글자: 10% 아래는 소수 한 자리, 0.1% 아래는 '0.1% 미만' */
+/** 전체 중 비율 글자: 늘 소수 한 자리 (반올림해도 합이 100%에서 크게 안 벗어나게), 0.1% 아래는 '<0.1%', 전부면 '100%' */
 function shareOf(v: number, total: number) {
   if (total <= 0 || v <= 0) return '0%'
   const r = (v / total) * 100
-  return r < 0.1 ? '<0.1%' : `${r.toFixed(r < 10 ? 1 : 0)}%`
+  if (v >= total) return '100%'
+  return r < 0.1 ? '<0.1%' : r > 99.9 ? '>99.9%' : `${r.toFixed(1)}%`
 }
 const share = shareOf
 
@@ -196,9 +197,11 @@ export function Delta({ now, prev, upIsGood = true, label = '지난 기간 대�
   if (Math.abs(r) < 0.0005) return <span className="stat-delta flat">— {label} 같음</span>
   const up = r > 0
   const good = up === upIsGood
+  // 지난 기간이 아주 작으면 %가 수만으로 튀어 뜻이 없음 → 10배부터는 '몇 배'로
+  const times = prev > 0 && now / prev >= 10 ? `${n(Math.round(now / prev))}배` : null
   return (
     <span className={`stat-delta ${good ? 'good' : 'bad'}`} title={`지난 기간 ${prev.toLocaleString('ko-KR')}`}>
-      <b>{up ? '▲' : '▼'} {Math.abs(r * 100).toFixed(Math.abs(r) < 0.1 ? 1 : 0)}%</b> {label}
+      <b>{up ? '▲' : '▼'} {times ?? `${Math.abs(r * 100).toFixed(1)}%`}</b> {label}
     </span>
   )
 }
