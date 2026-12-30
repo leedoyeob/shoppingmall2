@@ -73,6 +73,11 @@ for (let round = 0; round < MAX_PHOTOS; round++) {
   }
 }
 for (const p of products) if (chosen.get(p.id).length < 2) throw new Error(`사진 모자람: ${p.noun}`)
+/** 사람이 보고 고른 대표 사진 (photos_pick.json, 상품번호 → 사진). 위에서 자동으로 고른 대표 사진 대신 씀 */
+const { picks: PICKS, extras: EXTRAS } = JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'photos_pick.json'), 'utf8'))
+for (const p of products) if (PICKS[p.id]) chosen.get(p.id)[0] = PICKS[p.id]
+// 추가 사진도 고른 것으로 (상품번호 → 옛 사진 id → 새 사진)
+for (const p of products) if (EXTRAS[p.id]) chosen.set(p.id, chosen.get(p.id).map((x, i) => (i > 0 && EXTRAS[p.id][x.id]) || x))
 const photosOf = (p) => chosen.get(p.id)
 
 /** 상품 하나의 사진 목록 (PRODUCT_IMAGE 행). 사진은 색 구분 없음 (COLOR_NAME NULL) */
@@ -132,7 +137,7 @@ const SAMPLES = [
     if (x.id !== pick.id && !extra.some((e) => e.id === x.id)) extra.push(x)
   }
   extra.forEach((x) => used.add(x.id))
-  return { ...s, src: photoUrl(pick.id), extra }
+  return { ...s, src: photoUrl((PICKS[s.id] ?? pick).id), extra }
 })
 
 // ── SQL
