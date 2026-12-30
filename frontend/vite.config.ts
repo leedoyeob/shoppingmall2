@@ -7,7 +7,8 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
-      '/api': process.env.API_TARGET ?? 'http://localhost:8081',
+      // changeOrigin false: 화면 주소(Host)를 그대로 넘겨야 소셜 로그인 뒤 5173으로 돌아옴 (문자열로만 쓰면 8081로 바뀜)
+      '/api': { target: process.env.API_TARGET ?? 'http://localhost:8081', changeOrigin: false },
     },
   },
 })
