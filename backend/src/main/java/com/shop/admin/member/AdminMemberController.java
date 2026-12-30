@@ -111,11 +111,12 @@ public class AdminMemberController {
 
     @GetMapping("/coupons")
     public Page<AdminMemberMapper.CouponRow> coupons(@AuthenticationPrincipal LoginAdmin a, @RequestParam(defaultValue = "") String status,
+                                                     @RequestParam(defaultValue = "false") boolean hideOff,
                                                      @RequestParam(defaultValue = "1") int page) {
         a.requireView(MENU);
         String s = List.of("준비중", "발급중", "발급중지", "종료").contains(status) ? status : null;
         int p = Paging.no(page);
-        return new Page<>(mapper.findCoupons(s, (p - 1) * PAGE_SIZE, PAGE_SIZE), mapper.countCoupons(s), p, PAGE_SIZE);
+        return new Page<>(mapper.findCoupons(s, hideOff, (p - 1) * PAGE_SIZE, PAGE_SIZE), mapper.countCoupons(s, hideOff), p, PAGE_SIZE);
     }
 
     @PostMapping("/coupons")

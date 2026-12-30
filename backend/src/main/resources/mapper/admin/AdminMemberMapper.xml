@@ -138,15 +138,22 @@
           LEFT JOIN PRODUCT P ON P.PRODUCT_ID = C.TARGET_PRODUCT_ID
     </sql>
 
+    <sql id="couponWhere">
+        <where>
+            <if test="status != null">AND C.COUPON_STATUS = #{status}</if>
+            <if test="hideOff">AND C.COUPON_STATUS &lt;&gt; '종료'</if>
+        </where>
+    </sql>
+
     <select id="findCoupons" resultType="com.shop.admin.member.AdminMemberMapper$CouponRow">
         <include refid="couponCols"/>
-        <if test="status != null">WHERE C.COUPON_STATUS = #{status}</if>
+        <include refid="couponWhere"/>
          ORDER BY CASE C.COUPON_STATUS WHEN '발급중' THEN 0 WHEN '준비중' THEN 1 WHEN '발급중지' THEN 2 ELSE 3 END, C.COUPON_ID DESC
          LIMIT #{limit} OFFSET #{offset}
     </select>
 
     <select id="countCoupons" resultType="int">
-        SELECT COUNT(*) FROM COUPON <if test="status != null">WHERE COUPON_STATUS = #{status}</if>
+        SELECT COUNT(*) FROM COUPON C <include refid="couponWhere"/>
     </select>
 
     <select id="findCoupon" resultType="com.shop.admin.member.AdminMemberMapper$CouponRow">

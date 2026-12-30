@@ -126,7 +126,8 @@ export type CouponForm = {
 }
 export type IssueResult = { issued: number; skipped: string[]; notFound: string[]; coupon: Coupon }
 
-export const fetchCoupons = (status: string, page: number) => api<Page<Coupon>>('/admin/coupons?' + qs({ status, page: page > 1 ? page : null }))
+export const fetchCoupons = (status: string, page: number, hideOff = false) =>
+  api<Page<Coupon>>('/admin/coupons?' + qs({ status, hideOff: hideOff ? 'true' : null, page: page > 1 ? page : null }))
 export const createCoupon = (f: CouponForm) => api<Coupon>('/admin/coupons', post(f))
 export const setCouponStatus = (id: number, status: string) => api<Coupon>(`/admin/coupons/${id}/status`, post({ status }))
 export const issueCoupon = (id: number, body: { loginIds?: string; gradeId?: number; requestKey: string }) =>

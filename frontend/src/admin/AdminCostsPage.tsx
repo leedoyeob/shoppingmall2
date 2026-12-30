@@ -4,6 +4,7 @@ import { addCost, cancelCost, fetchCost, fetchCosts, updateCost, type Cost, type
 import { when } from '../api/orders'
 import { msg, n, won } from './adminFormat'
 import { useAdmin } from './useAdmin'
+import HiddenNote from './HiddenNote'
 
 const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 const today = () => ymd(new Date())
@@ -32,6 +33,7 @@ export default function AdminCostsPage() {
   const [form, setForm] = useState<Form>(blank)
   const [editing, setEditing] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
+  const [all, setAll] = useState(false)
   const [openId, setOpenId] = useState<number | null>(null)
 
   useEffect(() => {
@@ -42,6 +44,11 @@ export default function AdminCostsPage() {
       })
       .catch((e) => setError(msg(e)))
   }, [from, to, type, status, version])
+
+  // 취소한 비용은 접어 둠 (합계에는 원래 안 들어감). 상태를 고르면 고른 대로 보임
+  const live = (data?.rows ?? []).filter((c) => c.status !== '취소')
+  const shown = status || all ? (data?.rows ?? []) : live
+  const canceled = status ? 0 : (data?.rows.length ?? 0) - live.length
 
   const go = (o: Record<string, string>) => {
     const next = { from, to, type, status, ...o }
@@ -185,9 +192,10 @@ export default function AdminCostsPage() {
         </div>
       )}
 
+      <HiddenNote what="취소한 비용" count={canceled} all={all} onToggle={() => setAll(!all)} />
       {!data ? (
         !error && <p className="muted">불러오는 중…</p>
-      ) : data.rows.length === 0 ? (
+      ) : shown.length === 0 ? (
         <p className="muted">이 기간에 넣은 비용이 없습니다.</p>
       ) : (
         <table className="admin-table">
@@ -203,7 +211,7 @@ export default function AdminCostsPage() {
             </tr>
           </thead>
           <tbody>
-            {data.rows.map((c) => (
+            {shown.map((c) => (
               <Fragment key={c.costId}>
                 <tr className={c.status === '취소' ? 'is-off' : ''}>
                   <td>{day(c.costDate)}</td>

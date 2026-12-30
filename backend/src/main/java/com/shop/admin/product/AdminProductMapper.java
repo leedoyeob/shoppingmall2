@@ -13,7 +13,7 @@ import java.util.List;
 @Mapper
 public interface AdminProductMapper {
 
-    record Filter(String q, Long categoryId, String status, String saleType, boolean lowStock) {
+    record Filter(String q, Long categoryId, String status, String saleType, boolean lowStock, boolean hideOff) {
     }
 
     /** lowStock: 안전재고 이하인 옵션 수 (숨김 빼고) */

@@ -50,9 +50,10 @@ public class AdminProductController {
     public Page<AdminProductMapper.ProductRow> list(@AuthenticationPrincipal LoginAdmin a, @RequestParam(defaultValue = "") String q,
                                                     @RequestParam(required = false) Long categoryId, @RequestParam(defaultValue = "") String status,
                                                     @RequestParam(defaultValue = "") String saleType, @RequestParam(defaultValue = "false") boolean low,
+                                                    @RequestParam(defaultValue = "false") boolean hideOff,
                                                     @RequestParam(defaultValue = "1") int page, HttpServletRequest http) {
         a.requireView(MENU);
-        var f = new AdminProductMapper.Filter(trimToNull(q), categoryId, trimToNull(status), trimToNull(saleType), low);
+        var f = new AdminProductMapper.Filter(trimToNull(q), categoryId, trimToNull(status), trimToNull(saleType), low, hideOff);
         var rows = products.findProducts(f, off(page), PAGE);
         admins.insertLog(a.adminId(), "조회", MENU, "상품목록", status.isBlank() ? "전체" : status, rows.size(), ClientInfo.ip(http));
         return new Page<>(rows, products.countProducts(f), Paging.no(page), PAGE);

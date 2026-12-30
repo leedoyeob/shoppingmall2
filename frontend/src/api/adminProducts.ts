@@ -103,7 +103,7 @@ export type History = {
 }
 export type ProductDetail = { product: Product; options: Option[]; images: Image[]; history: History[] }
 
-export const fetchAdminProducts = (f: { q?: string; categoryId?: string; status?: string; saleType?: string; low?: boolean; page?: number }) =>
+export const fetchAdminProducts = (f: { q?: string; categoryId?: string; status?: string; saleType?: string; low?: boolean; hideOff?: boolean; page?: number }) =>
   api<Page<ProductRow>>(`/admin/products?${qs(f)}`)
 export const fetchCategories = () => api<Category[]>('/admin/categories')
 export const fetchAdminProduct = (id: number) => api<ProductDetail>(`/admin/products/${id}`)

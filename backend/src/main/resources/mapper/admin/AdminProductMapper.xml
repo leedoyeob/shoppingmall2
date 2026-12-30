@@ -18,6 +18,7 @@
                 OR EXISTS (SELECT 1 FROM PRODUCT_OPTION Q WHERE Q.PRODUCT_ID = P.PRODUCT_ID AND Q.OPTION_CODE = #{f.q}))</if>
             <if test="f.categoryId != null">AND (P.CATEGORY_ID = #{f.categoryId} OR C.PARENT_CATEGORY_ID = #{f.categoryId})</if>
             <if test="f.status != null">AND P.PRODUCT_STATUS = #{f.status}</if>
+            <if test="f.hideOff">AND P.PRODUCT_STATUS &lt;&gt; '판매중지'</if>
             <if test="f.saleType != null">AND P.SALE_TYPE = #{f.saleType}</if>
             <if test="f.lowStock">AND EXISTS (SELECT 1 FROM PRODUCT_OPTION L WHERE L.PRODUCT_ID = P.PRODUCT_ID
                 AND L.OPTION_STATUS &lt;&gt; '숨김' AND L.STOCK_QTY &lt;= L.SAFETY_STOCK)</if>

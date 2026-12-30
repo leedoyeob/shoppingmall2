@@ -5,6 +5,7 @@ import { createPromo, fetchPromos, updatePromo, type GiftOption, type PromoRow, 
 import { leftText, when } from '../api/orders'
 import { msg, n, won } from './adminFormat'
 import { useAdmin } from './useAdmin'
+import HiddenNote from './HiddenNote'
 
 const STATES = ['', '진행중', '예정', '멈춤', '끝남'] as const
 const pad = (v: number) => String(v).padStart(2, '0')
@@ -205,14 +206,7 @@ export default function AdminPromosPage() {
           </button>
         ))}
       </nav>
-      {state === '' && endedCount > 0 && (
-        <p className="muted small">
-          {showEnded ? `끝난 행사 ${n(endedCount)}개까지 보는 중` : `끝난 행사 ${n(endedCount)}개는 숨겼습니다`}{' '}
-          <button type="button" className="text-btn" onClick={() => setParams(showEnded ? {} : { ended: '1' })}>
-            {showEnded ? '숨기기' : '모두 보기'}
-          </button>
-        </p>
-      )}
+      {state === '' && <HiddenNote what="끝난 행사" count={endedCount} all={showEnded} onToggle={() => setParams(showEnded ? {} : { ended: '1' })} />}
       {!rows ? (
         !error && <p className="muted">불러오는 중…</p>
       ) : shown.length === 0 ? (

@@ -102,9 +102,9 @@ public interface AdminMemberMapper {
                      int perMemberLimit, Integer totalIssueLimit, int issuedCount, long usableCount, long usedCount, LocalDateTime createdAt) {
     }
 
-    List<CouponRow> findCoupons(@Param("status") String status, @Param("offset") int offset, @Param("limit") int limit);
+    List<CouponRow> findCoupons(@Param("status") String status, @Param("hideOff") boolean hideOff, @Param("offset") int offset, @Param("limit") int limit);
 
-    int countCoupons(@Param("status") String status);
+    int countCoupons(@Param("status") String status, @Param("hideOff") boolean hideOff);
 
     CouponRow findCoupon(@Param("couponId") long couponId);
 

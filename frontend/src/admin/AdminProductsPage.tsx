@@ -5,6 +5,7 @@ import { fetchAdminProducts, fetchCategories, pagesOf, PRODUCT_STATUS, type Cate
 import { msg, n } from './adminFormat'
 import { Pager } from './adminKit'
 import { useAdmin } from './useAdmin'
+import HiddenNote from './HiddenNote'
 import ProductImage from '../components/ProductImage'
 
 /** 상품 목록 (메뉴 '상품'): 찾기 · 카테고리 · 판매상태 · 안전재고 이하 */
@@ -18,10 +19,11 @@ export default function AdminProductsPage() {
     status: params.get('status') ?? '',
     saleType: params.get('saleType') ?? '',
     low: params.get('low') === 'true',
+    all: params.get('all') === 'true',
     page: Number(params.get('page') ?? '1') || 1,
   }
   const key = JSON.stringify(f)
-  const [data, setData] = useState<{ key: string; page: Page<ProductRow> } | null>(null)
+  const [data, setData] = useState<{ key: string; page: Page<ProductRow>; off: number } | null>(null)
   const [cats, setCats] = useState<Category[]>([])
   const [error, setError] = useState<string | null>(null)
   const [input, setInput] = useState(f.q)
@@ -31,8 +33,14 @@ export default function AdminProductsPage() {
   }, [])
   useEffect(() => {
     let stop = false
-    fetchAdminProducts(JSON.parse(key))
-      .then((p) => !stop && (setData({ key, page: p }), setError(null)))
+    // 처음 목록에서는 판매중지를 접어 둠. 찾기·안전재고·상태를 고르면 판매중지도 함께 나옴
+    const { all, ...cond } = JSON.parse(key) as typeof f
+    const canHide = !cond.status && !cond.q && !cond.low
+    Promise.all([
+      fetchAdminProducts({ ...cond, hideOff: canHide && !all }),
+      canHide ? fetchAdminProducts({ ...cond, status: '판매중지', page: 1 }).then((p) => p.total) : 0,
+    ])
+      .then(([p, off]) => !stop && (setData({ key, page: p, off }), setError(null)))
       .catch((e) => !stop && setError(msg(e)))
     return () => {
       stop = true
@@ -63,7 +71,7 @@ export default function AdminProductsPage() {
       </h1>
       <div className="admin-tabs" role="tablist">
         {['', ...PRODUCT_STATUS].map((s) => (
-          <button key={s} type="button" role="tab" aria-selected={f.status === s} className={f.status === s ? 'on' : ''} onClick={() => go({ status: s })}>
+          <button key={s} type="button" role="tab" aria-selected={f.status === s} className={f.status === s ? 'on' : ''} onClick={() => go({ status: s, all: false })}>
             {s || '전체'}
           </button>
         ))}
@@ -89,6 +97,7 @@ export default function AdminProductsPage() {
         </label>
       </form>
       {error && <p className="error">{error}</p>}
+      {d && <HiddenNote what="판매중지 상품" count={data?.off ?? 0} all={f.all} onToggle={() => go({ all: !f.all })} />}
       {!d ? (
         !error && <p className="muted">불러오는 중…</p>
       ) : d.rows.length === 0 ? (

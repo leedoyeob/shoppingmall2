@@ -143,6 +143,10 @@ check "종료는 되돌리지 못함" 409 COUPON_STATUS "$(call "$J2" POST /api/
 for c in $C2 $C3; do call "$J2" POST /api/admin/coupons/$c/status '{"status":"종료"}' > /dev/null; done   # 시험 쿠폰 정리
 same "종료해도 받은 쿠폰은 그대로" "사용가능" "$(SQL "SELECT HOLD_STATUS FROM MEMBER_COUPON WHERE COUPON_ID = $C1 AND MEMBER_ID = $MX")"
 
+# ── 목록에서 종료된 쿠폰 접어 두기 (2026-12-30)
+same "쿠폰 목록 전부" "$(SQL "SELECT COUNT(*) FROM COUPON")" "$(val "$(call "$J2" GET /api/admin/coupons)" total)"
+same "종료된 쿠폰 빼고 보기" "$(SQL "SELECT COUNT(*) FROM COUPON WHERE COUPON_STATUS <> '종료'")" "$(val "$(call "$J2" GET "/api/admin/coupons?hideOff=true")" total)"
+
 # ── 관리자기록
 same "쿠폰 등록 기록" 1 "$(SQL "SELECT COUNT(*) FROM ADMIN_LOG WHERE ADMIN_ID = 'admin02' AND LOG_TYPE = '등록' AND TARGET_TYPE = '쿠폰' AND TARGET_KEY = '$C1'")"
 same "발급 기록 (줄 수)" 2 "$(SQL "SELECT ROW_COUNT FROM ADMIN_LOG WHERE ADMIN_ID = 'admin02' AND TARGET_TYPE = '쿠폰발급' AND TARGET_KEY = '$C1' ORDER BY ADMIN_LOG_ID LIMIT 1")"

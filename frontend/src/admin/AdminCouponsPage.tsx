@@ -9,6 +9,7 @@ import { when } from '../api/orders'
 import { msg, n } from './adminFormat'
 import { Pager } from './adminKit'
 import { useAdmin } from './useAdmin'
+import HiddenNote from './HiddenNote'
 
 const today = () => new Date().toLocaleDateString('sv-SE')
 const plus = (days: number) => new Date(Date.now() + days * 86400000).toLocaleDateString('sv-SE')
@@ -20,6 +21,8 @@ export function AdminCouponsPage() {
   const [params, setParams] = useSearchParams()
   const status = params.get('status') ?? ''
   const page = Number(params.get('page') ?? '1') || 1
+  const all = params.get('all') === 'true'
+  const [off, setOff] = useState(0)
   const [d, setD] = useState<Page<Coupon> | null>(null)
   const [version, setVersion] = useState(0)
   const [error, setError] = useState<string | null>(null)
@@ -32,15 +35,18 @@ export function AdminCouponsPage() {
   }, [])
   useEffect(() => {
     let stop = false
-    fetchCoupons(status, page).then((p) => !stop && (setD(p), setError(null))).catch((e) => !stop && setError(msg(e)))
+    // 전체 탭에서는 종료된 쿠폰을 접어 둠
+    Promise.all([fetchCoupons(status, page, !status && !all), status ? 0 : fetchCoupons('종료', 1).then((p) => p.total)])
+      .then(([p, ended]) => !stop && (setD(p), setOff(ended), setError(null)))
+      .catch((e) => !stop && setError(msg(e)))
     return () => {
       stop = true
     }
-  }, [status, page, version])
+  }, [status, page, all, version])
 
-  const go = (o: { status?: string; page?: number }) => {
-    const next = { status, page: 1, ...o }
-    setParams(Object.fromEntries(Object.entries(next).filter(([k, v]) => v !== '' && !(k === 'page' && v === 1)).map(([k, v]) => [k, String(v)])))
+  const go = (o: { status?: string; page?: number; all?: boolean }) => {
+    const next = { status, page: 1, all: o.status === undefined && all, ...o }
+    setParams(Object.fromEntries(Object.entries(next).filter(([k, v]) => v !== '' && v !== false && !(k === 'page' && v === 1)).map(([k, v]) => [k, String(v)])))
   }
   const replace = (c: Coupon) => setD((p) => p && { ...p, rows: p.rows.map((r) => (r.couponId === c.couponId ? c : r)) })
 
@@ -62,6 +68,7 @@ export function AdminCouponsPage() {
         ))}
       </nav>
       {error && <p className="error">{error}</p>}
+      {d && <HiddenNote what="종료된 쿠폰" count={off} all={all} onToggle={() => go({ all: !all })} />}
       {!d ? (
         !error && <p className="muted">불러오는 중…</p>
       ) : d.rows.length === 0 ? (

@@ -164,6 +164,10 @@ check "재고 이력 전체 (최근부터)"         200 '"changeType":"비판매
 LOG1=$(SQL "SELECT COUNT(*) FROM ADMIN_LOG WHERE ADMIN_ID = 'admin02' AND MENU = '상품'")
 same "관리자기록이 남음 (25건 넘게)"      1 "$([ $((LOG1 - LOG0)) -gt 25 ] && echo 1 || echo $((LOG1 - LOG0)))"
 
+# 목록에서 판매중지 접어 두기 (2026-12-30): 안 붙이면 전부, 붙이면 판매중지만 빠짐
+same "상품 목록 전부"                     "$(SQL "SELECT COUNT(*) FROM PRODUCT")" "$(val "$(call "$J2" GET /api/admin/products)" total)"
+same "판매중지 빼고 보기"                 "$(SQL "SELECT COUNT(*) FROM PRODUCT WHERE PRODUCT_STATUS <> '판매중지'")" "$(val "$(call "$J2" GET "/api/admin/products?hideOff=true")" total)"
+
 # 정리: 시험 상품을 고객 화면에 남기지 않음 (판매중지, 기록·재고 이력은 남김)
 check "시험 상품 판매중지 (정리)"         204 '' "$(call "$J2" POST /api/admin/products/$P/status '{"status":"판매중지","reason":"시험 끝 정리"}')"
 same "고객 목록에서 빠짐"                 0 "$(curl -s "$B/api/products?q=%EC%8B%9C%ED%97%98%20%EB%B0%98%ED%8C%94&size=100" | grep -c "\"productId\":$P,")"

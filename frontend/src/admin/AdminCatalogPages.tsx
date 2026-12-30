@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { createCategory, fetchCategoryTree, importProducts, updateCategory, type CategoryRow, type ImportResult } from '../api/adminProducts'
 import { msg, n } from './adminFormat'
 import { useAdmin } from './useAdmin'
+import HiddenNote from './HiddenNote'
 
 /** 카테고리 관리 (메뉴 '상품'): 대분류 → 소분류, 이름·순서·숨김. 지우지 않음, 코드는 주소라 못 바꿈 */
 export function AdminCategoriesPage() {
@@ -14,6 +15,7 @@ export function AdminCategoriesPage() {
   const [done, setDone] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [add, setAdd] = useState({ parentId: '', code: '', name: '' })
+  const [all, setAll] = useState(false)
   const [edit, setEdit] = useState<{ id: number; name: string; sortOrder: string } | null>(null)
 
   useEffect(() => {
@@ -43,7 +45,10 @@ export function AdminCategoriesPage() {
     }, '카테고리를 만들었습니다.')
   }
 
-  const tops = (rows ?? []).filter((r) => r.depth === 1)
+  // 숨긴 카테고리는 접어 둠. 쓰는 소분류가 남은 대분류는 숨김이어도 보임
+  const live = (rows ?? []).filter((r) => r.useYn === 'Y' || (r.depth === 1 && rows?.some((c) => c.parentCategoryId === r.categoryId && c.useYn === 'Y')))
+  const shown = all ? (rows ?? []) : live
+  const tops = shown.filter((r) => r.depth === 1)
   return (
     <>
       <h1 className="admin-title">
@@ -66,6 +71,7 @@ export function AdminCategoriesPage() {
           <button type="submit" disabled={busy}>만들기</button>
         </form>
       )}
+      <HiddenNote what="쓰지 않는 카테고리" count={(rows ?? []).length - live.length} all={all} onToggle={() => setAll(!all)} />
       {!rows ? (
         <p className="muted">불러오는 중…</p>
       ) : (
@@ -81,7 +87,7 @@ export function AdminCategoriesPage() {
             </tr>
           </thead>
           <tbody>
-            {rows.map((r) => (
+            {shown.map((r) => (
               <tr key={r.categoryId} className={r.useYn === 'N' ? 'muted' : ''}>
                 <td style={{ paddingLeft: r.depth === 2 ? 28 : 8 }}>
                   {edit?.id === r.categoryId ? (
