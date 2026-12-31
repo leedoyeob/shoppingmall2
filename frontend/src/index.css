@@ -965,6 +965,7 @@ a.line-btn { display: inline-block; text-decoration: none; padding: 6px 10px; fo
 
 /* 공개 데모 안내 (api/demo.ts) */
 .demo-bar { background: #1f2a44; color: #fff; font-size: 12px; text-align: center; padding: 6px 12px; line-height: 1.5; }
+.demo-bar b { color: #fff; }   /* b는 기본이 먹색이라 남색 바탕에서 안 보임 */
 .demo-bar a { color: #fff; text-decoration: underline; }
 .demo-box { border: 1px dashed #b8a46a; background: #fffbea; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
 .demo-box .demo-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
